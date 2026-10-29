@@ -1,0 +1,678 @@
+// Products — add, duplicate and edit products in MySQL (both roles). Prices on existing products can only be
+// changed directly by the boss; workers use Prices → Request change. Stock is managed in Inventory.
+// The add form fills in what it can: SKU from brand + name, sport from category, option presets,
+// spec names per category, a suggested price from cost + markup, and the photo in the same step.
+import { useEffect, useState } from "react";
+import { T, eyebrowStyle } from "../theme";
+import Icon from "../components/Icon";
+import { Badge, Button, Callout, Chip, EmptyState, Field, Modal } from "../components/ui";
+import { BRANDS, CATEGORIES, SPORTS, brandName, categoryName, finalPrice } from "../data/catalog";
+import { ProductImage } from "../shop/ShopUI";
+import { supplierFor } from "./adminData";
+import { SearchBox, SectionHeader, Select, Table, TableWrap, Td, Th } from "./AdminUI";
+import { rm } from "./format";
+import { loadMarkup, makeSku, optionPresets, saveMarkup, specTemplate, specsWithFit, sportForCategory, suggestedPrice } from "./productHelpers";
+
+export function ProductsSection({ store, user }) {
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("all");
+  // { mode: "new" } | { mode: "edit", product } | { mode: "duplicate", product }
+  const [editing, setEditing] = useState(null);
+
+  const q = search.trim().toLowerCase();
+  const rows = store.products.filter(
+    (p) => (category === "all" || p.category === category) && (!q || `${p.name} ${p.sku} ${brandName(p.brand)}`.toLowerCase().includes(q))
+  );
+
+  return (
+    <>
+      <SectionHeader
+        title="Products"
+        subtitle="Add new products or edit details, options, specs and photos. Changes appear in the shop straight away."
+        actions={
+          <Button icon="plus" onClick={() => setEditing({ mode: "new" })}>
+            Add product
+          </Button>
+        }
+      />
+
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: "1rem" }}>
+        <SearchBox value={search} onChange={setSearch} placeholder="Search product, SKU or brand…" />
+        <Select
+          value={category}
+          onChange={setCategory}
+          label="Category"
+          options={[{ value: "all", label: "All categories" }, ...CATEGORIES.map((c) => ({ value: c.id, label: c.name }))]}
+        />
+        <span style={{ fontSize: 13, color: T.muted }}>{rows.length} products</span>
+      </div>
+
+      {store.products.length === 0 ? (
+        <TableWrap>
+          <EmptyState
+            icon="bag"
+            title="No products yet"
+            text="Add your first product — it appears in the shop as soon as you save it."
+            action={<Button icon="plus" onClick={() => setEditing({ mode: "new" })}>Add product</Button>}
+          />
+        </TableWrap>
+      ) : rows.length === 0 ? (
+        <TableWrap>
+          <EmptyState icon="search" title="No products found" text="Try a different search or category." />
+        </TableWrap>
+      ) : (
+        <TableWrap maxHeight="70vh">
+          <Table minWidth={880}>
+            <thead>
+              <tr>
+                <Th>Product</Th>
+                <Th>Brand · category</Th>
+                <Th align="right">Price</Th>
+                <Th align="right">Stock</Th>
+                <Th>Shop</Th>
+                <Th align="right">Actions</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((p) => (
+                <tr key={p.sku} className="ad-row">
+                  <Td>
+                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                      <span style={{ width: 44, height: 44, borderRadius: 8, overflow: "hidden", border: `1px solid ${T.line}`, flexShrink: 0 }}>
+                        <ProductImage product={p} size="sm" />
+                      </span>
+                      <div style={{ minWidth: 0 }}>
+                        <span style={{ fontWeight: 600, color: T.ink }}>{p.name}</span>
+                        <div style={{ fontSize: 12, color: T.faint }}>{p.sku}</div>
+                      </div>
+                    </div>
+                  </Td>
+                  <Td muted>
+                    {brandName(p.brand)} · {categoryName(p.category, true)}
+                    <div style={{ fontSize: 12, color: T.faint }}>{p.sport}</div>
+                  </Td>
+                  <Td align="right" num>
+                    <strong style={{ color: p.salePrice ? T.danger : T.ink }}>{rm(finalPrice(p))}</strong>
+                    {p.salePrice && <div style={{ fontSize: 12, color: T.faint, textDecoration: "line-through" }}>{rm(p.price)}</div>}
+                  </Td>
+                  <Td align="right" num>{store.totalStockOf(p)}</Td>
+                  <Td>{p.isActive === false ? <Badge tone="neutral">Hidden</Badge> : <Badge tone="success" icon="check">Visible</Badge>}</Td>
+                  <Td align="right">
+                    <div style={{ display: "inline-flex", gap: 6 }}>
+                      <Button size="sm" variant="secondary" title="Copy this product to start a similar one" onClick={() => setEditing({ mode: "duplicate", product: p })}>
+                        Duplicate
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={() => setEditing({ mode: "edit", product: p })}>
+                        Edit
+                      </Button>
+                    </div>
+                  </Td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </TableWrap>
+      )}
+
+      {editing && (
+        <ProductFormModal
+          key={editing.mode + (editing.product?.sku ?? "")}
+          product={editing.mode === "edit" ? editing.product : null}
+          template={editing.mode === "duplicate" ? editing.product : null}
+          store={store}
+          canSetPrice={editing.mode !== "edit" || user.role === "boss"}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </>
+  );
+}
+
+// ===================================================================
+// Add / duplicate / edit form
+// ===================================================================
+
+function ProductFormModal({ product, template, store, canSetPrice, onClose }) {
+  const isNew = !product;
+  const source = product || template; // what the form starts from
+  // Keep the latest saved version (e.g. after an image upload) in view
+  const current = isNew ? null : store.products.find((p) => p.sku === product.sku) || product;
+
+  const startCategory = source?.category ?? CATEGORIES[0].id;
+  const startSport = source?.sport ?? SPORTS[0];
+  const [form, setForm] = useState(() => ({
+    name: source?.name ?? "",
+    sku: product?.sku ?? "",
+    brand: source?.brand ?? BRANDS[0].id,
+    category: startCategory,
+    sport: startSport,
+    badge: product?.badge ?? "",
+    description: source?.description ?? "",
+    costPrice: source?.costPrice != null ? String(source.costPrice) : "",
+    markup: String(loadMarkup()),
+    price: source ? String(source.price) : "",
+    salePrice: source?.salePrice != null ? String(source.salePrice) : "",
+    isActive: product?.isActive !== false,
+  }));
+  const [skuAuto, setSkuAuto] = useState(isNew); // generate the SKU until staff type their own
+  const [variants, setVariants] = useState(() =>
+    template ? template.variants.map((v) => ({ label: v.label, stock: "0" })) : [{ label: "Standard", stock: "0" }]
+  ); // new products only
+  const [newOptions, setNewOptions] = useState([]); // existing products: option labels to add
+  const [specs, setSpecs] = useState(() => {
+    if (source?.specs?.length) return source.specs.map(([l, v]) => [l, v]);
+    const names = specTemplate(startCategory, startSport);
+    return names.length ? names.map((l) => [l, ""]) : [["", ""]];
+  });
+  // Racket quiz details (badminton rackets only) — see src/recommendation.js
+  const [inQuiz, setInQuiz] = useState(() => (source ? Boolean(source.fit) || !product : true));
+  const [fit, setFit] = useState(() =>
+    source?.fit ? { ...source.fit, ...source.fit.strengths } : { balance: "", weight: "4U", flex: "", levels: [], power: 3, control: 3, speed: 3 }
+  );
+  const [moreOpen, setMoreOpen] = useState(!isNew || Boolean(template));
+  const [photo, setPhoto] = useState(null); // { file, url } chosen before saving a new product
+  const [reusePhoto, setReusePhoto] = useState(Boolean(template?.image?.startsWith("/uploads/")));
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadMsg, setUploadMsg] = useState("");
+
+  // Free the photo preview when it changes or the form closes
+  useEffect(() => () => photo && URL.revokeObjectURL(photo.url), [photo]);
+
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const isRacket = form.sport === "Badminton" && form.category === "racket";
+  const existingSkus = store.products.map((p) => p.sku);
+  const sku = isNew ? (skuAuto ? makeSku(form.brand, form.name, existingSkus) : form.sku) : product.sku;
+  const suggestion = suggestedPrice(form.costPrice, form.markup);
+  const presets = optionPresets(form.category, form.sport);
+  const specsUntouched = specs.every(([, v]) => !v.trim());
+
+  // Category / sport changes: pick the sport where obvious, and swap in that category's spec names
+  function changeType(category, sport) {
+    const nextSport = sportForCategory(category, sport);
+    set({ category, sport: nextSport });
+    if (specsUntouched) {
+      const names = specTemplate(category, nextSport);
+      setSpecs(names.length ? names.map((l) => [l, ""]) : [["", ""]]);
+    }
+  }
+
+  function applyPreset(labels) {
+    if (!isNew) {
+      const have = new Set([...current.variants.map((v) => v.label), ...newOptions]);
+      setNewOptions((prev) => [...prev, ...labels.filter((l) => !have.has(l))]);
+      return;
+    }
+    setVariants((prev) => {
+      const onlyDefault = prev.length === 1 && (!prev[0].label.trim() || prev[0].label === "Standard") && !(Number(prev[0].stock) > 0);
+      const base = onlyDefault ? [] : prev;
+      const have = new Set(base.map((v) => v.label));
+      return [...base, ...labels.filter((l) => !have.has(l)).map((label) => ({ label, stock: "0" }))];
+    });
+  }
+
+  function choosePhoto(file) {
+    if (!file) return;
+    setPhoto({ file, url: URL.createObjectURL(file) });
+    setReusePhoto(false);
+  }
+
+  async function submit(e) {
+    e.preventDefault();
+    setError("");
+    if (isNew && !sku) {
+      setError("Enter the product name first — the SKU is made from it.");
+      return;
+    }
+    const payload = {
+      sku: sku.trim().toUpperCase(),
+      name: form.name,
+      brand: form.brand,
+      category: form.category,
+      sport: form.sport,
+      badge: form.badge || null,
+      description: form.description,
+      costPrice: form.costPrice === "" ? null : form.costPrice,
+      specs: specsWithFit(specs, isRacket && inQuiz ? fit : null).filter(([l, v]) => l.trim() && v.trim()),
+      fit: isRacket && inQuiz ? fit : null,
+    };
+    if (isNew) {
+      payload.price = form.price;
+      payload.salePrice = form.salePrice === "" ? null : form.salePrice;
+      payload.variants = variants.filter((v) => v.label.trim()).map((v) => ({ label: v.label.trim(), stock: Number(v.stock) || 0 }));
+      if (template && reusePhoto) payload.image = template.image;
+    } else {
+      payload.isActive = form.isActive;
+      payload.newVariants = newOptions.map((o) => o.trim()).filter(Boolean);
+      if (canSetPrice) {
+        payload.price = form.price;
+        payload.salePrice = form.salePrice === "" ? null : form.salePrice;
+      }
+    }
+    setSaving(true);
+    try {
+      await store.saveProduct(payload, isNew);
+      if (Number(form.markup) >= 0) saveMarkup(form.markup);
+    } catch (err) {
+      setError(err.message);
+      setSaving(false);
+      return;
+    }
+    // The product exists now; upload the photo chosen in the form
+    if (isNew && photo) {
+      try {
+        await store.uploadImage(payload.sku, photo.file);
+      } catch (err) {
+        window.alert(`${form.name} was saved, but the photo couldn't be uploaded: ${err.message}\nYou can add it with Edit → Upload photo.`);
+      }
+    }
+    onClose();
+  }
+
+  async function upload(file) {
+    if (!file) return;
+    setUploading(true);
+    setUploadMsg("");
+    try {
+      await store.uploadImage(product.sku, file);
+      setUploadMsg("Photo uploaded.");
+    } catch (err) {
+      setUploadMsg(err.message);
+    }
+    setUploading(false);
+  }
+
+  const title = template ? `Duplicate ${template.name}` : isNew ? "Add a product" : `Edit ${product.name}`;
+  const subtitle = template
+    ? "Everything is copied except stock. Change what's different (name, options, price) and save."
+    : isNew
+      ? "Only the basics are needed — everything else is filled in or optional."
+      : `SKU ${product.sku} · stock is managed in Inventory.`;
+
+  return (
+    <Modal onClose={onClose} maxWidth={780}>
+      <h2 style={{ fontSize: 20, fontWeight: 700, color: T.ink, margin: 0, paddingRight: 40 }}>{title}</h2>
+      <p style={{ fontSize: 14, color: T.muted, margin: "4px 0 1.25rem" }}>{subtitle}</p>
+
+      {error && (
+        <div style={{ marginBottom: "1rem" }}>
+          <Callout tone="danger" icon="alert">{error}</Callout>
+        </div>
+      )}
+
+      <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+        {/* ── Basics ── */}
+        <FormSection title="Basics">
+          <Field label="Product name" placeholder="e.g. Yonex Astrox 77 Pro" value={form.name} onChange={(e) => set({ name: e.target.value })} />
+          <div className="ad-form-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
+            <LabeledSelect label="Brand" value={form.brand} onChange={(v) => set({ brand: v })} options={BRANDS.map((b) => ({ value: b.id, label: b.name }))} />
+            <LabeledSelect label="Category" value={form.category} onChange={(v) => changeType(v, form.sport)} options={CATEGORIES.map((c) => ({ value: c.id, label: c.single }))} />
+            <LabeledSelect label="Sport" value={form.sport} onChange={(v) => changeType(form.category, v)} options={SPORTS} />
+          </div>
+          <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
+            <Field
+              label={isNew && skuAuto ? "SKU (made automatically)" : "SKU"}
+              placeholder="Type the product name first"
+              value={sku}
+              disabled={!isNew}
+              onChange={(e) => {
+                setSkuAuto(false);
+                set({ sku: e.target.value.toUpperCase() });
+              }}
+              hint={isNew ? "Change it if you use your own codes. Capital letters, numbers and dashes." : undefined}
+              style={{ flex: "1 1 260px" }}
+            />
+            {isNew && !skuAuto && (
+              <Button variant="ghost" size="sm" icon="refresh" onClick={() => setSkuAuto(true)} style={{ marginBottom: 26 }}>
+                Back to automatic
+              </Button>
+            )}
+          </div>
+          <p style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: T.muted, margin: 0 }}>
+            <Icon name="package" size={14} /> Supplier for {brandName(form.brand)}: <strong style={{ color: T.text }}>{supplierFor(form.brand)}</strong>
+          </p>
+        </FormSection>
+
+        {/* ── Price ── */}
+        <FormSection title="Price">
+          {canSetPrice ? (
+            <div className="ad-form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 0.6fr 1fr 1fr", gap: 12, alignItems: "start" }}>
+              <Field label="Cost price (RM)" type="number" min="0" step="0.01" value={form.costPrice} onChange={(e) => set({ costPrice: e.target.value })} hint="What you pay the supplier" />
+              <Field label="Markup %" type="number" min="0" step="1" value={form.markup} onChange={(e) => set({ markup: e.target.value })} hint="Remembered" />
+              <div>
+                <Field
+                  label="Selling price (RM)"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder={suggestion ? String(suggestion) : ""}
+                  value={form.price}
+                  onChange={(e) => set({ price: e.target.value })}
+                />
+                {suggestion && String(suggestion) !== form.price && (
+                  <button type="button" onClick={() => set({ price: String(suggestion) })} style={suggestLink}>
+                    Use suggested {rm(suggestion)}
+                  </button>
+                )}
+              </div>
+              <Field label="Sale price (RM)" type="number" min="0" step="0.01" placeholder="No sale" value={form.salePrice} onChange={(e) => set({ salePrice: e.target.value })} hint="Empty = no sale" />
+            </div>
+          ) : (
+            <div className="ad-form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: 12, alignItems: "end" }}>
+              <Field label="Cost price (RM)" type="number" min="0" step="0.01" value={form.costPrice} onChange={(e) => set({ costPrice: e.target.value })} hint="What you pay the supplier" />
+              <Callout icon="info">
+                Price {rm(finalPrice(product))}. To change it, use <strong>Prices → Request change</strong>.
+              </Callout>
+            </div>
+          )}
+        </FormSection>
+
+        {/* ── Options & stock ── */}
+        <FormSection title="Options & stock (size, grip, colour…)">
+          {presets.length > 0 && (
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <span style={{ fontSize: 12, color: T.muted }}>Quick add:</span>
+              {presets.map((p) => (
+                <Button key={p.name} size="sm" variant="secondary" icon="plus" onClick={() => applyPreset(p.labels)}>
+                  {p.name}
+                </Button>
+              ))}
+            </div>
+          )}
+
+          {isNew ? (
+            <>
+              {variants.map((v, i) => (
+                <div key={i} style={{ display: "grid", gridTemplateColumns: "2fr 1fr auto", gap: 8 }}>
+                  <Field aria-label="Option name" placeholder="e.g. UK 8, 4U / G5, White — or Standard" value={v.label} onChange={(e) => setVariants((prev) => prev.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} />
+                  <Field aria-label="Opening stock" type="number" min="0" value={v.stock} onChange={(e) => setVariants((prev) => prev.map((x, j) => (j === i ? { ...x, stock: e.target.value } : x)))} />
+                  <RemoveButton onClick={() => setVariants((prev) => prev.filter((_, j) => j !== i))} disabled={variants.length === 1} />
+                </div>
+              ))}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <Button size="sm" variant="secondary" icon="plus" onClick={() => setVariants((prev) => [...prev, { label: "", stock: "0" }])}>
+                  Add option
+                </Button>
+                {variants.length > 1 && <SetAllStock onSet={(n) => setVariants((prev) => prev.map((v) => ({ ...v, stock: String(n) })))} />}
+                <span style={{ fontSize: 12, color: T.muted }}>Columns: option name · opening stock</span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {current.variants.map((v) => (
+                  <Badge key={v.label} tone="neutral">
+                    {v.label}: {v.stock}
+                  </Badge>
+                ))}
+              </div>
+              {newOptions.map((o, i) => (
+                <div key={i} style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 8 }}>
+                  <Field aria-label="New option name" placeholder="e.g. UK 11" value={o} onChange={(e) => setNewOptions((prev) => prev.map((x, j) => (j === i ? e.target.value : x)))} />
+                  <RemoveButton onClick={() => setNewOptions((prev) => prev.filter((_, j) => j !== i))} />
+                </div>
+              ))}
+              <div>
+                <Button size="sm" variant="secondary" icon="plus" onClick={() => setNewOptions((prev) => [...prev, ""])}>
+                  Add a new option
+                </Button>
+              </div>
+              <p style={{ fontSize: 12, color: T.muted, margin: 0 }}>New options start with 0 stock — add stock in Inventory → Restock.</p>
+            </>
+          )}
+        </FormSection>
+
+        {/* ── Photo ── */}
+        <FormSection title="Photo">
+          {isNew ? (
+            <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
+              <span style={{ width: 88, height: 88, borderRadius: 12, overflow: "hidden", border: `1px solid ${T.line}`, background: T.subtle }}>
+                {photo ? (
+                  <img src={photo.url} alt="New product" style={{ width: "100%", height: "100%", objectFit: "contain", background: "#fff" }} />
+                ) : (
+                  <ProductImage product={reusePhoto ? template : { name: form.name, brand: form.brand, category: form.category, sport: form.sport, image: null }} />
+                )}
+              </span>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <label className="ui-btn ui-btn-secondary" style={uploadLabel}>
+                  <Icon name="upload" size={16} />
+                  {photo ? "Choose another photo" : "Choose photo"}
+                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => choosePhoto(e.target.files?.[0])} style={{ display: "none" }} />
+                </label>
+                {template?.image?.startsWith("/uploads/") && !photo && (
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: T.text, cursor: "pointer" }}>
+                    <input type="checkbox" checked={reusePhoto} onChange={(e) => setReusePhoto(e.target.checked)} style={{ accentColor: T.brand }} />
+                    Use the same photo as {template.name}
+                  </label>
+                )}
+                <span style={{ fontSize: 12, color: T.muted }}>Optional · square JPG, PNG or WebP, up to 2 MB. Uploaded when you save.</span>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
+              <span style={{ width: 88, height: 88, borderRadius: 12, overflow: "hidden", border: `1px solid ${T.line}` }}>
+                <ProductImage product={current} />
+              </span>
+              <div>
+                <label className="ui-btn ui-btn-secondary" style={uploadLabel}>
+                  <Icon name="upload" size={16} />
+                  {uploading ? "Uploading…" : "Upload photo"}
+                  <input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading} onChange={(e) => upload(e.target.files?.[0])} style={{ display: "none" }} />
+                </label>
+                <p style={{ fontSize: 12, color: uploadMsg && uploadMsg !== "Photo uploaded." ? T.danger : T.muted, margin: "6px 0 0" }}>
+                  {uploadMsg || "Square JPG, PNG or WebP, up to 2 MB."}
+                </p>
+              </div>
+            </div>
+          )}
+        </FormSection>
+
+        {/* ── Racket quiz details ── */}
+        {isRacket && (
+          <div style={{ border: `1px solid ${T.line}`, borderRadius: 12, padding: "1rem", background: T.subtle }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14, fontWeight: 600, color: T.ink, cursor: "pointer" }}>
+              <input type="checkbox" checked={inQuiz} onChange={(e) => setInQuiz(e.target.checked)} style={{ accentColor: T.brand, width: 16, height: 16 }} />
+              Recommend this racket in the racket quiz
+            </label>
+            {inQuiz && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 12 }}>
+                <div className="ad-form-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
+                  <LabeledSelect
+                    label="Balance"
+                    value={fit.balance}
+                    onChange={(v) => setFit({ ...fit, balance: v })}
+                    options={[{ value: "", label: "Choose…" }, { value: "heavy", label: "Head-heavy" }, { value: "even", label: "Even" }, { value: "light", label: "Head-light" }]}
+                  />
+                  <LabeledSelect
+                    label="Weight class"
+                    value={fit.weight}
+                    onChange={(v) => setFit({ ...fit, weight: v })}
+                    options={[{ value: "3U", label: "3U (85–89 g)" }, { value: "4U", label: "4U (80–84 g)" }, { value: "5U", label: "5U (75–79 g)" }]}
+                  />
+                  <LabeledSelect
+                    label="Shaft"
+                    value={fit.flex}
+                    onChange={(v) => setFit({ ...fit, flex: v })}
+                    options={[{ value: "", label: "Choose…" }, { value: "flexible", label: "Flexible" }, { value: "medium", label: "Medium" }, { value: "stiff", label: "Stiff" }]}
+                  />
+                </div>
+                <div>
+                  <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: T.ink, marginBottom: 8 }}>Suits players who are…</span>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {["Beginner", "Intermediate", "Advanced"].map((lvl) => (
+                      <Chip
+                        key={lvl}
+                        selected={fit.levels.includes(lvl)}
+                        onClick={() => setFit({ ...fit, levels: fit.levels.includes(lvl) ? fit.levels.filter((x) => x !== lvl) : [...fit.levels, lvl] })}
+                      >
+                        {lvl}
+                      </Chip>
+                    ))}
+                  </div>
+                </div>
+                <div className="ad-form-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
+                  {["power", "control", "speed"].map((k) => (
+                    <LabeledSelect
+                      key={k}
+                      label={`${k[0].toUpperCase()}${k.slice(1)} rating`}
+                      value={String(fit[k])}
+                      onChange={(v) => setFit({ ...fit, [k]: Number(v) })}
+                      options={[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: `${n} / 5` }))}
+                    />
+                  ))}
+                </div>
+                <p style={{ fontSize: 12, color: T.muted, margin: 0 }}>Balance and Shaft also fill in the racket's specifications if you leave those empty.</p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── More details (optional) ── */}
+        <div style={{ borderTop: `1px solid ${T.line}`, paddingTop: 14 }}>
+          <button type="button" onClick={() => setMoreOpen((v) => !v)} aria-expanded={moreOpen} style={moreToggle}>
+            <Icon name="chevronRight" size={16} style={{ transform: moreOpen ? "rotate(90deg)" : "none", transition: "transform .15s ease" }} />
+            More details
+            <span style={{ fontWeight: 400, color: T.muted }}>· description, specifications, homepage badge (optional)</span>
+          </button>
+          {moreOpen && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 16, marginTop: 14 }}>
+              <Field multiline rows={3} label="Description" value={form.description} onChange={(e) => set({ description: e.target.value })} />
+              <div style={{ maxWidth: 260 }}>
+                <LabeledSelect
+                  label="Homepage badge"
+                  value={form.badge}
+                  onChange={(v) => set({ badge: v })}
+                  options={[{ value: "", label: "None" }, { value: "bestseller", label: "Best seller" }, { value: "new", label: "New arrival" }]}
+                />
+              </div>
+              <div>
+                <p style={{ ...eyebrowStyle, marginBottom: 8 }}>Specifications</p>
+                {specs.map(([label, value], i) => (
+                  <div key={i} style={{ display: "grid", gridTemplateColumns: "1fr 1.6fr auto", gap: 8, marginBottom: 8 }}>
+                    <Field aria-label="Spec name" placeholder="e.g. Balance" value={label} onChange={(e) => setSpecs((prev) => prev.map((s, j) => (j === i ? [e.target.value, s[1]] : s)))} />
+                    <Field aria-label="Spec value" placeholder="Leave empty to skip" value={value} onChange={(e) => setSpecs((prev) => prev.map((s, j) => (j === i ? [s[0], e.target.value] : s)))} />
+                    <RemoveButton onClick={() => setSpecs((prev) => prev.filter((_, j) => j !== i))} />
+                  </div>
+                ))}
+                <Button size="sm" variant="secondary" icon="plus" onClick={() => setSpecs((prev) => [...prev, ["", ""]])}>
+                  Add spec
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {!isNew && (
+          <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14, color: T.text, cursor: "pointer" }}>
+            <input type="checkbox" checked={form.isActive} onChange={(e) => set({ isActive: e.target.checked })} style={{ accentColor: T.brand, width: 16, height: 16 }} />
+            Show this product in the shop
+          </label>
+        )}
+
+        <div style={{ display: "flex", gap: 8, borderTop: `1px solid ${T.line}`, paddingTop: 14 }}>
+          <Button variant="secondary" onClick={onClose} style={{ flex: 1 }}>
+            Cancel
+          </Button>
+          <Button type="submit" icon="check" disabled={saving} style={{ flex: 1 }}>
+            {saving ? "Saving…" : isNew ? "Add product" : "Save changes"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function FormSection({ title, children }) {
+  return (
+    <section style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <p style={{ ...eyebrowStyle, margin: 0 }}>{title}</p>
+      {children}
+    </section>
+  );
+}
+
+function SetAllStock({ onSet }) {
+  const [n, setN] = useState("");
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+      <input
+        className="ui-input"
+        type="number"
+        min="0"
+        aria-label="Stock for every option"
+        placeholder="Qty"
+        value={n}
+        onChange={(e) => setN(e.target.value)}
+        style={{ width: 70, padding: "7px 10px", borderRadius: 10, border: `1px solid ${T.lineStrong}`, fontSize: 13, fontFamily: "inherit" }}
+      />
+      <Button size="sm" variant="secondary" disabled={n === ""} onClick={() => onSet(Math.max(0, Math.floor(Number(n) || 0)))}>
+        Set for all
+      </Button>
+    </span>
+  );
+}
+
+function LabeledSelect({ label, value, onChange, options }) {
+  return (
+    <label style={{ fontSize: 13, fontWeight: 600, color: T.ink }}>
+      {label}
+      <Select value={value} onChange={onChange} label={label} options={options} style={{ width: "100%", marginTop: 8 }} />
+    </label>
+  );
+}
+
+function RemoveButton({ onClick, disabled }) {
+  return (
+    <button
+      type="button"
+      aria-label="Remove"
+      onClick={onClick}
+      disabled={disabled}
+      style={{ border: "none", background: "transparent", color: disabled ? T.lineStrong : T.muted, cursor: disabled ? "not-allowed" : "pointer", padding: 6, display: "flex", alignSelf: "center" }}
+    >
+      <Icon name="trash" size={16} />
+    </button>
+  );
+}
+
+const uploadLabel = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 8,
+  padding: "8px 14px",
+  borderRadius: 10,
+  border: `1px solid ${T.line}`,
+  background: T.surface,
+  color: T.text,
+  fontSize: 13,
+  fontWeight: 500,
+  cursor: "pointer",
+  width: "fit-content",
+};
+
+const suggestLink = {
+  display: "block",
+  marginTop: 6,
+  padding: 0,
+  border: "none",
+  background: "none",
+  color: T.brand,
+  fontSize: 12,
+  fontWeight: 600,
+  cursor: "pointer",
+};
+
+const moreToggle = {
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
+  padding: 0,
+  border: "none",
+  background: "none",
+  color: T.ink,
+  fontSize: 14,
+  fontWeight: 600,
+  cursor: "pointer",
+  textAlign: "left",
+};

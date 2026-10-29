@@ -1,0 +1,65 @@
+import { T } from "../theme";
+
+// Site-wide hover/focus states, animations and responsive rules for the ui-* classes
+// (inline styles can't express these). Rules need !important to beat inline styles.
+const GLOBAL_CSS = `
+  .ui-root a:focus-visible, .ui-root button:focus-visible { outline: 2px solid ${T.brand}; outline-offset: 2px; }
+  .ui-input:focus { border-color: ${T.brand} !important; box-shadow: 0 0 0 4px ${T.brandRing}; outline: none; }
+  .ui-input::placeholder { color: ${T.faint}; }
+
+  .ui-btn:not(:disabled):active { transform: translateY(1px); }
+  .ui-btn-primary:not(:disabled):hover { background: ${T.brandHover} !important; }
+  .ui-btn-secondary:not(:disabled):hover { background: ${T.subtle} !important; border-color: ${T.lineStrong} !important; color: ${T.ink} !important; }
+  .ui-btn-ghost:not(:disabled):hover { background: ${T.brandSoft} !important; }
+  .ui-btn-danger:not(:disabled):hover { background: #FEE2E2 !important; }
+  .ui-btn-light:not(:disabled):hover { background: ${T.brandSoft} !important; }
+
+  .ui-chip[aria-pressed="false"]:hover { border-color: ${T.brand} !important; color: ${T.brand} !important; }
+  .ui-tab[aria-selected="false"]:hover { color: ${T.ink} !important; }
+  .ui-nav-link:not([data-active="true"]):hover { background: ${T.subtle} !important; color: ${T.ink} !important; }
+  .ui-footer-link:hover { color: ${T.brand} !important; }
+  .ui-row-hover:hover { background: ${T.subtle}; }
+  .ui-lift { transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
+  .ui-lift:hover { transform: translateY(-3px); border-color: ${T.lineStrong} !important; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08) !important; }
+
+  .ui-fade { animation: ui-fade 0.3s ease both; }
+  .ui-backdrop { animation: ui-backdrop 0.2s ease both; }
+  .ui-pop-in { animation: ui-pop-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.1) both; }
+  .ui-drawer { animation: ui-drawer 0.28s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+  .ui-pop { animation: ui-pop 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25) both; }
+  @keyframes ui-fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes ui-backdrop { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes ui-pop-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+  @keyframes ui-drawer { from { transform: translateX(100%); } to { transform: none; } }
+  @keyframes ui-pop { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: scale(1); } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ui-root *, .ui-root *::before, .ui-root *::after { animation: none !important; transition: none !important; }
+  }
+
+  /* NavBar: collapse links into the menu button on small screens */
+  .ui-nav-toggle { display: none !important; }
+  @media (max-width: 860px) {
+    .ui-nav-links, .ui-nav-actions { display: none !important; }
+    .ui-nav-toggle { display: flex !important; }
+  }
+
+  /* Stepper: keep only the active label on phones */
+  @media (max-width: 640px) {
+    .ui-step-label { display: none; }
+    .ui-step-label[data-active="true"] { display: inline; }
+  }
+
+  /* Footer columns */
+  @media (max-width: 860px) {
+    .ui-footer-grid { grid-template-columns: 1fr 1fr !important; }
+  }
+  @media (max-width: 520px) {
+    .ui-footer-grid { grid-template-columns: 1fr !important; }
+    .ui-footer-bottom { flex-direction: column; align-items: flex-start !important; }
+  }
+`;
+
+export default function GlobalStyles() {
+  return <style>{GLOBAL_CSS}</style>;
+}

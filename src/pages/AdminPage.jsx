@@ -1,0 +1,432 @@
+// Admin area for shop staff. There's no separate admin login: staff sign in on /account like
+// customers, and the account's role decides what they see here:
+//   Boss ("Admin 1") — overview, sales report, complaints, price approvals, activity log, my account (incl. the
+//                      shared staff account's password). "Do staff work" switches the boss to the staff menu in
+//                      the same session, so they can help in the shop without signing out. Staff can't switch up.
+//   Worker ("Staff") — today, orders, inventory, products, prices, supplier purchases, service bookings. Day-to-day
+//                      shop work, without sales figures (the API leaves prices and totals out of their order list).
+// Everything comes from MySQL through the API (complaints, bookings and supplier POs are connected in steps 2–3).
+import { useState } from "react";
+import { Navigate, useNavigate } from "react-router-dom";
+import { T, cardStyle } from "../theme";
+import Icon from "../components/Icon";
+import { Button, Callout } from "../components/ui";
+import { isStaff, useAuth } from "../auth/AuthContext";
+import { useCatalog } from "../data/CatalogContext";
+import { useAdminStore } from "../admin/useAdminStore";
+import { RoleBadge } from "../admin/AdminUI";
+import { ActivitySection, ApprovalsSection, ComplaintsSection, OverviewSection, SalesSection } from "../admin/BossSections";
+import { BookingsSection, InventorySection, PricesSection, PurchasesSection, TasksSection } from "../admin/WorkerSections";
+import { ProductsSection } from "../admin/ProductsSection";
+import { OrdersSection } from "../admin/SharedSections";
+import { MyAccountSection } from "../admin/StaffSection";
+import { fmtDateTime } from "../admin/format";
+
+const NAV = {
+  boss: [
+    { id: "overview", label: "Overview", icon: "grid" },
+    { id: "sales", label: "Sales report", icon: "wallet" },
+    { id: "complaints", label: "Complaints", icon: "alert" },
+    { id: "approvals", label: "Price approvals", icon: "tag" },
+    { id: "activity", label: "Activity log", icon: "clock" },
+    { id: "account", label: "My account", icon: "lock" },
+  ],
+  // The boss helping out: the staff menu without Prices (the boss edits prices directly in Products)
+  bossAsStaff: [
+    { id: "tasks", label: "Today", icon: "check" },
+    { id: "orders", label: "Orders", icon: "package" },
+    { id: "inventory", label: "Inventory", icon: "grid" },
+    { id: "products", label: "Products", icon: "bag" },
+    { id: "purchases", label: "Supplier purchases", icon: "cart" },
+    { id: "bookings", label: "Service bookings", icon: "calendar" },
+  ],
+  worker: [
+    { id: "tasks", label: "Today", icon: "check" },
+    { id: "orders", label: "Orders", icon: "package" },
+    { id: "inventory", label: "Inventory", icon: "grid" },
+    { id: "products", label: "Products", icon: "bag" },
+    { id: "prices", label: "Prices", icon: "tag" },
+    { id: "purchases", label: "Supplier purchases", icon: "cart" },
+    { id: "bookings", label: "Service bookings", icon: "calendar" },
+    { id: "account", label: "My account", icon: "lock" },
+  ],
+};
+
+export default function AdminPage() {
+  const { user, token, status, logout } = useAuth();
+
+  if (status === "checking") return <p style={{ maxWidth: 1100, margin: "3rem auto", padding: "0 1.5rem", color: T.muted }}>Loading…</p>;
+  if (!user) return <Navigate to="/account?next=/admin" replace />;
+  if (!isStaff(user)) return <Navigate to="/" replace />; // customers have no business here
+  return <AdminDashboard key={user.id} user={user} token={token} logout={logout} />;
+}
+
+function AdminDashboard({ user, token, logout }) {
+  const isBoss = user.role === "boss";
+  const [staffMode, setStaffMode] = useState(false); // boss only: working from the staff menu
+  const [section, setSection] = useState(NAV[user.role][0].id);
+  const catalog = useCatalog();
+  const navigate = useNavigate();
+  const store = useAdminStore(user, { token, onCatalogChange: catalog.reload });
+
+  const nav = isBoss && staffMode ? NAV.bossAsStaff : NAV[user.role];
+  const active = nav.some((n) => n.id === section) ? section : nav[0].id;
+
+  // A link to a section of the other menu (e.g. a low-stock notification) switches the boss over
+  function go(id) {
+    if (isBoss && !nav.some((n) => n.id === id)) {
+      const other = staffMode ? NAV.boss : NAV.bossAsStaff;
+      if (other.some((n) => n.id === id)) {
+        setStaffMode(!staffMode);
+        setSection(id);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+    }
+    setSection(nav.some((n) => n.id === id) ? id : nav[0].id);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function switchMode() {
+    const next = !staffMode;
+    setStaffMode(next);
+    setSection((next ? NAV.bossAsStaff : NAV.boss)[0].id);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function signOut() {
+    logout();
+    navigate("/account");
+  }
+
+  // Sidebar counters
+  const counts = {
+    approvals: store.priceRequests.filter((r) => r.status === "Pending").length,
+    orders: !isBoss || staffMode ? store.orders.filter((o) => ["Paid", "Packed"].includes(o.status)).length : 0,
+  };
+
+  const props = { store, user, go };
+  const content = {
+    overview: <OverviewSection {...props} />,
+    sales: <SalesSection {...props} />,
+    orders: <OrdersSection {...props} />,
+    complaints: <ComplaintsSection {...props} />,
+    approvals: <ApprovalsSection {...props} />,
+    products: <ProductsSection {...props} />,
+    activity: <ActivitySection {...props} />,
+    account: <MyAccountSection user={user} token={token} store={store} />,
+    tasks: <TasksSection {...props} />,
+    inventory: <InventorySection {...props} />,
+    prices: <PricesSection {...props} />,
+    purchases: <PurchasesSection {...props} />,
+    bookings: <BookingsSection {...props} />,
+  }[active];
+
+  return (
+    <div style={{ maxWidth: 1320, margin: "0 auto", padding: "1.5rem 1.5rem 3rem" }}>
+      <div className="ad-shell" style={{ display: "grid", gridTemplateColumns: "240px minmax(0, 1fr)", gap: "1.5rem", alignItems: "start" }}>
+        {/* ── Sidebar ── */}
+        <aside className="ad-sidebar" style={{ ...cardStyle, padding: "1rem", position: "sticky", top: 84 }}>
+          <div className="ad-sidebar-extra" style={{ display: "flex", alignItems: "center", gap: 10, padding: "0.25rem 0.25rem 1rem", borderBottom: `1px solid ${T.line}`, marginBottom: "0.75rem" }}>
+            <span
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: "50%",
+                background: user.role === "boss" ? T.brand : T.chart,
+                color: "#fff",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontWeight: 700,
+                flexShrink: 0,
+              }}
+            >
+              {user.name.split(" ").pop()[0]}
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: T.ink }}>{user.name}</p>
+              <div style={{ marginTop: 3 }}>
+                <RoleBadge role={user.role} />
+              </div>
+              {staffMode && <p style={{ margin: "4px 0 0", fontSize: 12, color: T.muted }}>Doing staff work</p>}
+            </div>
+          </div>
+
+          <nav className="ad-nav" aria-label="Admin sections" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            {nav.map((n) => {
+              const selected = n.id === active;
+              const count = counts[n.id];
+              return (
+                <button
+                  key={n.id}
+                  type="button"
+                  className="ad-nav-item"
+                  aria-current={selected ? "page" : undefined}
+                  onClick={() => go(n.id)}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    padding: "9px 10px",
+                    borderRadius: 10,
+                    border: "none",
+                    background: selected ? T.brandSoft : "transparent",
+                    color: selected ? T.brand : T.text,
+                    fontSize: 14,
+                    fontWeight: selected ? 600 : 500,
+                    cursor: "pointer",
+                    textAlign: "left",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <Icon name={n.icon} size={18} />
+                  <span style={{ flex: 1 }}>{n.label}</span>
+                  {count > 0 && (
+                    <span
+                      style={{
+                        minWidth: 20,
+                        height: 20,
+                        padding: "0 6px",
+                        borderRadius: 999,
+                        background: n.id === "complaints" || n.id === "tasks" ? T.danger : T.brand,
+                        color: "#fff",
+                        fontSize: 11,
+                        fontWeight: 700,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        boxSizing: "border-box",
+                      }}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {isBoss && (
+            <div style={{ borderTop: `1px solid ${T.line}`, marginTop: "0.75rem", paddingTop: "0.75rem" }}>
+              <Button variant={staffMode ? "primary" : "secondary"} size="sm" icon={staffMode ? "arrowLeft" : "package"} full onClick={switchMode}>
+                {staffMode ? "Back to Admin 1" : "Do staff work"}
+              </Button>
+            </div>
+          )}
+
+          <div className="ad-sidebar-extra" style={{ borderTop: `1px solid ${T.line}`, marginTop: "0.75rem", paddingTop: "0.75rem" }}>
+            <Button variant="ghost" size="sm" icon="logout" full onClick={signOut} style={{ justifyContent: "flex-start" }}>
+              Sign out
+            </Button>
+          </div>
+        </aside>
+
+        {/* ── Main ── */}
+        <div style={{ minWidth: 0 }}>
+          <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: "1rem" }}>
+            <NotificationBell store={store} role={user.role} go={go} />
+            <Button variant="secondary" size="sm" icon="logout" className="ad-mobile-only" onClick={signOut}>
+              Sign out
+            </Button>
+          </div>
+
+          {store.error && (
+            <div style={{ marginBottom: "1rem" }}>
+              <Callout tone="danger" icon="alert" title="Couldn't load data from the database">
+                {store.error}{" "}
+                <span style={{ display: "inline-flex", gap: 8, marginLeft: 4 }}>
+                  <Button size="sm" variant="secondary" icon="refresh" onClick={store.refresh}>Retry</Button>
+                  <Button size="sm" variant="secondary" icon="logout" onClick={signOut}>Sign in again</Button>
+                </span>
+              </Callout>
+            </div>
+          )}
+
+          {staffMode && (
+            <div style={{ marginBottom: "1rem" }}>
+              <Callout icon="info">
+                You're doing staff work from your Admin 1 account — everything you do is logged under your name. Prices can be changed directly in Products → Edit.{" "}
+                <Button size="sm" variant="secondary" icon="arrowLeft" onClick={switchMode} style={{ marginLeft: 4 }}>
+                  Back to Admin 1
+                </Button>
+              </Callout>
+            </div>
+          )}
+
+          {store.loading ? (
+            <p style={{ fontSize: 14, color: T.muted, padding: "2rem 0" }}>Loading from the database…</p>
+          ) : (
+            <div key={`${user.id}-${staffMode}-${active}`} className="ui-fade">
+              {content}
+            </div>
+          )}
+        </div>
+      </div>
+      <style>{ADMIN_CSS}</style>
+    </div>
+  );
+}
+
+// ===================================================================
+// Notifications bell
+// ===================================================================
+
+function NotificationBell({ store, role, go }) {
+  const [open, setOpen] = useState(false);
+  const events = store.notifications.filter((n) => n.to === role);
+  const unread = events.filter((n) => !n.read).length;
+  const lowStock = store.lowStock.length;
+
+  function openItem(n) {
+    if (n.id) store.markRead(n.id);
+    setOpen(false);
+    go(n.section);
+  }
+
+  return (
+    <div style={{ position: "relative" }}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-label={`Notifications, ${unread} unread`}
+        aria-expanded={open}
+        className="ui-btn ui-btn-secondary"
+        style={{
+          position: "relative",
+          width: 40,
+          height: 40,
+          borderRadius: 10,
+          border: `1px solid ${T.line}`,
+          background: T.surface,
+          color: T.ink,
+          cursor: "pointer",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Icon name="bell" size={19} />
+        {unread > 0 && (
+          <span
+            style={{
+              position: "absolute",
+              top: -6,
+              right: -6,
+              minWidth: 18,
+              height: 18,
+              padding: "0 5px",
+              borderRadius: 999,
+              background: T.danger,
+              color: "#fff",
+              fontSize: 11,
+              fontWeight: 700,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              border: "2px solid #fff",
+              boxSizing: "border-box",
+            }}
+          >
+            {unread}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <>
+          <div onClick={() => setOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 150 }} />
+          <div
+            className="ui-pop-in"
+            style={{
+              ...cardStyle,
+              position: "absolute",
+              right: 0,
+              top: 48,
+              zIndex: 151,
+              width: "min(360px, calc(100vw - 32px))",
+              padding: 0,
+              overflow: "hidden",
+              boxShadow: "0 20px 48px rgba(15, 23, 42, 0.18)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.85rem 1rem", borderBottom: `1px solid ${T.line}` }}>
+              <span style={{ fontSize: 15, fontWeight: 700, color: T.ink }}>Notifications</span>
+              {unread > 0 && (
+                <Button variant="ghost" size="sm" onClick={() => store.markAllRead(role)}>
+                  Mark all read
+                </Button>
+              )}
+            </div>
+            <div style={{ maxHeight: 380, overflowY: "auto" }}>
+              {lowStock > 0 && (
+                <NotificationItem
+                  icon="alert"
+                  tone={T.warning}
+                  text={`${lowStock} products have an option below 5 units`}
+                  meta="Stock alert"
+                  onClick={() => openItem({ section: role === "boss" ? "overview" : "inventory" })}
+                />
+              )}
+              {events.length === 0 && lowStock === 0 && <p style={{ fontSize: 14, color: T.muted, padding: "1rem", margin: 0 }}>You're all caught up.</p>}
+              {events.map((n) => (
+                <NotificationItem key={n.id} icon="bell" tone={n.read ? T.faint : T.brand} text={n.text} meta={fmtDateTime(n.at)} unread={!n.read} onClick={() => openItem(n)} />
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function NotificationItem({ icon, tone, text, meta, unread, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="ad-notif"
+      style={{
+        display: "flex",
+        gap: 10,
+        alignItems: "flex-start",
+        width: "100%",
+        padding: "0.75rem 1rem",
+        border: "none",
+        borderBottom: `1px solid ${T.line}`,
+        background: unread ? T.brandSoft : T.surface,
+        textAlign: "left",
+        cursor: "pointer",
+      }}
+    >
+      <Icon name={icon} size={17} style={{ color: tone, marginTop: 2 }} />
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: "block", fontSize: 13, color: T.ink, fontWeight: unread ? 600 : 400, lineHeight: 1.45 }}>{text}</span>
+        <span style={{ display: "block", fontSize: 12, color: T.muted, marginTop: 2 }}>{meta}</span>
+      </span>
+    </button>
+  );
+}
+
+// Hover states and responsive rules (inline styles can't express these)
+const ADMIN_CSS = `
+  .ad-row:hover > td { background: ${T.subtle}; }
+  .ad-nav-item:not([aria-current="page"]):hover { background: ${T.subtle} !important; color: ${T.ink} !important; }
+  .ad-demo:hover, .ad-notif:hover { background: ${T.subtle} !important; }
+  .ad-attention:hover { filter: brightness(0.97); }
+  .ad-mobile-only { display: none !important; }
+
+  @media (max-width: 1000px) {
+    .ad-shell { grid-template-columns: 1fr !important; }
+    .ad-sidebar { position: static !important; padding: 0.5rem !important; }
+    .ad-sidebar-extra { display: none !important; }
+    .ad-nav { flex-direction: row !important; overflow-x: auto; }
+    .ad-mobile-only { display: inline-flex !important; }
+  }
+  @media (max-width: 860px) {
+    .ad-grid { grid-template-columns: 1fr !important; }
+    .ad-split { grid-template-columns: 1fr !important; }
+    .ad-approval { grid-template-columns: 1fr 1fr !important; }
+    .ad-po-line { grid-template-columns: 1fr 1fr !important; }
+  }
+`;

@@ -1,0 +1,128 @@
+# VSE Sport Centre
+
+An online shop and service-booking website for **VSE Sport Centre**, a badminton and tennis equipment store with a racket stringing and repair service in Parit Raja, Johor. This is a degree project.
+
+Customers can browse and buy equipment, book stringing or repair services, and take a quiz that recommends a badminton racket. Shop staff and the owner manage products, stock, orders and prices in an admin portal.
+
+## Features
+
+**Customers**
+- Browse the shop with filters for sport, category, brand and search, and view product details with options (size, grip, colour), specifications and live stock.
+- Add to cart and check out with delivery or in-store pickup. Payment is **simulated**: no real money is taken.
+- Create an account, track orders and edit account details.
+- Take the racket recommendation quiz: a 3-step questionnaire with weighted scoring that suggests matching badminton rackets.
+- Book a racket stringing or repair service.
+
+**Admin portal**, with one sign-in for everyone; the account's role decides what it can see:
+
+| Role | Shown as | Can do |
+|---|---|---|
+| Boss | Admin 1 | Overview dashboard, sales report (revenue, profit, best sellers), approve or reject price changes, activity log, control the staff account (set its password, lock or unlock it). **Do staff work** switches to the staff menu without signing out. |
+| Staff | Admin 2 · Staff | Daily tasks, pack and ship orders, inventory and restocking, add, duplicate and edit products (with a quick-add form), request price changes. Staff **cannot** see sales figures. |
+
+## Tech stack
+
+| Part | Technology |
+|---|---|
+| Frontend | React 19, Vite 8, React Router 7, plain JavaScript (JSX) and inline styles |
+| Backend | Node.js and Express 5 REST API (`server/`) |
+| Database | MySQL 8, running in Docker |
+| Auth | One `users` table with roles, scrypt password hashing, HMAC-signed tokens |
+
+## Getting started
+
+### What you need
+- [Node.js](https://nodejs.org/) 20 or newer
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (it runs the MySQL database)
+
+### Setup (first time)
+
+```bash
+npm install            # install dependencies
+npm run setup:env      # create server/.env with random passwords (kept out of git)
+npm run db:up          # start MySQL 8 in Docker on port 3307 and build the tables
+npm run create:boss    # create the owner (Admin 1) account; you choose the email and password
+npm run dev:all        # start the website and the API together
+```
+
+Open **http://localhost:5173**.
+
+The shop starts **empty**: only the brands, categories and suppliers are loaded. Sign in with the boss account and use the admin portal to add the staff account and the products. Customers register on the website.
+
+For a step-by-step guide, including MySQL Workbench, see [database/SETUP.md](database/SETUP.md).
+
+### Testing a checkout
+Use the test card **4242 4242 4242 4242** with any future expiry date and any 3-digit CVV. The card is only checked for a valid format; just the last 4 digits are stored.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev:all` | Website and API together (needs MySQL running) |
+| `npm run dev` | Website only |
+| `npm run server` | API only, restarts on file changes (port 4000) |
+| `npm run build` | Production build into `dist/` |
+| `npm run lint` | Check the code with ESLint |
+| `npm run setup:env` | Create `server/.env` (does nothing if it already exists) |
+| `npm run db:up` / `db:down` | Start or stop the database (data is kept) |
+| `npm run db:status` / `db:logs` | Database status and recent log lines |
+| `npm run db:reset` | **Deletes all data** and rebuilds an empty shop |
+| `npm run create:boss` | Create an owner account |
+| `npm run export:catalog` | Regenerate `database/schema.sql` and `seed.sql` |
+
+## Project structure
+
+```
+src/
+  pages/         one file per page (Home, Products, Product detail, Booking, Recommendation, Account, Profile, Admin)
+  admin/         admin portal sections, data store and analytics
+  shop/          cart, checkout and shared product components
+  auth/          sign-in state (AuthProvider, useAuth)
+  data/          live catalogue from the API, plus brands and categories
+  components/    navigation bar, footer, icons and the shared UI kit
+  recommendation.js   racket quiz and scoring engine
+  theme.js       colours and shared styles
+server/
+  index.js       Express app
+  routes/        catalog, auth, orders, admin
+  lib/           passwords, tokens, validation, product and order loaders
+database/
+  schema.sql     all tables (generated, don't edit by hand)
+  seed.sql       brands, categories and suppliers
+  SETUP.md       database setup guide
+scripts/         create-env, create-boss, export-catalog
+docker-compose.yml   the MySQL 8 container
+```
+
+## Database
+
+There are 14 tables in four groups:
+
+- **Users:** `users`, for customers, staff and the boss, with a `role` column.
+- **Catalogue:** `products`, `product_variants` (stock per option), `product_specs`, `brands`, `categories`, `suppliers`, `racket_fit` (quiz data).
+- **Sales:** `orders`, `order_items` (price and cost copied at the time of sale), `stock_movements` (every stock change).
+- **Admin:** `price_change_requests`, `price_history`, `activity_log`.
+
+## Security notes
+
+- Passwords are hashed with scrypt and never stored in plain text.
+- All SQL queries are parameterised.
+- Role rules are checked on the server, not only hidden in the interface.
+- The website connects to MySQL as `vse_app`, which can read and write data but cannot change or drop tables.
+- Checkout re-reads prices from the database, locks the stock rows, and saves the order, its items and the stock changes in one transaction.
+- Secrets live in `server/.env`, which is excluded from git. Create your own with `npm run setup:env`.
+
+## Project status
+
+Done:
+- Shop and catalogue
+- Customer accounts
+- Orders and checkout
+- Racket recommendation quiz
+- Admin portal: products, inventory, orders, price approvals, sales report, activity log
+
+Next:
+- Service bookings saved to the database (the booking page doesn't save yet)
+- Customer complaints
+- Supplier purchase orders
+- Recommendation history saved per account

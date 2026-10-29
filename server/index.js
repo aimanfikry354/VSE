@@ -1,0 +1,70 @@
+// VSE Sport Centre API — sits between the React website and MySQL.
+// Start with `npm run server` (API only) or `npm run dev:all` (website + API).
+import "./env.js";
+import { fileURLToPath } from "node:url";
+import express from "express";
+import { pool } from "./db.js";
+import { HttpError } from "./lib/http.js";
+import adminRoutes from "./routes/admin.js";
+import authRoutes from "./routes/auth.js";
+import catalogRoutes from "./routes/catalog.js";
+import orderRoutes from "./routes/orders.js";
+
+const PORT = Number(process.env.PORT || 4000);
+const app = express();
+
+app.use(express.json({ limit: "200kb" }));
+app.use("/uploads", express.static(fileURLToPath(new URL("./uploads/", import.meta.url)), { maxAge: "1h" }));
+
+// GET /api/health → is the API up, and can it reach MySQL?
+app.get("/api/health", async (req, res) => {
+  try {
+    await pool.query("SELECT 1");
+    res.json({ ok: true, database: true });
+  } catch (err) {
+    res.status(503).json({ ok: false, database: false, error: err.code || err.message });
+  }
+});
+
+app.use("/api", catalogRoutes);
+app.use("/api/auth", authRoutes);
+app.use("/api/orders", orderRoutes);
+app.use("/api/admin", adminRoutes);
+
+app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
+
+// Errors → JSON. Database problems get a friendly message instead of leaking SQL details.
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+  if (err.code === "LIMIT_FILE_SIZE") return res.status(400).json({ error: "Images must be 2 MB or smaller." });
+  if (err.type === "entity.parse.failed") return res.status(400).json({ error: "Invalid JSON in request." });
+  const hint = databaseHint(err);
+  if (hint) console.warn(`⚠  ${hint}`);
+  else console.error(err);
+  res.status(500).json({ error: hint || "Something went wrong on the server." });
+});
+
+// Plain-English hints for the most common setup problems
+function databaseHint(err) {
+  return {
+    ECONNREFUSED: "Can't reach MySQL — is the MySQL80 service running?",
+    ER_ACCESS_DENIED_ERROR: "MySQL rejected the login — check DB_USER and DB_PASSWORD in server/.env.",
+    ER_BAD_DB_ERROR: "Database vse_sport_centre doesn't exist — run database/schema.sql and seed.sql in MySQL Workbench.",
+    ER_NO_SUCH_TABLE: "A table is missing — re-run database/schema.sql and seed.sql in MySQL Workbench.",
+  }[err.code];
+}
+
+app.listen(PORT, async () => {
+  console.log(`VSE API listening on http://localhost:${PORT}`);
+  if (!process.env.DB_USER || !process.env.TOKEN_SECRET) {
+    console.warn("⚠  server/.env is missing or incomplete — copy server/.env.example to server/.env and fill it in.");
+    return;
+  }
+  try {
+    const [[{ products }]] = await pool.query("SELECT COUNT(*) AS products FROM products");
+    console.log(`✓ Connected to MySQL (${process.env.DB_NAME || "vse_sport_centre"}) — ${products} products`);
+  } catch (err) {
+    console.warn(`⚠  ${databaseHint(err) || err.message}`);
+  }
+});
