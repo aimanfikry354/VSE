@@ -1,14 +1,28 @@
+// Book a stringing or repair job. Saved to MySQL through POST /api/bookings (with photos); the slot
+// times come from BOOKING_SLOTS and full ones (SLOT_CAPACITY jobs) are read from the API. Payment is made
+// at the counter on collection. Staff then move the job along in Admin → Service bookings and the customer
+// follows it in My Profile → History (and gets notifications).
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { api } from "../api";
 import { useAuth } from "../auth/AuthContext";
-import { SERVICES } from "../constants";
+import { BOOKING_SLOTS, SERVICES, SLOT_CAPACITY } from "../constants";
 import { T, cardStyle, eyebrowStyle, primaryButton, secondaryButton } from "../theme";
 import Icon from "../components/Icon";
 import { Callout, Chip, Field, IconBadge, Stepper } from "../components/ui";
 
-// 11 AM to 7 PM, closed for lunch 12 PM - 1 PM
-const TIME_SLOTS = ["11:00 AM", "1:00 PM", "2:00 PM", "3:00 PM", "4:00 PM", "5:00 PM", "6:00 PM", "7:00 PM"];
-const BOOKED = ["3:00 PM"]; // placeholder - will come from database later
+// Choices kept while the customer signs in (photos can't be kept and are added again)
+const DRAFT_KEY = "vse_booking_draft";
+
+function loadDraft() {
+  try {
+    const d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "null");
+    sessionStorage.removeItem(DRAFT_KEY);
+    return d && SERVICES.some((s) => s.id === d.serviceId) ? d : null;
+  } catch {
+    return null;
+  }
+}
 
 const MAX_PHOTOS = 3;
 const MAX_PHOTO_MB = 5;
@@ -60,7 +74,7 @@ const MONTH_NAMES = [
 
 const WEEKDAY_LABELS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
-const STEPS = ["Service", "Details", "Date & time", "Payment", "Confirmed"];
+const STEPS = ["Service", "Details", "Date & time", "Confirmed"];
 
 // Group time slots into Morning / Afternoon / Evening for easier scanning
 function slotPeriod(slot) {
@@ -72,23 +86,29 @@ function slotPeriod(slot) {
 }
 
 const SLOT_GROUPS = ["Morning", "Afternoon", "Evening"]
-  .map((label) => ({ label, slots: TIME_SLOTS.filter((s) => slotPeriod(s) === label) }))
+  .map((label) => ({ label, slots: BOOKING_SLOTS.filter((s) => slotPeriod(s) === label) }))
   .filter((g) => g.slots.length > 0);
-
-function generateBookingCode() {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let code = "VSE-";
-  for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
-  return code;
-}
 
 function fmtDate(date, opts) {
   return date.toLocaleDateString("en-MY", opts);
 }
 
+function isoDay(d) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+// Minutes since midnight for "2:00 PM"
+function slotMinutes(slot) {
+  const [hm, ampm] = slot.split(" ");
+  let [h, m] = hm.split(":").map(Number);
+  if (ampm === "PM" && h !== 12) h += 12;
+  return h * 60 + m;
+}
+
 export default function BookingPage() {
-  // --- Simulated auth state (placeholder until real auth is wired up) ---
-  const { user } = useAuth();
+  // Only customer accounts can book (staff see a sign-in prompt for a customer account)
+  const { user, token } = useAuth();
   const isLoggedIn = user?.role === "customer";
   const navigate = useNavigate();
 
@@ -97,21 +117,27 @@ export default function BookingPage() {
   const presetString = STRING_TYPES.includes(searchParams.get("string")) ? searchParams.get("string") : "";
   const presetTension = TENSIONS.includes(searchParams.get("tension")) ? searchParams.get("tension") : "";
 
-  // --- Booking form state ---
-  const [serviceId, setServiceId] = useState("stringing");
-  const [stringType, setStringType] = useState(presetString);
-  const [tension, setTension] = useState(presetTension);
-  const [issue, setIssue] = useState("");
-  const [notes, setNotes] = useState("");
-  const [photos, setPhotos] = useState([]); // [{ id, name, url }]
+  // --- Booking form state (restored after signing in, if the customer had started) ---
+  const [draft] = useState(loadDraft);
+  const [serviceId, setServiceId] = useState(draft?.serviceId ?? "stringing");
+  const [stringType, setStringType] = useState(draft?.stringType ?? presetString);
+  const [tension, setTension] = useState(draft?.tension ?? presetTension);
+  const [issue, setIssue] = useState(draft?.issue ?? "");
+  const [notes, setNotes] = useState(draft?.notes ?? "");
+  const [item, setItem] = useState(draft?.item ?? "");
+  const [photos, setPhotos] = useState([]); // [{ id, name, url, file }]
   const [photoError, setPhotoError] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [selectedDate, setSelectedDate] = useState(null);
   const [selectedSlot, setSelectedSlot] = useState(null);
+  const [fullSlots, setFullSlots] = useState([]); // slots already holding SLOT_CAPACITY jobs on selectedDate
+  const [slotsLoading, setSlotsLoading] = useState(false);
 
-  // --- Flow stage: "form" -> "login" -> "payment" -> "confirmed" ---
+  // --- Flow stage: "form" -> ("login") -> "confirmed" ---
   const [stage, setStage] = useState("form");
-  const [bookingCode, setBookingCode] = useState("");
+  const [booking, setBooking] = useState(null); // the saved booking from the API
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
 
   // --- Calendar state ---
   const today = new Date();
@@ -131,23 +157,26 @@ export default function BookingPage() {
   // Which step of the progress bar is active
   let currentStep;
   if (stage === "confirmed") currentStep = STEPS.length;
-  else if (stage !== "form") currentStep = 3;
+  else if (stage !== "form") currentStep = 2;
   else if (!detailsOk) currentStep = 1;
-  else currentStep = scheduleOk ? 3 : 2;
+  else currentStep = 2;
 
   const scheduleText = scheduleOk
     ? `${fmtDate(selectedDate, { weekday: "short", day: "numeric", month: "short", year: "numeric" })} · ${selectedSlot}`
     : "—";
 
-  // Rows that describe the chosen service (used in summary, payment & ticket)
+  // Rows that describe the chosen service (used in the summary and the ticket)
   function getDetailRows() {
+    const itemRow = item.trim() ? [[service.unit === "pair" ? "Shoes" : "Racket", item.trim()]] : [];
     if (isStringing) {
       return [
+        ...itemRow,
         ["String", stringType || "—"],
         ["Tension", tension || "—"],
       ];
     }
     const rows = [
+      ...itemRow,
       ["Issue", issue || "—"],
       ["Photos", photos.length > 0 ? `${photos.length} uploaded` : "—"],
     ];
@@ -175,8 +204,8 @@ export default function BookingPage() {
     const accepted = [];
     let error = "";
     for (const file of files.slice(0, remaining)) {
-      if (!file.type.startsWith("image/")) {
-        error = "Only image files (JPG, PNG, etc.) are allowed.";
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+        error = "Only JPG, PNG or WebP photos are allowed.";
         continue;
       }
       if (file.size > MAX_PHOTO_MB * 1024 * 1024) {
@@ -186,7 +215,8 @@ export default function BookingPage() {
       accepted.push({
         id: `${file.name}-${file.size}-${Date.now()}-${Math.random()}`,
         name: file.name,
-        url: URL.createObjectURL(file), // preview only; real upload comes with the database
+        url: URL.createObjectURL(file), // preview; the file itself is uploaded when the booking is saved
+        file,
       });
     }
     if (files.length > remaining && !error) {
@@ -226,24 +256,66 @@ export default function BookingPage() {
     clearPhotos();
   }
 
-  function goToPayment() {
-    if (!canConfirm) return;
+  // Loads which times are already full on the chosen day
+  function loadSlots(date) {
+    setSlotsLoading(true);
+    setFullSlots([]);
+    api
+      .get(`/bookings/slots?date=${isoDay(date)}`)
+      .then((d) => setFullSlots(d.full))
+      .catch(() => setFullSlots([]))
+      .finally(() => setSlotsLoading(false));
+  }
+
+  function pickDate(date) {
+    setSelectedDate(date);
+    setSelectedSlot(null);
+    setSubmitError("");
+    loadSlots(date);
+  }
+
+  // UC: Book a service — saves the booking (and uploads the photos) for the signed-in customer
+  async function confirmBooking() {
+    if (!canConfirm || submitting) return;
     if (!isLoggedIn) {
       setStage("login");
-    } else {
-      setStage("payment");
+      return;
     }
+    setSubmitting(true);
+    setSubmitError("");
+    const form = new FormData();
+    form.append("service", serviceId);
+    form.append("item", item.trim());
+    if (isStringing) {
+      form.append("stringType", stringType);
+      form.append("tension", tension);
+    } else {
+      form.append("issue", issue);
+      form.append("notes", notes.trim());
+      photos.forEach((ph) => form.append("photos", ph.file));
+    }
+    form.append("date", isoDay(selectedDate));
+    form.append("time", selectedSlot);
+    try {
+      const res = await api.upload("/bookings", form, { token });
+      setBooking(res.booking);
+      setStage("confirmed");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (err) {
+      setSubmitError(err.status === 0 ? "Can't reach the shop's server right now. Please try again in a moment." : err.message);
+      if (err.status === 409) loadSlots(selectedDate); // the slot filled up meanwhile
+    }
+    setSubmitting(false);
   }
 
-  // Bookings are saved to your account in step 2; for now, sign in on the shared sign-in page
+  // Keep the choices while the customer signs in, then come back here
   function handleLoginContinue() {
+    try {
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ serviceId, stringType, tension, issue, notes, item }));
+    } catch {
+      // storage unavailable: they just choose again
+    }
     navigate(`/account?next=${encodeURIComponent("/booking")}`);
-  }
-
-  function handlePay() {
-    // TODO: integrate real Stripe payment + upload photos + save booking to backend/Convex here
-    setBookingCode(generateBookingCode());
-    setStage("confirmed");
   }
 
   function reset() {
@@ -252,11 +324,14 @@ export default function BookingPage() {
     setTension("");
     setIssue("");
     setNotes("");
+    setItem("");
     clearPhotos();
     setSelectedDate(null);
     setSelectedSlot(null);
+    setFullSlots([]);
     setStage("form");
-    setBookingCode("");
+    setBooking(null);
+    setSubmitError("");
   }
 
   // ---- Calendar helpers ----
@@ -341,7 +416,7 @@ export default function BookingPage() {
                   fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
                 }}
               >
-                {bookingCode}
+                {booking?.code}
               </p>
               <p style={{ color: T.muted, fontSize: 12, margin: 0 }}>Show this code at the counter</p>
             </div>
@@ -363,7 +438,7 @@ export default function BookingPage() {
               <TicketRow key={k} label={k} value={v} />
             ))}
             <TicketRow label="Date & time" value={scheduleText} />
-            <TicketRow label="Booking fee paid" value={`RM ${serviceFee.toFixed(2)}`} bold last />
+            <TicketRow label="Pay at collection" value={`RM ${serviceFee.toFixed(2)}`} bold last />
 
             {/* Photo thumbnails + review notice (repair only) */}
             {!isStringing && (
@@ -383,12 +458,16 @@ export default function BookingPage() {
             )}
 
             <p style={{ color: T.muted, fontSize: 13, textAlign: "center", margin: "1.25rem 0", lineHeight: 1.6 }}>
-              A confirmation has been sent to your email. Please arrive on time and bring
-              your {itemName} along with this booking code.
-              {!isStringing && " The final repair cost will be quoted after inspection."}
+              Bring your {itemName} at the time you chose and show this code. You pay at the counter when you collect it.
+              {!isStringing && " If the repair needs extra parts, we'll tell you the final cost first."}
+              {" "}We'll notify you at every step — follow it under <strong>My Profile → History</strong>.
             </p>
 
-            <button className="bk-btn-primary" onClick={reset} style={primaryButton(false)}>
+            <button className="bk-btn-primary" onClick={() => navigate(`/profile?tab=history&booking=${booking?.code ?? ""}`)} style={primaryButton(false)}>
+              Track this booking
+              <Icon name="arrowRight" size={18} />
+            </button>
+            <button className="bk-btn-secondary" onClick={reset} style={{ ...secondaryButton, marginTop: 10 }}>
               Make another booking
             </button>
           </div>
@@ -398,16 +477,17 @@ export default function BookingPage() {
   }
 
   // ===================================================================
-  // STAGE: LOGIN — gate before payment
+  // STAGE: LOGIN — a customer account is needed to save the booking
   // ===================================================================
   function renderLogin() {
     return (
       <div className="bk-grid" style={twoColumnGrid}>
         <div style={{ ...cardStyle, padding: "2rem" }}>
           <IconBadge icon="lock" size={48} />
-          <h2 style={{ ...headingStyle, marginTop: "1rem" }}>Sign in to continue</h2>
+          <h2 style={{ ...headingStyle, marginTop: "1rem" }}>Sign in to confirm</h2>
           <p style={{ color: T.muted, fontSize: 14, margin: "6px 0 1.5rem", lineHeight: 1.6 }}>
-            Please sign in or create an account before proceeding to payment.
+            Sign in or create a customer account so we can save your booking and tell you when it's ready.
+            We'll bring you back here with your choices{!isStringing && " (add your photos again)"}.
           </p>
 
           <button className="bk-btn-primary" onClick={handleLoginContinue} style={primaryButton(false)}>
@@ -419,65 +499,6 @@ export default function BookingPage() {
             Back to booking
           </button>
 
-        </div>
-        {summary}
-      </div>
-    );
-  }
-
-  // ===================================================================
-  // STAGE: PAYMENT
-  // ===================================================================
-  function renderPayment() {
-    return (
-      <div className="bk-grid" style={twoColumnGrid}>
-        <div style={{ ...cardStyle, padding: "2rem" }}>
-          <h2 style={headingStyle}>Payment details</h2>
-          <p style={{ color: T.muted, fontSize: 14, margin: "6px 0 1.25rem" }}>
-            Complete your payment to confirm this booking.
-          </p>
-
-          {/* Stripe-style payment form */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              padding: "10px 12px",
-              background: T.subtle,
-              border: `1px solid ${T.line}`,
-              borderRadius: 10,
-              marginBottom: "1.25rem",
-              color: T.text,
-              fontSize: 13,
-            }}
-          >
-            <Icon name="shield" size={18} style={{ color: T.success }} />
-            <span>
-              Secured by <strong>Stripe</strong> · 256-bit SSL encryption
-            </span>
-          </div>
-
-          <div style={{ display: "flex", flexDirection: "column", gap: 14, marginBottom: "1.5rem" }}>
-            <Field label="Card number" icon="card" placeholder="1234 5678 9012 3456" inputMode="numeric" autoComplete="cc-number" />
-            <div style={{ display: "flex", gap: 12 }}>
-              <div style={{ flex: 1 }}>
-                <Field label="Expiry" placeholder="MM / YY" autoComplete="cc-exp" />
-              </div>
-              <div style={{ flex: 1 }}>
-                <Field label="CVV" placeholder="123" inputMode="numeric" autoComplete="cc-csc" />
-              </div>
-            </div>
-          </div>
-
-          <button className="bk-btn-primary" onClick={handlePay} style={primaryButton(false)}>
-            <Icon name="lock" size={18} />
-            Pay RM {serviceFee.toFixed(2)}
-          </button>
-          <button className="bk-btn-secondary" onClick={() => setStage("form")} style={{ ...secondaryButton, marginTop: 10 }}>
-            <Icon name="arrowLeft" size={16} />
-            Back to booking
-          </button>
         </div>
         {summary}
       </div>
@@ -580,6 +601,17 @@ export default function BookingPage() {
               title={isStringing ? "String & tension" : "Tell us about the damage"}
               hint={isStringing ? "Not sure? 24–26 lbs suits most club players." : "Photos help our staff check whether it can be repaired."}
             >
+              <div style={{ marginBottom: "1.25rem" }}>
+                <Field
+                  label={`Your ${service.unit === "pair" ? "shoes" : "racket"} (optional)`}
+                  icon={service.unit === "pair" ? "shoe" : "racket"}
+                  placeholder={service.unit === "pair" ? "e.g. Yonex Power Cushion 65 Z, UK 8" : "e.g. Yonex Astrox 77 Pro"}
+                  maxLength={100}
+                  value={item}
+                  onChange={(e) => setItem(e.target.value)}
+                />
+              </div>
+
               {/* Add String fields */}
               {isStringing && (
                 <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
@@ -755,8 +787,8 @@ export default function BookingPage() {
                   />
 
                   <Callout icon="info">
-                    The booking fee secures your slot. The final repair cost will be quoted after
-                    our staff inspects your {itemName}.
+                    Nothing to pay now. Our staff inspect your {itemName} first and tell you about any
+                    extra parts before you pay at collection.
                   </Callout>
                 </div>
               )}
@@ -812,10 +844,7 @@ export default function BookingPage() {
                           className="bk-day"
                           aria-pressed={isSelected}
                           disabled={isDisabled}
-                          onClick={() => {
-                            setSelectedDate(date);
-                            setSelectedSlot(null);
-                          }}
+                          onClick={() => pickDate(date)}
                           style={{
                             position: "relative",
                             height: 40,
@@ -887,7 +916,8 @@ export default function BookingPage() {
                           <p style={{ ...eyebrowStyle, marginBottom: 8 }}>{group.label}</p>
                           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(92px, 1fr))", gap: 8 }}>
                             {group.slots.map((slot) => {
-                              const isBooked = BOOKED.includes(slot);
+                              const passed = selectedDate.toDateString() === today.toDateString() && slotMinutes(slot) <= today.getHours() * 60 + today.getMinutes();
+                              const isBooked = slotsLoading || passed || fullSlots.includes(slot);
                               const active = selectedSlot === slot;
                               return (
                                 <button
@@ -910,7 +940,7 @@ export default function BookingPage() {
                                   }}
                                 >
                                   <span style={{ textDecoration: isBooked ? "line-through" : "none" }}>{slot}</span>
-                                  {isBooked && <span style={{ display: "block", fontSize: 10, marginTop: 1 }}>Full</span>}
+                                  {isBooked && !slotsLoading && <span style={{ display: "block", fontSize: 10, marginTop: 1 }}>{passed ? "Passed" : "Full"}</span>}
                                 </button>
                               );
                             })}
@@ -922,7 +952,7 @@ export default function BookingPage() {
                       <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 12, color: T.muted, marginTop: 4 }}>
                         <LegendDot color={T.surface} border={T.lineStrong} label="Available" />
                         <LegendDot color={T.brand} border={T.brand} label="Selected" />
-                        <LegendDot color={T.subtle} border={T.line} label="Full" />
+                        <LegendDot color={T.subtle} border={T.line} label={`Full (${SLOT_CAPACITY} jobs) or passed`} />
                       </div>
                     </>
                   )}
@@ -940,13 +970,18 @@ export default function BookingPage() {
             schedule={scheduleText}
             fee={serviceFee}
           >
+            {submitError && (
+              <div style={{ marginTop: 12 }}>
+                <Callout tone="danger" icon="alert">{submitError}</Callout>
+              </div>
+            )}
             <button
               className="bk-btn-primary"
-              onClick={goToPayment}
-              disabled={!canConfirm}
-              style={{ ...primaryButton(!canConfirm), marginTop: "1.25rem" }}
+              onClick={confirmBooking}
+              disabled={!canConfirm || submitting}
+              style={{ ...primaryButton(!canConfirm || submitting), marginTop: "1.25rem" }}
             >
-              {isLoggedIn ? "Proceed to payment" : "Continue"}
+              {submitting ? "Booking…" : isLoggedIn ? "Confirm booking" : "Continue"}
               <Icon name="arrowRight" size={18} />
             </button>
 
@@ -959,8 +994,8 @@ export default function BookingPage() {
             )}
 
             <p style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 12, color: T.muted, margin: "12px 0 0", textAlign: "center" }}>
-              <Icon name="lock" size={14} />
-              {isLoggedIn ? "Secure checkout with Stripe" : "Sign in is only required before payment"}
+              <Icon name="wallet" size={14} />
+              Nothing to pay now — pay at the counter when you collect
             </p>
           </SummaryCard>
         </div>
@@ -992,11 +1027,11 @@ export default function BookingPage() {
           </div>
           <button
             className="bk-btn-primary"
-            onClick={goToPayment}
-            disabled={!canConfirm}
-            style={{ ...primaryButton(!canConfirm), width: "auto", padding: "12px 20px" }}
+            onClick={confirmBooking}
+            disabled={!canConfirm || submitting}
+            style={{ ...primaryButton(!canConfirm || submitting), width: "auto", padding: "12px 20px" }}
           >
-            Continue
+            {submitting ? "Booking…" : isLoggedIn ? "Confirm" : "Continue"}
             <Icon name="arrowRight" size={18} />
           </button>
         </div>
@@ -1007,7 +1042,6 @@ export default function BookingPage() {
   let content;
   if (stage === "confirmed") content = renderConfirmed();
   else if (stage === "login") content = renderLogin();
-  else if (stage === "payment") content = renderPayment();
   else content = renderForm();
 
   return (
@@ -1142,7 +1176,7 @@ function SummaryCard({ service, rows, photos, schedule, fee, sticky, children })
             borderTop: `1px dashed ${T.lineStrong}`,
           }}
         >
-          <span style={{ fontSize: 14, color: T.text, fontWeight: 500 }}>Booking fee</span>
+          <span style={{ fontSize: 14, color: T.text, fontWeight: 500 }}>Pay at collection</span>
           <span style={{ fontSize: 24, fontWeight: 700, color: T.ink, letterSpacing: "-0.01em" }}>
             RM {fee.toFixed(2)}
           </span>

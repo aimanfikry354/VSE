@@ -9,16 +9,17 @@ Customers can browse and buy equipment, book stringing or repair services, and t
 **Customers**
 - Browse the shop with filters for sport, category, brand and search, and view product details with options (size, grip, colour), specifications and live stock.
 - Add to cart and check out with delivery or in-store pickup. Payment is **simulated**: no real money is taken.
-- Create an account, track orders and edit account details.
+- Create an account (with a show/hide button on every password box), track orders and edit account details.
 - Take the racket recommendation quiz: a 3-step questionnaire with weighted scoring that suggests matching badminton rackets.
-- Book a racket stringing or repair service.
+- Book a racket stringing or repair service: choose a time slot (2 jobs per slot), add photos of the damage, pay at the counter when you collect.
+- Follow each booking in **My Profile → History** (Booked → Received → In progress → Ready → Collected) and get a notification in the top-bar bell, plus an email, whenever the shop updates it.
 
 **Admin portal**, with one sign-in for everyone; the account's role decides what it can see:
 
 | Role | Shown as | Can do |
 |---|---|---|
-| Boss | Admin 1 | Overview dashboard, sales report (revenue, profit, best sellers), approve or reject price changes, activity log, control the staff account (set its password, lock or unlock it). **Do staff work** switches to the staff menu without signing out. |
-| Staff | Admin 2 · Staff | Daily tasks, pack and ship orders, inventory and restocking, add, duplicate and edit products (with a quick-add form), request price changes. Staff **cannot** see sales figures. |
+| Boss | Admin 1 | Overview dashboard, sales report (revenue, profit, best sellers), activity log (including every price change and who made it), control the staff account (set its password, lock or unlock it). **Do staff work** switches to the staff menu without signing out. |
+| Staff | Admin 2 · Staff | Daily tasks, pack and ship orders, a **Service bookings** workshop board (move jobs along in one click, add a note or extra charge, mark collected and paid), and one **Products & stock** page: stock per option, restock, stock and price history, add (quick-add form), duplicate, edit (including prices) and remove products. Staff **cannot** see sales figures. |
 
 ## Tech stack
 
@@ -28,6 +29,7 @@ Customers can browse and buy equipment, book stringing or repair services, and t
 | Backend | Node.js and Express 5 REST API (`server/`) |
 | Database | MySQL 8, running in Docker |
 | Auth | One `users` table with roles, scrypt password hashing, HMAC-signed tokens |
+| Email | Nodemailer over SMTP (optional, e.g. Gmail with an app password) |
 
 ## Getting started
 
@@ -42,14 +44,18 @@ npm install            # install dependencies
 npm run setup:env      # create server/.env with random passwords (kept out of git)
 npm run db:up          # start MySQL 8 in Docker on port 3307 and build the tables
 npm run create:boss    # create the owner (Admin 1) account; you choose the email and password
+npm run create:staff   # create the shared staff (Admin 2) account
 npm run dev:all        # start the website and the API together
 ```
 
 Open **http://localhost:5173**.
 
-The shop starts **empty**: only the brands, categories and suppliers are loaded. Sign in with the boss account and use the admin portal to add the staff account and the products. Customers register on the website.
+The shop starts **empty**: only the brands, categories and suppliers are loaded. Sign in as staff (or as the boss, with **Do staff work**) to add the products. Customers register on the website.
 
 For a step-by-step guide, including MySQL Workbench, see [database/SETUP.md](database/SETUP.md).
+
+### Email (optional)
+Booking updates are always shown in the customer's notification bell. To also send them by email, fill in the `SMTP_*` lines in `server/.env` (Gmail: create an [app password](https://myaccount.google.com/apppasswords) and use `smtp.gmail.com`, port `465`), then restart the API. Leave them empty to turn email off.
 
 ### Testing a checkout
 Use the test card **4242 4242 4242 4242** with any future expiry date and any 3-digit CVV. The card is only checked for a valid format; just the last 4 digits are stored.
@@ -67,7 +73,8 @@ Use the test card **4242 4242 4242 4242** with any future expiry date and any 3-
 | `npm run db:up` / `db:down` | Start or stop the database (data is kept) |
 | `npm run db:status` / `db:logs` | Database status and recent log lines |
 | `npm run db:reset` | **Deletes all data** and rebuilds an empty shop |
-| `npm run create:boss` | Create an owner account |
+| `npm run create:boss` | Create an owner (Admin 1) account |
+| `npm run create:staff` | Create the shared staff (Admin 2) account |
 | `npm run export:catalog` | Regenerate `database/schema.sql` and `seed.sql` |
 
 ## Project structure
@@ -84,24 +91,27 @@ src/
   theme.js       colours and shared styles
 server/
   index.js       Express app
-  routes/        catalog, auth, orders, admin
-  lib/           passwords, tokens, validation, product and order loaders
+  routes/        catalog, auth, orders, bookings, notifications, admin
+  lib/           passwords, tokens, validation, email, product / order / booking loaders
+  uploads/       product and booking photos (not in git)
 database/
   schema.sql     all tables (generated, don't edit by hand)
   seed.sql       brands, categories and suppliers
+  migrations/    SQL to bring an older database up to date (e.g. 002-bookings.sql)
   SETUP.md       database setup guide
-scripts/         create-env, create-boss, export-catalog
+scripts/         create-env, create-boss (also creates the staff account), export-catalog
 docker-compose.yml   the MySQL 8 container
 ```
 
 ## Database
 
-There are 14 tables in four groups:
+There are 17 tables in five groups:
 
 - **Users:** `users`, for customers, staff and the boss, with a `role` column.
 - **Catalogue:** `products`, `product_variants` (stock per option), `product_specs`, `brands`, `categories`, `suppliers`, `racket_fit` (quiz data).
 - **Sales:** `orders`, `order_items` (price and cost copied at the time of sale), `stock_movements` (every stock change).
-- **Admin:** `price_change_requests`, `price_history`, `activity_log`.
+- **Services:** `bookings`, `booking_photos`, `booking_status_history` (every step, who and when), `notifications` (the customer's bell).
+- **Admin:** `price_history` (every price change and who made it), `activity_log`.
 
 ## Security notes
 
@@ -110,6 +120,8 @@ There are 14 tables in four groups:
 - Role rules are checked on the server, not only hidden in the interface.
 - The website connects to MySQL as `vse_app`, which can read and write data but cannot change or drop tables.
 - Checkout re-reads prices from the database, locks the stock rows, and saves the order, its items and the stock changes in one transaction.
+- Bookings lock their time slot while saving, so a slot never takes more than 2 jobs. The service fee comes from the server, and booking photos are stored under random file names.
+- Staff accounts are re-checked on every admin request, so locking the staff account signs it out at once. Staff never receive sales totals from the API.
 - Secrets live in `server/.env`, which is excluded from git. Create your own with `npm run setup:env`.
 
 ## Project status
@@ -119,10 +131,9 @@ Done:
 - Customer accounts
 - Orders and checkout
 - Racket recommendation quiz
-- Admin portal: products, inventory, orders, price approvals, sales report, activity log
+- Service bookings with photos, slot limits, a staff workshop board, customer History tracker, notifications and email
+- Admin portal: products & stock, orders, bookings, sales report, activity log, staff account controls
 
 Next:
-- Service bookings saved to the database (the booking page doesn't save yet)
 - Customer complaints
-- Supplier purchase orders
 - Recommendation history saved per account

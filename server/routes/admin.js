@@ -1,8 +1,9 @@
 // Admin endpoints. Staff sign in through /api/auth/login like everyone else; every route here
 // needs a token whose account role is worker or boss (customers get 403). Some routes are narrower:
-//   both roles  — inventory, restock, product add/edit, image upload, suppliers, history, staff list, orders list
-//   worker      — create price change requests, move orders along / cancel them
-//   boss        — review price change requests, change prices directly, manage staff, read the activity log
+//   both roles  — products & stock: restock, add / edit (incl. prices) / remove products, image upload, suppliers,
+//                 history; staff list; orders list and moving orders along / cancelling them
+//   both roles  — service bookings: list them, move them along the workshop flow, cancel them
+//   boss        — the staff account (password, lock), the activity log, full order money figures
 import { mkdirSync } from "node:fs";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +11,7 @@ import { Router } from "express";
 import multer from "multer";
 import { logActivity, pool, withTransaction } from "../db.js";
 import { HttpError, email, isoDate, money, newPassword, positiveInt, requireAuth, requireRole, route, text } from "../lib/http.js";
+import { isFinished, loadBookings, nextStatus, notifyCustomer } from "../lib/bookings.js";
 import { loadOrders } from "../lib/orders.js";
 import { hashPassword } from "../lib/password.js";
 import { loadProducts } from "../lib/products.js";
@@ -99,6 +101,51 @@ router.put(
     if (role !== u.role || title !== u.title || isActive !== Boolean(u.is_active)) {
       await logActivity(pool, req.user.id, "Staff", `Updated ${u.name}: ${role}${title ? `, ${title}` : ""}${isActive ? "" : " (locked)"}`);
     }
+    res.json({ ok: true });
+  })
+);
+
+// ---------------------------------------------------------------------------
+// Service bookings: Booked → Received → In progress → Ready → Collected (or Cancelled).
+// Each change is kept in booking_status_history and the customer is notified (bell + email).
+// ---------------------------------------------------------------------------
+
+router.get(
+  "/bookings",
+  route(async (req, res) => {
+    res.json({ bookings: await loadBookings(pool) });
+  })
+);
+
+// body: { status, note?, extraCharge? } — status must be the next step, or "Cancelled" before collection.
+// extraCharge (e.g. extra grommets) can be set when marking Ready or Collected; Collected also marks it paid.
+router.post(
+  "/bookings/:code/status",
+  route(async (req, res) => {
+    const target = text(req.body.status, "Status", { max: 20 });
+    const note = text(req.body.note, "Note", { max: 255, optional: true });
+    const extraCharge = req.body.extraCharge === undefined || req.body.extraCharge === "" ? null : money(req.body.extraCharge, "Extra charge");
+    let sendEmail;
+    await withTransaction(async (db) => {
+      const [[b]] = await db.query("SELECT * FROM bookings WHERE booking_code = ? FOR UPDATE", [req.params.code]);
+      if (!b) throw new HttpError(404, "Booking not found.");
+      if (isFinished(b.status)) throw new HttpError(409, `This booking is already ${b.status.toLowerCase()}.`);
+      if (target === "Cancelled" ? false : target !== nextStatus(b.status)) {
+        throw new HttpError(409, `This booking is ${b.status}; the next step is ${nextStatus(b.status)}.`);
+      }
+      if (target === "Cancelled" && !note) throw new HttpError(400, "Give the customer a reason for cancelling.");
+      if (extraCharge !== null && !["Ready", "Collected"].includes(target)) throw new HttpError(400, "Extra charges are added when the job is ready or collected.");
+
+      if (extraCharge !== null) b.extra_charge = extraCharge;
+      await db.query(
+        `UPDATE bookings SET status = ?, extra_charge = ?${target === "Collected" ? ", payment_status = 'Paid', paid_at = NOW()" : ""} WHERE id = ?`,
+        [target, b.extra_charge, b.id]
+      );
+      await db.query("INSERT INTO booking_status_history (booking_id, status, note, changed_by) VALUES (?, ?, ?, ?)", [b.id, target, note, req.user.id]);
+      await logActivity(db, req.user.id, "Booking", `${b.booking_code}: ${b.status} → ${target}${note ? ` — ${note}` : ""}`);
+      sendEmail = await notifyCustomer(db, b, target, note);
+    });
+    sendEmail();
     res.json({ ok: true });
   })
 );
@@ -198,10 +245,9 @@ router.get(
     );
     const [prices] = await pool.query(
       `SELECT h.old_price AS oldPrice, h.new_price AS newPrice, h.old_sale AS oldSale, h.new_sale AS newSale, h.changed_at AS date,
-              a.name AS byName, b.name AS approvedByName
+              a.name AS byName
          FROM price_history h
          LEFT JOIN users a ON a.id = h.changed_by
-         LEFT JOIN users b ON b.id = h.approved_by
         WHERE h.product_id = ?
         ORDER BY h.changed_at DESC`,
       [product.id]
@@ -243,92 +289,8 @@ router.post(
 );
 
 // ---------------------------------------------------------------------------
-// Prices: workers request, the boss reviews
-// ---------------------------------------------------------------------------
-
-router.get(
-  "/price-requests",
-  route(async (req, res) => {
-    const [requests] = await pool.query(
-      `SELECT r.id, p.sku, p.name AS productName, r.current_price AS currentPrice, r.current_sale AS currentSale,
-              r.new_price AS newPrice, r.new_sale AS newSale, r.reason, r.status,
-              r.requested_by AS requestedBy, a.name AS requestedByName, r.requested_at AS requestedAt,
-              r.reviewed_by AS reviewedBy, b.name AS reviewedByName, r.reviewed_at AS reviewedAt, r.review_note AS reviewNote
-         FROM price_change_requests r
-         JOIN products p ON p.id = r.product_id
-         JOIN users a ON a.id = r.requested_by
-         LEFT JOIN users b ON b.id = r.reviewed_by
-        ORDER BY r.requested_at DESC, r.id DESC`
-    );
-    res.json({ requests });
-  })
-);
-
-router.post(
-  "/price-requests",
-  requireRole("worker"),
-  route(async (req, res) => {
-    const sku = text(req.body.sku, "Product");
-    const newPrice = money(req.body.newPrice, "Selling price");
-    const newSale = money(req.body.newSale, "Sale price", { optional: true });
-    const reason = text(req.body.reason, "Reason");
-    if (newPrice <= 0) throw new HttpError(400, "Selling price must be above RM 0.");
-    if (newSale !== null && newSale >= newPrice) throw new HttpError(400, "The sale price must be lower than the selling price.");
-
-    await withTransaction(async (db) => {
-      const product = await productIdBySku(db, sku);
-      const [[open]] = await db.query("SELECT id FROM price_change_requests WHERE product_id = ? AND status = 'Pending'", [product.id]);
-      if (open) throw new HttpError(409, "This product already has a price change waiting for approval.");
-      await db.query(
-        `INSERT INTO price_change_requests (product_id, current_price, current_sale, new_price, new_sale, reason, requested_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [product.id, product.price, product.sale_price, newPrice, newSale, reason, req.user.id]
-      );
-      await logActivity(db, req.user.id, "Price", `Requested price change for ${product.name} (${rm(product.sale_price ?? product.price)} → ${rm(newSale ?? newPrice)})`);
-    });
-    res.status(201).json({ ok: true });
-  })
-);
-
-router.post(
-  "/price-requests/:id/review",
-  requireRole("boss"),
-  route(async (req, res) => {
-    const id = positiveInt(req.params.id, "Request");
-    const approve = req.body.approve === true;
-    const note = text(req.body.note, "Note", { optional: true });
-
-    await withTransaction(async (db) => {
-      const [[r]] = await db.query(
-        `SELECT r.*, p.name, p.price, p.sale_price FROM price_change_requests r JOIN products p ON p.id = r.product_id
-          WHERE r.id = ? FOR UPDATE`,
-        [id]
-      );
-      if (!r) throw new HttpError(404, "Request not found.");
-      if (r.status !== "Pending") throw new HttpError(409, "This request has already been reviewed.");
-
-      await db.query("UPDATE price_change_requests SET status = ?, reviewed_by = ?, reviewed_at = NOW(), review_note = ? WHERE id = ?", [
-        approve ? "Approved" : "Rejected",
-        req.user.id,
-        note,
-        id,
-      ]);
-      if (approve) {
-        await db.query("UPDATE products SET price = ?, sale_price = ? WHERE id = ?", [r.new_price, r.new_sale, r.product_id]);
-        await db.query(
-          `INSERT INTO price_history (product_id, old_price, new_price, old_sale, new_sale, changed_by, approved_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          [r.product_id, r.price, r.new_price, r.sale_price, r.new_sale, r.requested_by, req.user.id]
-        );
-      }
-      await logActivity(db, req.user.id, "Price", `${approve ? "Approved" : "Rejected"} price change #${id} for ${r.name}`);
-    });
-    res.json({ ok: true });
-  })
-);
-
-// ---------------------------------------------------------------------------
-// Products: add & edit (both roles; only the boss may change prices directly)
+// Products: add, edit (including prices) and remove — staff and boss alike. Every price change is kept in
+// price_history and the activity log, so the boss can see who changed what.
 // ---------------------------------------------------------------------------
 
 async function lookupIds(db, brand, category) {
@@ -454,7 +416,7 @@ router.post(
   })
 );
 
-// body: same fields as create (except sku), plus isActive, newVariants: ["UK 11"], and price/salePrice (boss only)
+// body: same fields as create (except sku), plus isActive, newVariants: ["UK 11"], price, salePrice
 router.put(
   "/products/:sku",
   route(async (req, res) => {
@@ -473,8 +435,6 @@ router.put(
         salePrice = money(req.body.salePrice, "Sale price", { optional: true });
       }
       const changesPrice = price !== product.price || salePrice !== product.sale_price;
-      // Only the boss may change a price directly — workers send a price change request instead
-      if (changesPrice && req.user.role !== "boss") throw new HttpError(403, "Workers change prices through a price change request.");
 
       const { brandId, categoryId } = await lookupIds(db, f.brand, f.category);
       await db.query(
@@ -495,13 +455,28 @@ router.put(
         if (salePrice !== null && salePrice >= price) throw new HttpError(400, "The sale price must be lower than the selling price.");
         await db.query("UPDATE products SET price = ?, sale_price = ? WHERE id = ?", [price, salePrice, product.id]);
         await db.query(
-          `INSERT INTO price_history (product_id, old_price, new_price, old_sale, new_sale, changed_by, approved_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          [product.id, product.price, price, product.sale_price, salePrice, req.user.id, req.user.id]
+          `INSERT INTO price_history (product_id, old_price, new_price, old_sale, new_sale, changed_by)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [product.id, product.price, price, product.sale_price, salePrice, req.user.id]
         );
-        await logActivity(db, req.user.id, "Price", `Changed price of ${f.name} to ${rm(salePrice ?? price)}`);
+        await logActivity(db, req.user.id, "Price", `Changed price of ${f.name} from ${rm(product.sale_price ?? product.price)} to ${rm(salePrice ?? price)}`);
       }
       await logActivity(db, req.user.id, "Product", `Updated product details for ${f.name}${isActive ? "" : " (hidden from shop)"}`);
+    });
+    res.json({ ok: true });
+  })
+);
+
+// Remove a product for good: its options, specs, quiz data, stock history and price history go with it.
+// Past orders keep their own copy of the name and price (order_items.product_id becomes NULL), so sales
+// reports are unaffected. The photo file is left on disk, as a duplicate may still use it.
+router.delete(
+  "/products/:sku",
+  route(async (req, res) => {
+    await withTransaction(async (db) => {
+      const product = await productIdBySku(db, req.params.sku);
+      await db.query("DELETE FROM products WHERE id = ?", [product.id]);
+      await logActivity(db, req.user.id, "Product", `Removed product ${product.name} (${req.params.sku})`);
     });
     res.json({ ok: true });
   })

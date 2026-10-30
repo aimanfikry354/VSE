@@ -21,12 +21,13 @@ const HOW_IT_WORKS = [
   },
 ];
 
+// Same order as the navigation bar: (your orders) → Products → Book Service → Recommendation
 const FEATURES = [
   {
-    icon: "calendar",
-    title: "Online Booking",
-    desc: "Reserve your stringing slot at your preferred time — no more queuing.",
-    link: "/booking",
+    icon: "shield",
+    title: "Order Tracking",
+    desc: "Pay at checkout and follow every order's status from your account.",
+    link: "/profile",
   },
   {
     icon: "bag",
@@ -35,9 +36,9 @@ const FEATURES = [
     link: "/products",
   },
   {
-    icon: "shield",
-    title: "Order Tracking",
-    desc: "Pay at checkout and follow every order's status from your account.",
+    icon: "calendar",
+    title: "Online Booking",
+    desc: "Reserve your stringing slot at your preferred time — no more queuing.",
     link: "/booking",
   },
   {
@@ -191,7 +192,7 @@ export default function HomePage() {
                 <Icon name="arrowRight" size={18} />
               </Link>
               <p style={{ fontSize: 12, color: T.muted, textAlign: "center", margin: "10px 0 0" }}>
-                Booking fee secures your slot · Max 2 items per hour
+                Pay when you collect · Max 2 items per hour
               </p>
             </div>
           </div>
@@ -280,35 +281,6 @@ export default function HomePage() {
           {LATEST.length > 0 && <ProductRow title="Latest products" badge="In the shop" tone="brand" products={LATEST} />}
         </section>
       )}
-
-      {/* ── Recommendation teaser ── */}
-      <section style={{ ...sectionStyle, paddingTop: 0 }}>
-        <div
-          className="hm-teaser"
-          style={{
-            ...cardStyle,
-            padding: "1.5rem 1.75rem",
-            display: "flex",
-            alignItems: "center",
-            gap: "1.25rem",
-            background: `linear-gradient(90deg, ${T.brandSoft} 0%, ${T.surface} 100%)`,
-          }}
-        >
-          <IconBadge icon="sparkles" size={52} solid />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <h3 style={{ fontSize: 18, fontWeight: 700, color: T.ink, margin: "0 0 4px" }}>
-              Not sure which racket suits you?
-            </h3>
-            <p style={{ fontSize: 14, color: T.muted, margin: 0, lineHeight: 1.6 }}>
-              Answer 5 quick questions and get a personalised racket and string setup.
-            </p>
-          </div>
-          <Link to="/recommendation" className="hm-btn-secondary" style={{ ...secondaryButton, width: "auto", whiteSpace: "nowrap" }}>
-            Get my recommendation
-            <Icon name="arrowRight" size={16} />
-          </Link>
-        </div>
-      </section>
 
       {/* ── Closing CTA ── */}
       <section style={{ ...sectionStyle, paddingTop: 0, paddingBottom: 0 }}>
@@ -475,7 +447,6 @@ const HOME_CSS = `
     .hm-products { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
   }
   @media (max-width: 640px) {
-    .hm-teaser { flex-direction: column; align-items: flex-start !important; }
     .hm-cta { padding: 2.5rem 1.25rem !important; border-radius: 18px !important; }
   }
 `;

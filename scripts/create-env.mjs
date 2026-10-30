@@ -32,6 +32,13 @@ MYSQL_ROOT_PASSWORD=${secret(18)}
 # Signs staff login tokens. Changing it signs everyone out.
 TOKEN_SECRET=${secret(36)}
 PORT=4000
+
+# --- Email (optional): booking updates by email. See server/.env.example for Gmail steps. ---
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=465
+SMTP_USER=
+SMTP_PASS=
+MAIL_FROM=
 `;
 
 writeFileSync(target, content);

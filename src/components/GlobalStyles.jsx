@@ -6,6 +6,8 @@ const GLOBAL_CSS = `
   .ui-root a:focus-visible, .ui-root button:focus-visible { outline: 2px solid ${T.brand}; outline-offset: 2px; }
   .ui-input:focus { border-color: ${T.brand} !important; box-shadow: 0 0 0 4px ${T.brandRing}; outline: none; }
   .ui-input::placeholder { color: ${T.faint}; }
+  .ui-notif-item:hover { background: ${T.subtle} !important; }
+  .ui-pw-toggle:hover { background: ${T.subtle} !important; color: ${T.ink} !important; }
 
   .ui-btn:not(:disabled):active { transform: translateY(1px); }
   .ui-btn-primary:not(:disabled):hover { background: ${T.brandHover} !important; }

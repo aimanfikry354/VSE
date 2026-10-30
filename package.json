@@ -17,13 +17,15 @@
     "db:status": "docker compose --env-file server/.env ps",
     "db:logs": "docker compose --env-file server/.env logs --tail 50 mysql",
     "db:reset": "docker compose --env-file server/.env down -v && docker compose --env-file server/.env up -d --wait",
-    "create:boss": "node scripts/create-boss.mjs"
+    "create:boss": "node scripts/create-boss.mjs",
+    "create:staff": "node scripts/create-boss.mjs --staff"
   },
   "dependencies": {
     "dotenv": "^18.0.9",
     "express": "^5.3.0",
     "multer": "^2.5.0",
     "mysql2": "^3.24.6",
+    "nodemailer": "^7.0.13",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "react-router-dom": "^7.17.0"

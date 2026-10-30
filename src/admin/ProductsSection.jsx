@@ -1,51 +1,79 @@
-// Products — add, duplicate and edit products in MySQL (both roles). Prices on existing products can only be
-// changed directly by the boss; workers use Prices → Request change. Stock is managed in Inventory.
+// Products & stock — one page for staff (and the boss in "Do staff work"): see stock per option, restock,
+// add / duplicate / edit products (including prices) and remove them. Every price change is kept in the
+// price history and the activity log. Stock changes go through Restock so each one is recorded.
 // The add form fills in what it can: SKU from brand + name, sport from category, option presets,
 // spec names per category, a suggested price from cost + markup, and the photo in the same step.
 import { useEffect, useState } from "react";
 import { T, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
-import { Badge, Button, Callout, Chip, EmptyState, Field, Modal } from "../components/ui";
-import { BRANDS, CATEGORIES, SPORTS, brandName, categoryName, finalPrice } from "../data/catalog";
+import { Badge, Button, Callout, Chip, Drawer, EmptyState, Field, Modal, Tabs } from "../components/ui";
+import { BRANDS, CATEGORIES, SPORTS, brandName, categoryName, finalPrice, hasOptions } from "../data/catalog";
 import { ProductImage } from "../shop/ShopUI";
-import { supplierFor } from "./adminData";
-import { SearchBox, SectionHeader, Select, Table, TableWrap, Td, Th } from "./AdminUI";
-import { rm } from "./format";
+import { TODAY, costPrice, supplierFor } from "./adminData";
+import { ExportButton, SearchBox, SectionHeader, Select, Table, TableWrap, Td, Th } from "./AdminUI";
+import { downloadCSV, fmtDate, relativeDay, rm } from "./format";
 import { loadMarkup, makeSku, optionPresets, saveMarkup, specTemplate, specsWithFit, sportForCategory, suggestedPrice } from "./productHelpers";
+import { LOW_STOCK } from "./useAdminStore";
 
-export function ProductsSection({ store, user }) {
+export function ProductsSection({ store }) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("all");
+  const [level, setLevel] = useState("all");
   // { mode: "new" } | { mode: "edit", product } | { mode: "duplicate", product }
   const [editing, setEditing] = useState(null);
+  const [restocking, setRestocking] = useState(null);
+  const [history, setHistory] = useState(null);
+  const [removing, setRemoving] = useState(null);
 
   const q = search.trim().toLowerCase();
-  const rows = store.products.filter(
+  const base = store.products.filter(
     (p) => (category === "all" || p.category === category) && (!q || `${p.name} ${p.sku} ${brandName(p.brand)}`.toLowerCase().includes(q))
   );
+  const isOut = (p) => p.variants.some((v) => v.stock <= 0);
+  const isLow = (p) => p.variants.some((v) => v.stock < LOW_STOCK);
+  const levelTabs = [
+    { id: "all", label: "All", count: base.length },
+    { id: "low", label: "Low stock", count: base.filter(isLow).length },
+    { id: "out", label: "Out of stock", count: base.filter(isOut).length },
+    { id: "hidden", label: "Hidden", count: base.filter((p) => p.isActive === false).length },
+  ];
+  const rows = base.filter((p) => (level === "all" ? true : level === "low" ? isLow(p) : level === "out" ? isOut(p) : p.isActive === false));
+
+  function exportCSV() {
+    downloadCSV(
+      "vse-products-stock.csv",
+      ["SKU", "Product", "Brand", "Category", "Option", "Stock", "Last restocked", "Cost price (RM)", "Selling price (RM)", "In shop"],
+      store.products.flatMap((p) =>
+        p.variants.map((v) => [
+          p.sku,
+          p.name,
+          brandName(p.brand),
+          categoryName(p.category, true),
+          v.label,
+          v.stock,
+          fmtDate(store.lastRestocked(p.sku)),
+          costPrice(p)?.toFixed(2) ?? "",
+          finalPrice(p).toFixed(2),
+          p.isActive === false ? "Hidden" : "Visible",
+        ])
+      )
+    );
+  }
 
   return (
     <>
       <SectionHeader
-        title="Products"
-        subtitle="Add new products or edit details, options, specs and photos. Changes appear in the shop straight away."
+        title="Products & stock"
+        subtitle="Stock per size, grip or colour, prices and product details. Changes appear in the shop straight away."
         actions={
-          <Button icon="plus" onClick={() => setEditing({ mode: "new" })}>
-            Add product
-          </Button>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {store.products.length > 0 && <ExportButton onClick={exportCSV} />}
+            <Button icon="plus" onClick={() => setEditing({ mode: "new" })}>
+              Add product
+            </Button>
+          </div>
         }
       />
-
-      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: "1rem" }}>
-        <SearchBox value={search} onChange={setSearch} placeholder="Search product, SKU or brand…" />
-        <Select
-          value={category}
-          onChange={setCategory}
-          label="Category"
-          options={[{ value: "all", label: "All categories" }, ...CATEGORIES.map((c) => ({ value: c.id, label: c.name }))]}
-        />
-        <span style={{ fontSize: 13, color: T.muted }}>{rows.length} products</span>
-      </div>
 
       {store.products.length === 0 ? (
         <TableWrap>
@@ -56,62 +84,101 @@ export function ProductsSection({ store, user }) {
             action={<Button icon="plus" onClick={() => setEditing({ mode: "new" })}>Add product</Button>}
           />
         </TableWrap>
-      ) : rows.length === 0 ? (
-        <TableWrap>
-          <EmptyState icon="search" title="No products found" text="Try a different search or category." />
-        </TableWrap>
       ) : (
-        <TableWrap maxHeight="70vh">
-          <Table minWidth={880}>
-            <thead>
-              <tr>
-                <Th>Product</Th>
-                <Th>Brand · category</Th>
-                <Th align="right">Price</Th>
-                <Th align="right">Stock</Th>
-                <Th>Shop</Th>
-                <Th align="right">Actions</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((p) => (
-                <tr key={p.sku} className="ad-row">
-                  <Td>
-                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                      <span style={{ width: 44, height: 44, borderRadius: 8, overflow: "hidden", border: `1px solid ${T.line}`, flexShrink: 0 }}>
-                        <ProductImage product={p} size="sm" />
-                      </span>
-                      <div style={{ minWidth: 0 }}>
-                        <span style={{ fontWeight: 600, color: T.ink }}>{p.name}</span>
-                        <div style={{ fontSize: 12, color: T.faint }}>{p.sku}</div>
-                      </div>
-                    </div>
-                  </Td>
-                  <Td muted>
-                    {brandName(p.brand)} · {categoryName(p.category, true)}
-                    <div style={{ fontSize: 12, color: T.faint }}>{p.sport}</div>
-                  </Td>
-                  <Td align="right" num>
-                    <strong style={{ color: p.salePrice ? T.danger : T.ink }}>{rm(finalPrice(p))}</strong>
-                    {p.salePrice && <div style={{ fontSize: 12, color: T.faint, textDecoration: "line-through" }}>{rm(p.price)}</div>}
-                  </Td>
-                  <Td align="right" num>{store.totalStockOf(p)}</Td>
-                  <Td>{p.isActive === false ? <Badge tone="neutral">Hidden</Badge> : <Badge tone="success" icon="check">Visible</Badge>}</Td>
-                  <Td align="right">
-                    <div style={{ display: "inline-flex", gap: 6 }}>
-                      <Button size="sm" variant="secondary" title="Copy this product to start a similar one" onClick={() => setEditing({ mode: "duplicate", product: p })}>
-                        Duplicate
-                      </Button>
-                      <Button size="sm" variant="secondary" onClick={() => setEditing({ mode: "edit", product: p })}>
-                        Edit
-                      </Button>
-                    </div>
-                  </Td>
+        <>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: "1rem" }}>
+            <SearchBox value={search} onChange={setSearch} placeholder="Search product, SKU or brand…" />
+            <Select
+              value={category}
+              onChange={setCategory}
+              label="Category"
+              options={[{ value: "all", label: "All categories" }, ...CATEGORIES.map((c) => ({ value: c.id, label: c.name }))]}
+            />
+            <Tabs tabs={levelTabs} active={level} onChange={setLevel} />
+          </div>
+
+          <TableWrap maxHeight="70vh">
+            <Table minWidth={960}>
+              <thead>
+                <tr>
+                  <Th>Product</Th>
+                  <Th>Options & stock</Th>
+                  <Th align="right">Price</Th>
+                  <Th>Last restocked</Th>
+                  <Th align="right">Actions</Th>
                 </tr>
-              ))}
-            </tbody>
-          </Table>
-        </TableWrap>
+              </thead>
+              <tbody>
+                {rows.length === 0 && (
+                  <tr>
+                    <Td colSpan={5} muted style={{ textAlign: "center", padding: "2rem" }}>No products match these filters.</Td>
+                  </tr>
+                )}
+                {rows.map((p) => {
+                  const last = store.lastRestocked(p.sku);
+                  return (
+                    <tr key={p.sku} className="ad-row">
+                      <Td>
+                        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                          <span style={{ width: 44, height: 44, borderRadius: 8, overflow: "hidden", border: `1px solid ${T.line}`, flexShrink: 0 }}>
+                            <ProductImage product={p} size="sm" />
+                          </span>
+                          <div style={{ minWidth: 0 }}>
+                            <span style={{ fontWeight: 600, color: T.ink }}>{p.name}</span>
+                            {p.isActive === false && (
+                              <span style={{ marginLeft: 8 }}>
+                                <Badge tone="neutral">Hidden from shop</Badge>
+                              </span>
+                            )}
+                            <div style={{ fontSize: 12, color: T.faint }}>
+                              {p.sku} · {brandName(p.brand)} · {categoryName(p.category, true)}
+                            </div>
+                          </div>
+                        </div>
+                      </Td>
+                      <Td>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", maxWidth: 260 }}>
+                          {p.variants.map((v) => (
+                            <span key={v.label} style={stockChip(v.stock)}>
+                              {v.label === "Standard" ? "Stock" : v.label}: <strong>{v.stock}</strong>
+                            </span>
+                          ))}
+                        </div>
+                      </Td>
+                      <Td align="right" num>
+                        <strong style={{ color: p.salePrice ? T.danger : T.ink }}>{rm(finalPrice(p))}</strong>
+                        {p.salePrice && <div style={{ fontSize: 12, color: T.faint, textDecoration: "line-through" }}>{rm(p.price)}</div>}
+                      </Td>
+                      <Td muted>
+                        {fmtDate(last)}
+                        {last && <div style={{ fontSize: 12, color: T.faint }}>{relativeDay(last)}</div>}
+                        <button type="button" onClick={() => setHistory(p)} style={linkButton}>
+                          View history
+                        </button>
+                      </Td>
+                      <Td align="right">
+                        <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                          <Button size="sm" icon="plus" onClick={() => setRestocking(p)}>
+                            Restock
+                          </Button>
+                          <Button size="sm" variant="secondary" onClick={() => setEditing({ mode: "edit", product: p })}>
+                            Edit
+                          </Button>
+                          <Button size="sm" variant="secondary" title="Copy this product to start a similar one" onClick={() => setEditing({ mode: "duplicate", product: p })}>
+                            Duplicate
+                          </Button>
+                          <button type="button" className="ad-icon-btn" aria-label={`Remove ${p.name}`} title="Remove product" onClick={() => setRemoving(p)} style={iconButton}>
+                            <Icon name="trash" size={16} />
+                          </button>
+                        </div>
+                      </Td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </Table>
+          </TableWrap>
+        </>
       )}
 
       {editing && (
@@ -120,10 +187,12 @@ export function ProductsSection({ store, user }) {
           product={editing.mode === "edit" ? editing.product : null}
           template={editing.mode === "duplicate" ? editing.product : null}
           store={store}
-          canSetPrice={editing.mode !== "edit" || user.role === "boss"}
           onClose={() => setEditing(null)}
         />
       )}
+      {restocking && <RestockModal key={restocking.sku} product={restocking} store={store} onClose={() => setRestocking(null)} />}
+      {history && <StockHistoryDrawer product={history} store={store} onClose={() => setHistory(null)} />}
+      {removing && <RemoveProductModal product={removing} store={store} onClose={() => setRemoving(null)} />}
     </>
   );
 }
@@ -132,7 +201,7 @@ export function ProductsSection({ store, user }) {
 // Add / duplicate / edit form
 // ===================================================================
 
-function ProductFormModal({ product, template, store, canSetPrice, onClose }) {
+function ProductFormModal({ product, template, store, onClose }) {
   const isNew = !product;
   const source = product || template; // what the form starts from
   // Keep the latest saved version (e.g. after an image upload) in view
@@ -245,10 +314,8 @@ function ProductFormModal({ product, template, store, canSetPrice, onClose }) {
     } else {
       payload.isActive = form.isActive;
       payload.newVariants = newOptions.map((o) => o.trim()).filter(Boolean);
-      if (canSetPrice) {
-        payload.price = form.price;
-        payload.salePrice = form.salePrice === "" ? null : form.salePrice;
-      }
+      payload.price = form.price;
+      payload.salePrice = form.salePrice === "" ? null : form.salePrice;
     }
     setSaving(true);
     try {
@@ -336,36 +403,27 @@ function ProductFormModal({ product, template, store, canSetPrice, onClose }) {
 
         {/* ── Price ── */}
         <FormSection title="Price">
-          {canSetPrice ? (
-            <div className="ad-form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 0.6fr 1fr 1fr", gap: 12, alignItems: "start" }}>
-              <Field label="Cost price (RM)" type="number" min="0" step="0.01" value={form.costPrice} onChange={(e) => set({ costPrice: e.target.value })} hint="What you pay the supplier" />
-              <Field label="Markup %" type="number" min="0" step="1" value={form.markup} onChange={(e) => set({ markup: e.target.value })} hint="Remembered" />
-              <div>
-                <Field
-                  label="Selling price (RM)"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  placeholder={suggestion ? String(suggestion) : ""}
-                  value={form.price}
-                  onChange={(e) => set({ price: e.target.value })}
-                />
-                {suggestion && String(suggestion) !== form.price && (
-                  <button type="button" onClick={() => set({ price: String(suggestion) })} style={suggestLink}>
-                    Use suggested {rm(suggestion)}
-                  </button>
-                )}
-              </div>
-              <Field label="Sale price (RM)" type="number" min="0" step="0.01" placeholder="No sale" value={form.salePrice} onChange={(e) => set({ salePrice: e.target.value })} hint="Empty = no sale" />
+          <div className="ad-form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 0.6fr 1fr 1fr", gap: 12, alignItems: "start" }}>
+            <Field label="Cost price (RM)" type="number" min="0" step="0.01" value={form.costPrice} onChange={(e) => set({ costPrice: e.target.value })} hint="What you pay the supplier" />
+            <Field label="Markup %" type="number" min="0" step="1" value={form.markup} onChange={(e) => set({ markup: e.target.value })} hint="Remembered" />
+            <div>
+              <Field
+                label="Selling price (RM)"
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder={suggestion ? String(suggestion) : ""}
+                value={form.price}
+                onChange={(e) => set({ price: e.target.value })}
+              />
+              {suggestion && String(suggestion) !== form.price && (
+                <button type="button" onClick={() => set({ price: String(suggestion) })} style={suggestLink}>
+                  Use suggested {rm(suggestion)}
+                </button>
+              )}
             </div>
-          ) : (
-            <div className="ad-form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: 12, alignItems: "end" }}>
-              <Field label="Cost price (RM)" type="number" min="0" step="0.01" value={form.costPrice} onChange={(e) => set({ costPrice: e.target.value })} hint="What you pay the supplier" />
-              <Callout icon="info">
-                Price {rm(finalPrice(product))}. To change it, use <strong>Prices → Request change</strong>.
-              </Callout>
-            </div>
-          )}
+            <Field label="Sale price (RM)" type="number" min="0" step="0.01" placeholder="No sale" value={form.salePrice} onChange={(e) => set({ salePrice: e.target.value })} hint="Empty = no sale" />
+          </div>
         </FormSection>
 
         {/* ── Options & stock ── */}
@@ -675,4 +733,235 @@ const moreToggle = {
   fontWeight: 600,
   cursor: "pointer",
   textAlign: "left",
+};
+
+// ===================================================================
+// Restock, history and remove
+// ===================================================================
+
+function isoDate(d) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function fromIsoDate(s) {
+  return new Date(`${s}T12:00:00`);
+}
+
+function optionText(variant) {
+  return variant && variant !== "Standard" ? ` (${variant})` : "";
+}
+
+function RestockModal({ product, store, onClose }) {
+  const current = store.products.find((p) => p.sku === product.sku);
+  const [variant, setVariant] = useState(current.variants[0].label);
+  const [qty, setQty] = useState("");
+  const [date, setDate] = useState(isoDate(TODAY));
+  const [supplier, setSupplier] = useState(supplierFor(product.brand));
+  const [unitCost, setUnitCost] = useState(costPrice(product) == null ? "" : String(costPrice(product)));
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const stockNow = current.variants.find((v) => v.label === variant).stock;
+
+  async function submit(e) {
+    e.preventDefault();
+    const n = parseInt(qty, 10);
+    if (!n || n <= 0) return setError("Enter how many units arrived.");
+    if (!date) return setError("Choose the date the stock arrived.");
+    if (!(parseFloat(unitCost) >= 0)) return setError("Enter the cost price per unit.");
+    setSaving(true);
+    try {
+      await store.restock({ sku: product.sku, variant, qty: n, date: fromIsoDate(date), supplier, unitCost: parseFloat(unitCost) });
+      onClose();
+    } catch (err) {
+      setError(err.message);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal onClose={onClose} maxWidth={480}>
+      <h2 style={modalTitle}>Restock</h2>
+      <p style={{ fontSize: 14, color: T.muted, margin: "4px 0 1.25rem" }}>
+        {product.name} · {product.sku}
+      </p>
+      {error && (
+        <div style={{ marginBottom: "1rem" }}>
+          <Callout tone="danger" icon="alert">{error}</Callout>
+        </div>
+      )}
+      <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        {hasOptions(current) && (
+          <label style={labelText}>
+            Option
+            <Select
+              value={variant}
+              onChange={setVariant}
+              label="Option"
+              options={current.variants.map((v) => ({ value: v.label, label: `${v.label} — ${v.stock} in stock` }))}
+              style={{ width: "100%", marginTop: 6 }}
+            />
+          </label>
+        )}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <Field label="Quantity received" type="number" min="1" value={qty} onChange={(e) => setQty(e.target.value)} hint={`Now: ${stockNow} in stock`} />
+          <Field label="Date received" type="date" value={date} max={isoDate(TODAY)} onChange={(e) => setDate(e.target.value)} />
+        </div>
+        <label style={labelText}>
+          Supplier
+          <Select value={supplier} onChange={setSupplier} label="Supplier" options={store.suppliers.map((s) => s.name)} style={{ width: "100%", marginTop: 6 }} />
+        </label>
+        <Field label="Cost price per unit (RM)" type="number" min="0" step="0.01" value={unitCost} onChange={(e) => setUnitCost(e.target.value)} hint={`Selling price ${rm(finalPrice(current))}`} />
+        <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+          <Button variant="secondary" onClick={onClose} style={{ flex: 1 }}>Cancel</Button>
+          <Button type="submit" icon="plus" disabled={saving} style={{ flex: 1 }}>{saving ? "Saving…" : "Add stock"}</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function StockHistoryDrawer({ product, store, onClose }) {
+  const [history, setHistory] = useState(null);
+  const [error, setError] = useState("");
+
+  // Loads the stock movements and price changes from MySQL
+  useEffect(() => {
+    let cancelled = false;
+    store
+      .loadHistory(product.sku)
+      .then((h) => !cancelled && setHistory(h))
+      .catch((err) => !cancelled && setError(err.message));
+    return () => {
+      cancelled = true;
+    };
+    // Reload only when a different product is opened (store is a new object every render)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product.sku]);
+
+  return (
+    <Drawer onClose={onClose} title={product.name} subtitle={`${product.sku} · stock & price history`}>
+      {error && <Callout tone="danger" icon="alert">{error}</Callout>}
+      {!history && !error && <p style={mutedText}>Loading…</p>}
+      {history && (
+        <>
+          <p style={{ ...eyebrowStyle, margin: "0.5rem 0 8px" }}>Stock in and out</p>
+          {history.movements.length === 0 && <p style={mutedText}>No stock movements recorded.</p>}
+          {history.movements.map((m) => (
+            <div key={m.id} style={{ ...listRow, borderBottom: `1px solid ${T.line}` }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <p style={rowTitle}>
+                  {m.qty > 0 ? "+" : ""}
+                  {m.qty}
+                  {optionText(m.variant)}
+                </p>
+                <p style={rowSub}>
+                  {m.type} · {m.supplier}
+                  {m.unitCost != null && ` · ${rm(m.unitCost)} each`} · by {m.byName}
+                </p>
+              </div>
+              <span style={{ fontSize: 13, color: T.muted, whiteSpace: "nowrap" }}>{fmtDate(m.date)}</span>
+            </div>
+          ))}
+          <p style={{ ...eyebrowStyle, margin: "1.5rem 0 8px" }}>Price changes</p>
+          {history.prices.length === 0 && <p style={mutedText}>No price changes recorded.</p>}
+          {history.prices.map((h, i) => (
+            <div key={i} style={{ ...listRow, borderBottom: `1px solid ${T.line}` }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <p style={rowTitle}>
+                  {rm(h.oldSale ?? h.oldPrice)} → {rm(h.newSale ?? h.newPrice)}
+                  {h.newSale && <span style={{ color: T.danger }}> (sale)</span>}
+                </p>
+                <p style={rowSub}>Changed by {h.byName || "—"}</p>
+              </div>
+              <span style={{ fontSize: 13, color: T.muted, whiteSpace: "nowrap" }}>{fmtDate(h.date)}</span>
+            </div>
+          ))}
+        </>
+      )}
+    </Drawer>
+  );
+}
+
+function RemoveProductModal({ product, store, onClose }) {
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const stock = store.totalStockOf(product);
+
+  async function remove() {
+    setSaving(true);
+    setError("");
+    try {
+      await store.deleteProduct(product.sku);
+      onClose();
+    } catch (err) {
+      setError(err.message);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal onClose={onClose} maxWidth={460}>
+      <h2 style={{ ...modalTitle, paddingRight: 40 }}>Remove {product.name}?</h2>
+      <p style={{ fontSize: 14, color: T.muted, margin: "6px 0 1rem", lineHeight: 1.6 }}>
+        It disappears from the shop and from this list, together with its stock and price history. Past orders keep their own copy, so sales
+        reports are not affected. This can&apos;t be undone.
+      </p>
+      {stock > 0 && (
+        <div style={{ marginBottom: "1rem" }}>
+          <Callout tone="warning" icon="alert">
+            There {stock === 1 ? "is" : "are"} still <strong>{stock}</strong> in stock. To stop selling it for now instead, use{" "}
+            <strong>Edit → Show this product in the shop</strong>.
+          </Callout>
+        </div>
+      )}
+      {error && (
+        <div style={{ marginBottom: "1rem" }}>
+          <Callout tone="danger" icon="alert">{error}</Callout>
+        </div>
+      )}
+      <div style={{ display: "flex", gap: 8 }}>
+        <Button variant="secondary" onClick={onClose} style={{ flex: 1 }}>
+          Keep it
+        </Button>
+        <Button variant="danger" icon="trash" disabled={saving} onClick={remove} style={{ flex: 1 }}>
+          {saving ? "Removing…" : "Remove product"}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+function stockChip(stock) {
+  return {
+    fontSize: 12,
+    padding: "2px 8px",
+    borderRadius: 6,
+    border: `1px solid ${stock <= 0 ? "#FECACA" : stock < LOW_STOCK ? T.warningLine : T.line}`,
+    background: stock <= 0 ? T.dangerSoft : stock < LOW_STOCK ? T.warningSoft : T.subtle,
+    color: stock <= 0 ? T.danger : stock < LOW_STOCK ? "#92400E" : T.text,
+    whiteSpace: "nowrap",
+  };
+}
+
+const listRow = { display: "flex", alignItems: "center", gap: 10, padding: "10px 0" };
+const rowTitle = { margin: 0, fontSize: 14, fontWeight: 600, color: T.ink };
+const rowSub = { margin: "2px 0 0", fontSize: 12, color: T.muted };
+const mutedText = { fontSize: 14, color: T.muted, margin: 0 };
+const labelText = { fontSize: 13, fontWeight: 600, color: T.ink };
+const modalTitle = { fontSize: 20, fontWeight: 700, color: T.ink, margin: 0 };
+
+const linkButton = { display: "block", marginTop: 4, padding: 0, border: "none", background: "none", color: T.brand, fontSize: 12, fontWeight: 600, cursor: "pointer" };
+
+const iconButton = {
+  width: 32,
+  height: 32,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  border: `1px solid ${T.line}`,
+  borderRadius: 8,
+  background: T.surface,
+  color: T.muted,
+  cursor: "pointer",
 };

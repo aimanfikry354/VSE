@@ -7,7 +7,8 @@ CREATE DATABASE IF NOT EXISTS vse_sport_centre
 USE vse_sport_centre;
 
 SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS activity_log, price_history, price_change_requests, stock_movements, order_items, orders,
+DROP TABLE IF EXISTS notifications, booking_status_history, booking_photos, bookings,
+  activity_log, price_history, price_change_requests, stock_movements, order_items, orders,
   racket_fit, product_specs, product_variants, products, categories, brands, suppliers, users, admin_users;
 SET FOREIGN_KEY_CHECKS = 1;
 
@@ -178,27 +179,7 @@ CREATE TABLE stock_movements (
   CONSTRAINT fk_moves_user     FOREIGN KEY (created_by)  REFERENCES users(id)
 );
 
--- Workers propose price changes; the boss approves or rejects them
-CREATE TABLE price_change_requests (
-  id             INT AUTO_INCREMENT PRIMARY KEY,
-  product_id     INT NOT NULL,
-  current_price  DECIMAL(10, 2) NOT NULL,
-  current_sale   DECIMAL(10, 2) NULL,
-  new_price      DECIMAL(10, 2) NOT NULL,
-  new_sale       DECIMAL(10, 2) NULL,
-  reason         VARCHAR(255) NOT NULL,
-  status         ENUM('Pending', 'Approved', 'Rejected') NOT NULL DEFAULT 'Pending',
-  requested_by   INT NOT NULL,
-  requested_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  reviewed_by    INT NULL,
-  reviewed_at    TIMESTAMP NULL,
-  review_note    VARCHAR(255),
-  CONSTRAINT fk_pcr_product  FOREIGN KEY (product_id)   REFERENCES products(id) ON DELETE CASCADE,
-  CONSTRAINT fk_pcr_by       FOREIGN KEY (requested_by) REFERENCES users(id),
-  CONSTRAINT fk_pcr_reviewer FOREIGN KEY (reviewed_by)  REFERENCES users(id)
-);
-
--- Every applied price change
+-- Every price change, made by staff or the boss in Products → Edit
 CREATE TABLE price_history (
   id           INT AUTO_INCREMENT PRIMARY KEY,
   product_id   INT NOT NULL,
@@ -206,12 +187,10 @@ CREATE TABLE price_history (
   new_price    DECIMAL(10, 2) NOT NULL,
   old_sale     DECIMAL(10, 2) NULL,
   new_sale     DECIMAL(10, 2) NULL,
-  changed_by   INT NULL,        -- who requested / made the change
-  approved_by  INT NULL,
+  changed_by   INT NULL,        -- who made the change
   changed_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_ph_product  FOREIGN KEY (product_id)  REFERENCES products(id) ON DELETE CASCADE,
-  CONSTRAINT fk_ph_by       FOREIGN KEY (changed_by)  REFERENCES users(id),
-  CONSTRAINT fk_ph_approver FOREIGN KEY (approved_by) REFERENCES users(id)
+  CONSTRAINT fk_ph_by       FOREIGN KEY (changed_by)  REFERENCES users(id)
 );
 
 -- Audit trail of staff actions: who did what, and when
@@ -224,6 +203,61 @@ CREATE TABLE activity_log (
   CONSTRAINT fk_activity_user FOREIGN KEY (user_id) REFERENCES users(id)
 );
 
+-- A stringing / repair job booked by a customer. Paid at the counter on collection.
+CREATE TABLE bookings (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  booking_code  VARCHAR(12)  NOT NULL UNIQUE,
+  user_id       INT          NOT NULL,
+  service       ENUM('stringing', 'racketRepair', 'shoesRepair', 'tennisRepair') NOT NULL,
+  item          VARCHAR(100) NULL,             -- racket / shoe brand and model, as the customer typed it
+  string_type   VARCHAR(60)  NULL,
+  tension       VARCHAR(10)  NULL,
+  issue         VARCHAR(100) NULL,
+  notes         VARCHAR(500) NULL,
+  slot_date     DATE         NOT NULL,
+  slot_time     VARCHAR(10)  NOT NULL,         -- "11:00 AM" … "7:00 PM"
+  fee           DECIMAL(10, 2) NOT NULL,       -- service fee at booking time
+  extra_charge  DECIMAL(10, 2) NOT NULL DEFAULT 0, -- e.g. extra grommets, added by staff
+  status        ENUM('Booked', 'Received', 'In progress', 'Ready', 'Collected', 'Cancelled') NOT NULL DEFAULT 'Booked',
+  payment_status ENUM('Unpaid', 'Paid') NOT NULL DEFAULT 'Unpaid',
+  paid_at       TIMESTAMP NULL,
+  created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_bookings_user FOREIGN KEY (user_id) REFERENCES users(id)
+);
+
+-- Up to 3 photos per repair booking (files in server/uploads/bookings/)
+CREATE TABLE booking_photos (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  booking_id  INT NOT NULL,
+  url         VARCHAR(255) NOT NULL,
+  CONSTRAINT fk_bphotos_booking FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE
+);
+
+-- Every status change: what, when, who, and the note shown to the customer
+CREATE TABLE booking_status_history (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  booking_id  INT NOT NULL,
+  status      VARCHAR(20)  NOT NULL,
+  note        VARCHAR(255) NULL,
+  changed_by  INT NULL,
+  created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_bhist_booking FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE,
+  CONSTRAINT fk_bhist_user    FOREIGN KEY (changed_by) REFERENCES users(id)
+);
+
+-- Messages for the customer's notification bell
+CREATE TABLE notifications (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  user_id     INT NOT NULL,
+  title       VARCHAR(120) NOT NULL,
+  message     VARCHAR(255) NOT NULL,
+  link        VARCHAR(120) NULL,
+  is_read     TINYINT(1) NOT NULL DEFAULT 0,
+  created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_notif_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
 CREATE INDEX idx_users_role ON users (role);
 CREATE INDEX idx_products_sport_category ON products (sport, category_id);
 CREATE INDEX idx_products_brand ON products (brand_id);
@@ -231,3 +265,6 @@ CREATE INDEX idx_orders_user ON orders (user_id);
 CREATE INDEX idx_orders_created ON orders (created_at);
 CREATE INDEX idx_moves_date ON stock_movements (movement_date);
 CREATE INDEX idx_activity_created ON activity_log (created_at);
+CREATE INDEX idx_bookings_slot ON bookings (slot_date, slot_time);
+CREATE INDEX idx_bookings_user ON bookings (user_id);
+CREATE INDEX idx_notif_user ON notifications (user_id, is_read);

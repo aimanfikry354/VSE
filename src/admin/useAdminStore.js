@@ -1,6 +1,6 @@
 // All admin data and actions, loaded from and saved to MySQL through the API.
-// Complaints, service bookings and supplier purchase orders are connected in steps 2–3 (empty until then).
-// Notifications are derived from the data (pending approvals, orders to pack, low stock…).
+// Complaints are connected in a later step (empty until then).
+// Notifications are derived from the data (new orders, orders to pack…).
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { finalPrice } from "../data/catalog.js";
@@ -19,15 +19,25 @@ function isoDay(d) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+// A booking's drop-off time as a Date ("2026-10-30" + "2:00 PM"), plus Date objects for its timeline
+function normaliseBooking(b) {
+  const [hm, ampm] = b.time.split(" ");
+  let [h, m] = hm.split(":").map(Number);
+  if (ampm === "PM" && h !== 12) h += 12;
+  const slot = new Date(`${b.date}T00:00:00`);
+  slot.setHours(h, m, 0, 0);
+  return { ...b, slot, history: b.history.map((x) => ({ ...x, at: toDate(x.at) })), updatedAt: toDate(b.updatedAt), createdAt: toDate(b.createdAt) };
+}
+
 // Everything the admin needs, normalised to the shapes the sections use
 async function fetchAdminData(token, role) {
   const auth = { token };
-  const [{ staff }, { products }, { requests }, { suppliers }, { orders }] = await Promise.all([
+  const [{ staff }, { products }, { suppliers }, { orders }, { bookings }] = await Promise.all([
     api.get("/admin/staff", auth),
     api.get("/admin/products", auth),
-    api.get("/admin/price-requests", auth),
     api.get("/admin/suppliers", auth),
     api.get("/admin/orders", auth),
+    api.get("/admin/bookings", auth),
   ]);
   for (const s of staff) rememberUser(s.id, s.name, s.role);
   const activity = role === "boss" ? (await api.get("/admin/activity", auth)).activity : [];
@@ -36,8 +46,8 @@ async function fetchAdminData(token, role) {
     staff: staff.map((s) => ({ ...s, createdAt: toDate(s.createdAt), lastLoginAt: toDate(s.lastLoginAt) })),
     products: products.map((p) => ({ ...p, lastRestocked: toDate(p.lastRestocked) })),
     suppliers,
-    requests: requests.map((r) => ({ ...r, requestedAt: toDate(r.requestedAt), reviewedAt: toDate(r.reviewedAt) })),
     orders: orders.map((o) => ({ ...o, date: toDate(o.date), updatedAt: toDate(o.updatedAt) })),
+    bookings: bookings.map(normaliseBooking),
     activity: activity.map((a) => ({ at: toDate(a.at), by: a.userId, name: a.name, role: a.role, type: a.type, text: a.text })),
   };
 }
@@ -77,7 +87,6 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
 
   const products = data?.products ?? [];
   const orders = data?.orders ?? [];
-  const requests = data?.requests ?? [];
   const staff = data?.staff ?? [];
   const product = (sku) => products.find((p) => p.sku === sku);
 
@@ -120,21 +129,21 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     };
   }
 
-  // --- Prices: workers request, boss approves ---
-  async function requestPriceChange({ sku, newPrice, newSale, reason }) {
-    await api.post("/admin/price-requests", { sku, newPrice, newSale, reason }, opts);
-    await afterChange();
-  }
-
-  async function reviewPriceRequest(id, approve, note) {
-    await api.post(`/admin/price-requests/${id}/review`, { approve, note }, opts);
-    await afterChange({ catalog: true });
-  }
-
   // --- Products ---
   async function saveProduct(payload, isNew) {
     if (isNew) await api.post("/admin/products", payload, opts);
     else await api.put(`/admin/products/${encodeURIComponent(payload.sku)}`, payload, opts);
+    await afterChange({ catalog: true });
+  }
+
+  // --- Service bookings ---
+  async function updateBooking(code, { status, note, extraCharge }) {
+    await api.post(`/admin/bookings/${encodeURIComponent(code)}/status`, { status, note, extraCharge }, opts);
+    await afterChange();
+  }
+
+  async function deleteProduct(sku) {
+    await api.del(`/admin/products/${encodeURIComponent(sku)}`, opts);
     await afterChange({ catalog: true });
   }
 
@@ -159,17 +168,13 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
   // Notifications from the current data, for this user's role
   const notifications = [];
   if (user.role === "boss") {
-    for (const r of requests.filter((x) => x.status === "Pending")) {
-      notifications.push({ id: `pcr-${r.id}`, text: `${r.requestedByName} asks to change the price of ${r.productName}`, section: "approvals", at: r.requestedAt });
-    }
     const today = orders.filter((o) => o.date >= new Date(TODAY.getTime() - DAY));
     if (today.length) notifications.push({ id: `orders-${today.length}`, text: `${today.length} new order${today.length > 1 ? "s" : ""} in the last 24 hours`, section: "overview", at: today[0].date });
   } else {
+    const dropOffs = (data?.bookings ?? []).filter((b) => b.status === "Booked" && b.slot.toDateString() === TODAY.toDateString());
+    if (dropOffs.length) notifications.push({ id: `dropoffs-${dropOffs.map((b) => b.code).join()}`, text: `${dropOffs.length} service drop-off${dropOffs.length > 1 ? "s" : ""} booked for today`, section: "bookings", at: dropOffs[0].createdAt });
     const toPack = orders.filter((o) => o.status === "Paid");
     if (toPack.length) notifications.push({ id: `pack-${toPack.map((o) => o.id).join()}`, text: `${toPack.length} order${toPack.length > 1 ? "s" : ""} waiting to be packed`, section: "orders", at: toPack[0].date });
-    for (const r of requests.filter((x) => x.requestedBy === user.id && x.status !== "Pending" && x.reviewedAt > new Date(TODAY.getTime() - 7 * DAY))) {
-      notifications.push({ id: `pcr-${r.id}-${r.status}`, text: `${r.reviewedByName} ${r.status.toLowerCase()} your price change for ${r.productName}`, section: "prices", at: r.reviewedAt });
-    }
   }
   const notificationList = notifications.map((n) => ({ ...n, to: user.role, read: readIds.has(n.id) }));
 
@@ -189,13 +194,11 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     suppliers: data?.suppliers ?? [],
     staff,
     orders,
-    priceRequests: requests,
     activity: data?.activity ?? [],
     notifications: notificationList,
-    // Connected in steps 2–3
+    bookings: data?.bookings ?? [],
+    // Connected in a later step
     complaints: [],
-    bookings: [],
-    purchaseOrders: [],
     lowStock,
     totalStockOf,
     lastRestocked,
@@ -204,9 +207,9 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     cancelOrder,
     restock,
     loadHistory,
-    requestPriceChange,
-    reviewPriceRequest,
     saveProduct,
+    deleteProduct,
+    updateBooking,
     uploadImage,
     updateStaff,
     markRead,

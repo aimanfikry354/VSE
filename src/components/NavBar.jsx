@@ -5,6 +5,8 @@ import Icon from "./Icon";
 import { Button, Logo } from "./ui";
 import { useShop } from "../shop/ShopContext";
 import { isStaff, useAuth } from "../auth/AuthContext";
+import NotificationBell from "./NotificationBell";
+import { useNotifications } from "./useNotifications";
 
 function firstName(name) {
   return name.split(" ")[0];
@@ -26,8 +28,11 @@ export default function NavBar() {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const { cartCount, openCart } = useShop();
-  const { user, logout } = useAuth();
+  const { user, token, logout } = useAuth();
   const staff = isStaff(user);
+  // Customers get a bell for booking updates (staff have their own in the admin area)
+  const notifications = useNotifications(token, user?.role === "customer");
+  const bell = user?.role === "customer" && <NotificationBell notifications={notifications} onNavigate={() => setMenuOpen(false)} />;
   const navigate = useNavigate();
 
   function signOut() {
@@ -127,6 +132,7 @@ export default function NavBar() {
 
         {/* Desktop actions */}
         <div className="ui-nav-actions" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          {bell}
           {!staff && cartButton}
           {user ? (
             <>
@@ -144,6 +150,7 @@ export default function NavBar() {
 
         {/* Mobile: cart + menu toggle */}
         <div className="ui-nav-toggle" style={{ gap: 8, alignItems: "center" }}>
+          {bell}
           {!staff && cartButton}
           <button
             type="button"

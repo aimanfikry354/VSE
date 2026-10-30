@@ -1,10 +1,10 @@
-// Boss (owner) sections: overview dashboard, sales report, complaints, price approvals, activity log.
+// Boss (owner) sections: overview dashboard, sales report, complaints, activity log.
 import { useState } from "react";
-import { T, eyebrowStyle } from "../theme";
+import { T } from "../theme";
 import Icon from "../components/Icon";
-import { Badge, Button, Callout, EmptyState, Field, Tabs } from "../components/ui";
+import { Badge, Button, Tabs } from "../components/ui";
 import { brandName, categoryName } from "../data/catalog";
-import { costPrice, userName } from "./adminData";
+import { userName } from "./adminData";
 import { dailyRevenue, ordersInRange, productSales, revenueBy, spanInDays, statusCounts, summary } from "./analytics";
 import {
   BarList,
@@ -15,7 +15,6 @@ import {
   OrderStatus,
   Panel,
   PriorityBadge,
-  RequestStatus,
   RoleBadge,
   SectionHeader,
   Select,
@@ -40,7 +39,6 @@ export function OverviewSection({ store, go }) {
   const counts = statusCounts(current);
   const openComplaints = store.complaints.filter((c) => c.status !== "Resolved");
   const unassigned = openComplaints.filter((c) => !c.assignedTo);
-  const pendingRequests = store.priceRequests.filter((r) => r.status === "Pending");
   const biggest = [...current].sort((a, b) => b.total - a.total).slice(0, 5);
 
   return (
@@ -57,11 +55,8 @@ export function OverviewSection({ store, go }) {
       </div>
 
       {/* Needs attention */}
-      {(pendingRequests.length > 0 || unassigned.length > 0) && (
+      {unassigned.length > 0 && (
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: "1.25rem" }}>
-          {pendingRequests.length > 0 && (
-            <AttentionChip icon="tag" text={`${pendingRequests.length} price change${pendingRequests.length > 1 ? "s" : ""} waiting for approval`} onClick={() => go("approvals")} />
-          )}
           {unassigned.length > 0 && (
             <AttentionChip icon="alert" text={`${unassigned.length} complaint${unassigned.length > 1 ? "s" : ""} not assigned yet`} onClick={() => go("complaints")} />
           )}
@@ -334,172 +329,10 @@ export function ComplaintCard({ complaint: c, onOpen }) {
 }
 
 // ===================================================================
-// Price approvals — workers propose, the boss approves or rejects
-// ===================================================================
-
-function priceLabel(price, sale) {
-  return sale ? (
-    <>
-      <span style={{ color: T.danger, fontWeight: 700 }}>{rm(sale)}</span> <s style={{ color: T.faint }}>{rm(price)}</s>
-    </>
-  ) : (
-    <span style={{ fontWeight: 700, color: T.ink }}>{rm(price)}</span>
-  );
-}
-
-export function ApprovalsSection({ store }) {
-  const pending = store.priceRequests.filter((r) => r.status === "Pending");
-  const reviewed = store.priceRequests.filter((r) => r.status !== "Pending");
-
-  return (
-    <>
-      <SectionHeader title="Price approvals" subtitle="Workers can propose price and sale-price changes. Nothing changes until you approve it." />
-
-      {pending.length === 0 ? (
-        <TableWrap>
-          <EmptyState icon="check" title="All caught up" text="There are no price changes waiting for approval." />
-        </TableWrap>
-      ) : (
-        <div style={{ display: "grid", gap: 12 }}>
-          {pending.map((r) => (
-            <ApprovalCard key={r.id} request={r} store={store} />
-          ))}
-        </div>
-      )}
-
-      <h2 style={{ fontSize: 16, fontWeight: 700, color: T.ink, margin: "2rem 0 0.75rem" }}>Reviewed requests</h2>
-      <TableWrap>
-        <Table minWidth={760}>
-          <thead>
-            <tr>
-              <Th>Request</Th>
-              <Th>Product</Th>
-              <Th>Change</Th>
-              <Th>Requested by</Th>
-              <Th>Decision</Th>
-              <Th>Note</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {reviewed.map((r) => {
-              const p = store.products.find((x) => x.sku === r.sku) ?? { name: r.productName };
-              return (
-                <tr key={r.id} className="ad-row">
-                  <Td muted>{r.id}</Td>
-                  <Td><span style={{ fontWeight: 600, color: T.ink }}>{p.name}</span></Td>
-                  <Td>{priceLabel(r.currentPrice, r.currentSale)} → {priceLabel(r.newPrice, r.newSale)}</Td>
-                  <Td muted>{r.requestedByName}</Td>
-                  <Td>
-                    <RequestStatus status={r.status} />
-                    <div style={{ fontSize: 12, color: T.faint, marginTop: 2 }}>{fmtDate(r.reviewedAt)}</div>
-                  </Td>
-                  <Td muted>{r.reviewNote || "—"}</Td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </Table>
-      </TableWrap>
-    </>
-  );
-}
-
-function ApprovalCard({ request: r, store }) {
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const p = store.products.find((x) => x.sku === r.sku) ?? { name: r.productName, brand: "", price: r.currentPrice, category: "" };
-  const cost = costPrice(p);
-
-  async function review(approve) {
-    setBusy(true);
-    setError("");
-    try {
-      await store.reviewPriceRequest(r.id, approve, note.trim());
-    } catch (err) {
-      setError(err.message);
-      setBusy(false);
-    }
-  }
-  const before = r.currentSale ?? r.currentPrice;
-  const after = r.newSale ?? r.newPrice;
-  const change = ((after - before) / before) * 100;
-  const margin = cost == null ? null : ((after - cost) / after) * 100;
-
-  return (
-    <div style={{ background: T.surface, border: `1px solid ${T.line}`, borderLeft: `4px solid ${T.warning}`, borderRadius: 14, padding: "1.25rem" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-        <div>
-          <p style={{ ...eyebrowStyle, color: T.brand }}>{brandName(p.brand)} · {r.id}</p>
-          <p style={{ margin: "4px 0 0", fontSize: 16, fontWeight: 700, color: T.ink }}>{p.name}</p>
-          <p style={{ margin: "2px 0 0", fontSize: 13, color: T.muted }}>
-            Requested by {r.requestedByName} · {fmtDateTime(r.requestedAt)}
-          </p>
-        </div>
-        <RequestStatus status={r.status} />
-      </div>
-
-      <div className="ad-approval" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 12, margin: "1rem 0" }}>
-        <Figure label="Current price">{priceLabel(r.currentPrice, r.currentSale)}</Figure>
-        <Figure label="Proposed price">{priceLabel(r.newPrice, r.newSale)}</Figure>
-        <Figure label="Change">
-          <span style={{ fontWeight: 700, color: change >= 0 ? T.success : T.danger }}>
-            {change >= 0 ? "+" : ""}
-            {change.toFixed(1)}%
-          </span>
-        </Figure>
-        <Figure label="Margin after change">
-          {margin == null ? (
-            <span style={{ fontSize: 13, color: T.muted }}>Cost price not set</span>
-          ) : (
-            <>
-              <span style={{ fontWeight: 700, color: margin < 15 ? T.danger : T.ink }}>{margin.toFixed(0)}%</span>
-              <span style={{ fontSize: 12, color: T.muted }}> · cost {rm(cost)}</span>
-            </>
-          )}
-        </Figure>
-      </div>
-
-      <Callout icon="info" title="Reason">{r.reason}</Callout>
-      {margin != null && margin < 15 && (
-        <div style={{ marginTop: 8 }}>
-          <Callout tone="warning" icon="alert">Margin would drop below 15% of the selling price.</Callout>
-        </div>
-      )}
-
-      {error && (
-        <div style={{ marginTop: 8 }}>
-          <Callout tone="danger" icon="alert">{error}</Callout>
-        </div>
-      )}
-
-      <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap", marginTop: "1rem" }}>
-        <Field label="Note to worker (optional)" placeholder="e.g. Approved until end of month" value={note} onChange={(e) => setNote(e.target.value)} style={{ flex: "1 1 260px" }} />
-        <Button variant="danger" icon="x" disabled={busy} onClick={() => review(false)}>
-          Reject
-        </Button>
-        <Button icon="check" disabled={busy} onClick={() => review(true)}>
-          {busy ? "Saving…" : "Approve & apply"}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function Figure({ label, children }) {
-  return (
-    <div style={{ background: T.subtle, border: `1px solid ${T.line}`, borderRadius: 10, padding: "0.7rem 0.85rem" }}>
-      <p style={{ ...eyebrowStyle, marginBottom: 4 }}>{label}</p>
-      <div style={{ fontSize: 15 }}>{children}</div>
-    </div>
-  );
-}
-
-// ===================================================================
 // Activity log — every change, by whom and when
 // ===================================================================
 
-const ACTIVITY_TYPES = ["All", "Order", "Stock", "Price", "Product", "Staff", "Login", "System"];
+const ACTIVITY_TYPES = ["All", "Order", "Booking", "Stock", "Price", "Product", "Staff", "Login", "System"];
 
 export function ActivitySection({ store }) {
   const [who, setWho] = useState("all");

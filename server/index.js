@@ -7,7 +7,9 @@ import { pool } from "./db.js";
 import { HttpError } from "./lib/http.js";
 import adminRoutes from "./routes/admin.js";
 import authRoutes from "./routes/auth.js";
+import bookingRoutes from "./routes/bookings.js";
 import catalogRoutes from "./routes/catalog.js";
+import notificationRoutes from "./routes/notifications.js";
 import orderRoutes from "./routes/orders.js";
 
 const PORT = Number(process.env.PORT || 4000);
@@ -29,6 +31,8 @@ app.get("/api/health", async (req, res) => {
 app.use("/api", catalogRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/orders", orderRoutes);
+app.use("/api/bookings", bookingRoutes);
+app.use("/api/notifications", notificationRoutes);
 app.use("/api/admin", adminRoutes);
 
 app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
@@ -37,7 +41,8 @@ app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
-  if (err.code === "LIMIT_FILE_SIZE") return res.status(400).json({ error: "Images must be 2 MB or smaller." });
+  if (err.code === "LIMIT_FILE_SIZE") return res.status(400).json({ error: "That photo is too large (product photos up to 2 MB, booking photos up to 5 MB)." });
+  if (err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE") return res.status(400).json({ error: "Too many photos — up to 3 per booking." });
   if (err.type === "entity.parse.failed") return res.status(400).json({ error: "Invalid JSON in request." });
   const hint = databaseHint(err);
   if (hint) console.warn(`⚠  ${hint}`);
@@ -48,7 +53,7 @@ app.use((err, req, res, next) => {
 // Plain-English hints for the most common setup problems
 function databaseHint(err) {
   return {
-    ECONNREFUSED: "Can't reach MySQL — is the MySQL80 service running?",
+    ECONNREFUSED: "Can't reach MySQL — is the database running? (npm run db:up)",
     ER_ACCESS_DENIED_ERROR: "MySQL rejected the login — check DB_USER and DB_PASSWORD in server/.env.",
     ER_BAD_DB_ERROR: "Database vse_sport_centre doesn't exist — run database/schema.sql and seed.sql in MySQL Workbench.",
     ER_NO_SUCH_TABLE: "A table is missing — re-run database/schema.sql and seed.sql in MySQL Workbench.",

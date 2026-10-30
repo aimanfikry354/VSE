@@ -65,10 +65,17 @@ Open a terminal in the project folder (in VS Code: **Terminal → New Terminal**
    The **api** line should say `✓ Connected to MySQL (vse_sport_centre) — 0 products`.
    Open the URL Vite prints (usually http://localhost:5173).
 5. Set up the shop:
-   - Go to **Sign In** and sign in with the boss account → you land in the admin.
-   - **Products → Add product** to add stock (for badminton rackets, fill in the racket-quiz details too).
-   - **Staff → Add staff member** to create worker accounts.
+   - Create the shared staff account in the terminal: `npm run create:staff`.
+   - Go to **Sign In** and sign in with the staff account (or the boss account, then **Do staff work**) → you land in the admin.
+   - **Products & stock → Add product** to add products and their opening stock (for badminton rackets, fill in the racket-quiz details too).
    - Customers create their own accounts with **Sign In → Create Account**.
+
+### Already set up before service bookings were added?
+A database created before then is missing 4 tables. Add them once (your data stays):
+```bash
+docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/002-bookings.sql
+```
+or open `database/migrations/002-bookings.sql` in Workbench (as root) and run it.
 
 ### Part 4: See the data in MySQL Workbench (optional, recommended for your report)
 1. In Workbench click **⊕** next to *MySQL Connections*:
@@ -139,8 +146,8 @@ account decides where they go:
 
 | Role | Created by | Lands on |
 |---|---|---|
-| Boss | `npm run create:boss` (or another boss, in **Staff**) | Admin: overview, reports, approvals, staff |
-| Worker | The boss, in **Staff → Add staff member** | Admin: today's tasks, orders, inventory |
+| Boss (Admin 1) | `npm run create:boss` | Admin: overview, sales report, complaints, activity log, staff account controls |
+| Staff (Admin 2) | `npm run create:staff` (one shared account) | Admin: today's tasks, orders, products & stock |
 | Customer | Themselves, **Sign In → Create Account** | My account: orders, details |
 
 Passwords are stored as scrypt hashes in the `users` table. Staff change their password under

@@ -1,6 +1,6 @@
 // Shared UI building blocks for the "clean & minimal" theme.
 // Hover/focus/animation rules for the ui-* classes live in GlobalStyles.jsx.
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { T, TONES, cardStyle, eyebrowStyle } from "../theme";
@@ -97,9 +97,12 @@ const inputStyle = {
   transition: "border-color .15s ease, box-shadow .15s ease",
 };
 
+// Password fields get a show/hide button on the right
 export function Field({ label, icon, hint, multiline, style, inputStyle: inputOverride, ...inputProps }) {
   const Tag = multiline ? "textarea" : "input";
   const showIcon = icon && !multiline;
+  const isPassword = inputProps.type === "password" && !multiline;
+  const [visible, setVisible] = useState(false);
   return (
     <label style={{ display: "block", ...style }}>
       {label && <span style={labelStyle}>{label}</span>}
@@ -122,13 +125,43 @@ export function Field({ label, icon, hint, multiline, style, inputStyle: inputOv
         <Tag
           className="ui-input"
           {...inputProps}
+          type={isPassword && visible ? "text" : inputProps.type}
           style={{
             ...inputStyle,
             paddingLeft: showIcon ? 40 : 14,
+            ...(isPassword ? { paddingRight: 44 } : {}),
             ...(multiline ? { resize: "vertical", lineHeight: 1.5 } : {}),
             ...inputOverride,
           }}
         />
+        {isPassword && (
+          <button
+            type="button"
+            className="ui-pw-toggle"
+            onClick={() => setVisible((v) => !v)}
+            aria-label={visible ? "Hide password" : "Show password"}
+            aria-pressed={visible}
+            title={visible ? "Hide password" : "Show password"}
+            style={{
+              position: "absolute",
+              right: 6,
+              top: "50%",
+              transform: "translateY(-50%)",
+              width: 34,
+              height: 34,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              border: "none",
+              borderRadius: 8,
+              background: "transparent",
+              color: T.muted,
+              cursor: "pointer",
+            }}
+          >
+            <Icon name={visible ? "eyeOff" : "eye"} size={18} />
+          </button>
+        )}
       </div>
       {hint && <span style={{ display: "block", fontSize: 12, color: T.muted, marginTop: 6 }}>{hint}</span>}
     </label>

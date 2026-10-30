@@ -19,6 +19,7 @@ npm run setup:env       # create server/.env with random passwords (no-op if it 
 npm run db:up           # start MySQL 8 in Docker (docker-compose.yml, port 3307); db:down / db:status / db:logs
 npm run db:reset        # DELETE the Docker database volume and reload schema.sql + seed.sql (empty shop)
 npm run create:boss     # create a boss account (asks for name/email/password in the terminal)
+npm run create:staff    # same, for the shared staff (worker) account
 npm run server          # API only, auto-restarts on change (node --watch server/index.js), port 4000
 npm run build           # production build to dist/
 npm run lint            # ESLint (browser globals for src/, Node globals for server/, scripts/, vite.config.js)
@@ -40,7 +41,9 @@ There is no test framework configured.
   | `routes/catalog.js` | `GET /api/catalog` (active products, public) |
   | `routes/auth.js` | `POST /api/auth/register` (customers), `POST /api/auth/login` (any role), `GET/PUT /api/auth/me`, `POST /api/auth/password` |
   | `routes/orders.js` | `POST /api/orders` (customers only), `GET /api/orders/mine` |
-  | `routes/admin.js` | Every route needs a worker or boss token: staff, orders, products, restock, price requests, activity |
+  | `routes/bookings.js` | `GET /api/bookings/slots?date=` (public), `POST /api/bookings` (customers; multipart with up to 3 `photos`), `GET /api/bookings/mine`, `POST /api/bookings/:code/cancel` (only while Booked) |
+  | `routes/notifications.js` | `GET /api/notifications` (latest 30 + unread), `POST /api/notifications/read` (`{ ids }` or `{ all: true }`) |
+  | `routes/admin.js` | Every route needs a worker or boss token: staff, orders, bookings (`GET /bookings`, `POST /bookings/:code/status`), products (add / edit / `DELETE`), restock, history, activity |
 
 - **Auth:**
   - One `users` table for everyone, with `role` customer / worker / boss. One sign-in; the role decides access.
@@ -48,9 +51,10 @@ There is no test framework configured.
   - `lib/password.js`: scrypt password hashes. `lib/http.js`: `requireAuth`, `requireRole(...)`, the `route()` async wrapper, `HttpError`, and validators (`email`, `newPassword`, `money`…).
 - **Role rules are enforced server-side:**
   - Customers place orders; staff can't. Customers get 403 on `/api/admin/*`.
-  - Workers (shown as "Staff"): move orders along or cancel them, create price change requests. `GET /api/admin/orders` leaves out prices, costs and totals for workers, so they never see sales figures.
-  - Boss (shown as "Admin 1"): sales, reviews price requests, reads the activity log, and controls the staff account (`PUT /api/admin/staff/:id` with `password` — staff accounts only — or `isActive`). Can't demote or lock themselves.
-  - The boss can also do everything staff do (move orders along, restock, products). Price change requests stay worker-only; the boss changes prices directly.
+  - Workers (shown as "Staff"): move orders along or cancel them, manage products and stock, and change prices directly (no approval step). `GET /api/admin/orders` leaves out prices, costs and totals for workers, so they never see sales figures.
+  - Boss (shown as "Admin 1"): sales, reads the activity log (every price change is logged there and in `price_history`), and controls the staff account (`PUT /api/admin/staff/:id` with `password` — staff accounts only — or `isActive`). Can't demote or lock themselves.
+  - The boss can also do everything staff do (move orders along, restock, products and prices) from "Do staff work".
+  - `DELETE /api/admin/products/:sku` removes a product for good (variants, specs, fit, stock and price history cascade). `order_items` keep their name/price snapshot with `product_id` set to NULL, so sales reports are unaffected.
   - Every `/api/admin/*` request re-checks in MySQL that the account is still active with the same role, so locking the staff account signs it out at once.
   - The shop uses one shared staff account (worker role). `POST /api/admin/staff` still exists but the UI no longer offers it.
   - Both staff roles may restock, add/edit products and upload images through the API, but only the worker's admin menu has those sections.
@@ -59,11 +63,20 @@ There is no test framework configured.
   - In one transaction it writes `orders` + `order_items` (name, price and cost copied at sale time), decrements `product_variants.stock`, and adds `stock_movements` type `sale`.
   - Payment is simulated: card format + Luhn + expiry are checked, and only `card_last4` is stored.
   - Cancelling (Paid/Packed only) refunds and returns the stock (movement type `return`).
-- `lib/products.js` → `loadProducts()` returns products in the shape the frontend uses: `variants`, `specs` as `[label, value]`, and `fit` for the racket quiz. `admin: true` adds `id`, `costPrice`, `isActive`, variant ids, `lastRestocked` and `pendingRequest`.
+- **Service bookings** (`routes/bookings.js`, `lib/bookings.js`, tables `bookings`, `booking_photos`, `booking_status_history`, `notifications`):
+  - Flow `BOOKING_FLOW`: Booked → Received → In progress → Ready → Collected, or Cancelled (staff, with a reason; customers only while Booked). Staff can only move to the next step.
+  - `BOOKING_SLOTS` and `SLOT_CAPACITY` (2) live in `src/constants.js` and are shared with the server, as are the `SERVICES` fees (the fee is copied into the booking).
+  - Booking locks the slot's rows (`FOR UPDATE`) so a slot never takes more than `SLOT_CAPACITY`. Sundays, past times and dates more than 60 days ahead are refused.
+  - Paid at the counter: `extra_charge` can be added when marking Ready/Collected; Collected sets `payment_status = 'Paid'`.
+  - Photos go to `server/uploads/bookings/` with random names.
+  - Every change writes `booking_status_history` (who, when, note), an `activity_log` row (type `Booking`, staff changes) and, via `notifyCustomer()`, a `notifications` row plus an email.
+  - Email: `lib/mail.js` (nodemailer) uses `SMTP_HOST/PORT/USER/PASS` and `MAIL_FROM` from `server/.env`. Without them emails are skipped; failures are only logged and never break the request.
+- `lib/products.js` → `loadProducts()` returns products in the shape the frontend uses: `variants`, `specs` as `[label, value]`, and `fit` for the racket quiz. `admin: true` adds `id`, `costPrice`, `isActive`, variant ids, and `lastRestocked`.
 - **Database:** `database/schema.sql` + `seed.sql` are generated by `scripts/export-catalog.mjs`. Never hand-edit them.
   - The seed is reference data only: `BRANDS` / `CATEGORIES` from `src/data/catalog.js` and `SUPPLIERS` from `src/admin/adminData.js`.
   - Stock lives in `product_variants.stock`. Every change also inserts a `stock_movements` row in the same transaction.
   - Re-running `schema.sql` drops all tables.
+  - Changes for an existing database go in `database/migrations/` (e.g. `002-bookings.sql`), run once as root; `schema.sql` already includes them for fresh installs.
 - **Docker (default database setup):**
   - `docker-compose.yml` runs `mysql:8.0` as container `vse-mysql` on `127.0.0.1:3307`, with data in the `vse-mysql-data` volume. The npm scripts pass `--env-file server/.env`.
   - On first start, the init scripts run in order: `schema.sql`, `seed.sql`, then `database/docker/03-app-user.sql` (cuts `vse_app` back to SELECT/INSERT/UPDATE/DELETE).
@@ -94,10 +107,10 @@ There is no test framework configured.
   | `/` | Home (best sellers / new arrivals from `badge`, else latest products) |
   | `/products` | Shop grid with filters |
   | `/products/:sku` | `ProductDetailPage` |
-  | `/booking` | Stringing/repair booking (not saved yet, see phase 2) |
+  | `/booking` | Stringing/repair booking: saved to MySQL, real slot availability, pay at collection |
   | `/recommendation` | Racket quiz |
   | `/account` | Sign in / register (everyone) |
-  | `/profile` | Customer account: orders, details, password, saved recommendations |
+  | `/profile` | Customer account: orders, booking History (`?tab=history&booking=CODE`), recommendations, details |
   | `/admin` | Staff dashboard |
 
 - **Product images:**
@@ -111,22 +124,23 @@ There is no test framework configured.
 - **Shared shop components** (`src/shop/ShopUI.jsx`): `ProductCard`, `ProductImage`, `PriceTag`, `StockBadge`, `VariantPicker`, `QtyStepper`.
 - **Admin area** (`/admin` → `src/pages/AdminPage.jsx`, modules in `src/admin/`):
   - `NAV` in `AdminPage` decides each role's sections:
-    - Boss: Overview, Sales report, Complaints, Price approvals, Activity log, My account (with the staff account's password and lock). No Products or Orders: those are staff work.
-    - Boss "Do staff work" button: switches the sidebar to `NAV.bossAsStaff` (the worker menu without Prices) in the same session; "Back to Admin 1" returns. `go(id)` switches menus when a link points at the other one. Workers have no way up.
-    - Worker: Today, Orders, Inventory, Products, Prices, Supplier purchases, Service bookings, My account.
+    - Boss: Overview, Sales report, Complaints, Activity log, My account (with the staff account's password and lock). No Products or Orders: those are staff work.
+    - Boss "Do staff work" button: switches the sidebar to `NAV.bossAsStaff` (the worker menu without My account) in the same session; "Back to Admin 1" returns. `go(id)` switches menus when a link points at the other one. Workers have no way up.
+    - Worker: Today, Orders, Products & stock, Service bookings, My account. (No supplier purchase orders: deliveries are recorded with Restock.)
   - `useAdminStore(user, { token, onCatalogChange })` loads everything from the API (`fetchAdminData`). Actions are async API calls followed by a refresh, plus `onCatalogChange` (the shop's `reload`) when stock or prices change.
-  - Notifications are derived from the data: pending approvals, orders to pack, reviewed requests.
+  - Notifications are derived from the data: new orders (boss), orders to pack (staff), plus a low-stock alert.
   - `adminData.js` holds constants only: order flows/statuses, `isRevenue`, `SUPPLIERS`, `costPrice()` (null when unknown), and a staff-name registry (`rememberUser` / `userName`). `TODAY` is fixed at load; use it, not `Date.now()`, for relative dates in render.
   - `analytics.js`: revenue **excludes SST**. Profit uses each order line's `unit_cost` at sale time, and `missingCost` flags lines without one.
   - `AdminUI.jsx` holds the stat tiles, `ColumnChart` / `BarList` (single series, `T.chart` colour), status badges, table cells and `NotConnectedYet`.
-  - `ProductsSection.jsx` is the add / duplicate / edit form: options, specs, photo, show/hide, and racket-quiz `fit` for badminton rackets.
+  - `ProductsSection.jsx` is the **Products & stock** page: the table (stock per option, price, last restocked, history), `RestockModal`, `StockHistoryDrawer`, `RemoveProductModal`, and the add / duplicate / edit form (options, specs, prices, photo, show/hide, racket-quiz `fit`).
     - The quick-add helpers live in `productHelpers.js`: `makeSku` (brand code + model, unique), `sportForCategory`, `optionPresets`, `specTemplate`, `specsWithFit`, `suggestedPrice` and the remembered markup (`vse_markup_percent` in localStorage).
     - A new product's photo is uploaded right after it is created. A duplicate can reuse the original's photo: `POST /api/admin/products` accepts an `image` path, but only one under `/uploads/products/` or `/products/`. `StaffSection.jsx` holds `MyAccountSection` (own password; for the boss also the staff-account card).
-- **Not yet in MySQL (phase 2: steps 2–3 of the current plan):**
-  - Service bookings: `BookingPage` still has hard-coded `BOOKED` slots and a fake payment step, and doesn't save.
-  - Complaints, supplier purchase orders: admin sections show `NotConnectedYet`.
+- **Bookings in the admin:** `BookingsSection.jsx` is the staff workshop board (one column per status, one-click "next step", a detail drawer with photos, timeline, note to the customer, extra charge and collection). `store.bookings` comes from `GET /api/admin/bookings`; each booking has `slot` (a Date) added in `useAdminStore`.
+- **Customer notifications:** `NavBar` shows a bell for customers (`NotificationBell.jsx`, data from `useNotifications.js`, refreshed every minute and on focus). Links open `/profile?tab=history&booking=CODE`.
+- **Not yet in MySQL:**
+  - Complaints: the admin section shows `NotConnectedYet`.
   - Racket recommendation history is in `localStorage` (`vse_recommendations`).
-- **Pages are large and self-contained.** They own their state with `useState` and define helper components at the bottom of the file. Multi-step flows use a stage/step variable, e.g. `BookingPage`'s `stage`: `"form" → "login" → "payment" → "confirmed"`.
+- **Pages are large and self-contained.** They own their state with `useState` and define helper components at the bottom of the file. Multi-step flows use a stage/step variable, e.g. `BookingPage`'s `stage`: `"form" → "login" (keeps a draft in sessionStorage `vse_booking_draft`) → "confirmed"`.
 - **Recommendation engine** (`src/recommendation.js`, no React):
   - 3-step quiz (`QUIZ_STEPS`). Questions can be conditional via `showIf`.
   - Candidate rackets are badminton rackets with `fit` (the `racket_fit` table).
@@ -149,7 +163,7 @@ There is no test framework configured.
 - **Icons:** `src/components/Icon.jsx` is an SVG icon component. Add new icons to `ICON_PATHS`; don't use emoji.
 - **Shared UI kit:** `src/components/ui.jsx` provides `Button` (renders a router `Link` when given `to`), `Stepper`, `Field`, `Chip`, `Tabs`, `Logo`, `PageHeader`, `Card`, `IconBadge`, `Badge`, `Callout`, `EmptyState`, `Modal` and `Drawer`. Build pages from these rather than re-styling primitives.
 - All pages use the new theme. The old `COLORS` tokens in `src/constants.js` are unused legacy.
-- `SERVICES` (booking services and fees) lives in `src/constants.js` and is shared by the homepage hero card and the booking page.
+- `SERVICES` (booking services and fees), `BOOKING_SLOTS`, `SLOT_CAPACITY` and `BOOKING_FLOW` live in `src/constants.js` and are shared by the homepage, the booking page, the admin and the API.
 - **CSS that can't be inline** (hover/focus states, animations, `prefers-reduced-motion`, `@media`):
   - Site-wide `ui-*` rules live in `src/components/GlobalStyles.jsx`. `shop-*` rules live in `ShopUI.jsx` / `ShopProvider.jsx`.
   - Page-specific rules live in a `<style>` block at the bottom of the page (`BOOKING_CSS`, `HOME_CSS`, `ACCOUNT_CSS`, `RECOMMENDATION_CSS`, `PRODUCTS_CSS`, `DETAIL_CSS`, `ADMIN_CSS`) with page-prefixed classes (`bk-*`, `hm-*`, `acc-*`, `rc-*`, `pr-*`, `pd-*`, `ad-*`, `pf-*`).

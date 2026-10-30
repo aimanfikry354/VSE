@@ -28,5 +28,6 @@ export const api = {
   get: (path, opts) => request("GET", path, opts),
   post: (path, body, opts) => request("POST", path, { ...opts, body }),
   put: (path, body, opts) => request("PUT", path, { ...opts, body }),
+  del: (path, opts) => request("DELETE", path, opts),
   upload: (path, formData, opts) => request("POST", path, { ...opts, form: formData }),
 };

@@ -296,24 +296,17 @@ export function PriorityBadge({ priority }) {
   return <Badge tone={tone}>{priority} priority</Badge>;
 }
 
-const PO_TONE = { Ordered: ["info", "hourglass"], Received: ["success", "check"], Cancelled: ["neutral", "x"] };
-
-export function PurchaseStatus({ status }) {
-  const [tone, icon] = PO_TONE[status];
-  return <Badge tone={tone} icon={icon}>{status}</Badge>;
-}
-
-const REQUEST_TONE = { Pending: ["warning", "hourglass"], Approved: ["success", "check"], Rejected: ["danger", "x"] };
-
-export function RequestStatus({ status }) {
-  const [tone, icon] = REQUEST_TONE[status];
-  return <Badge tone={tone} icon={icon}>{status}</Badge>;
-}
-
-const BOOKING_TONE = { Pending: ["warning", "hourglass"], "In Progress": ["info", "refresh"], Ready: ["success", "check"], Collected: ["neutral", "bag"] };
+const BOOKING_TONE = {
+  Booked: ["neutral", "calendar"],
+  Received: ["info", "package"],
+  "In progress": ["warning", "refresh"],
+  Ready: ["success", "check"],
+  Collected: ["neutral", "bag"],
+  Cancelled: ["danger", "x"],
+};
 
 export function BookingStatus({ status }) {
-  const [tone, icon] = BOOKING_TONE[status];
+  const [tone, icon] = BOOKING_TONE[status] || ["neutral", "info"];
   return <Badge tone={tone} icon={icon}>{status}</Badge>;
 }
 

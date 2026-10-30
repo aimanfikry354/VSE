@@ -28,7 +28,6 @@ export async function loadProducts(db, { admin = false, sku = null } = {}) {
   const [fits] = await db.query("SELECT * FROM racket_fit WHERE product_id IN (?)", [ids]);
 
   let lastRestocked = {};
-  let pending = new Set();
   if (admin) {
     const [restocks] = await db.query(
       `SELECT v.product_id, MAX(m.movement_date) AS last_date
@@ -38,8 +37,6 @@ export async function loadProducts(db, { admin = false, sku = null } = {}) {
       [ids]
     );
     lastRestocked = Object.fromEntries(restocks.map((r) => [r.product_id, r.last_date]));
-    const [requests] = await db.query("SELECT product_id FROM price_change_requests WHERE status = 'Pending' AND product_id IN (?)", [ids]);
-    pending = new Set(requests.map((r) => r.product_id));
   }
 
   const group = (list) => list.reduce((acc, x) => ((acc[x.product_id] ||= []).push(x), acc), {});
@@ -79,7 +76,6 @@ export async function loadProducts(db, { admin = false, sku = null } = {}) {
         isActive: Boolean(r.is_active),
         supplierId: r.supplier_id,
         lastRestocked: lastRestocked[r.id] || null,
-        pendingRequest: pending.has(r.id),
       });
     }
     return product;

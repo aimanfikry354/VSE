@@ -1,9 +1,9 @@
 // Admin area for shop staff. There's no separate admin login: staff sign in on /account like
 // customers, and the account's role decides what they see here:
-//   Boss ("Admin 1") — overview, sales report, complaints, price approvals, activity log, my account (incl. the
+//   Boss ("Admin 1") — overview, sales report, complaints, activity log, my account (incl. the
 //                      shared staff account's password). "Do staff work" switches the boss to the staff menu in
 //                      the same session, so they can help in the shop without signing out. Staff can't switch up.
-//   Worker ("Staff") — today, orders, inventory, products, prices, supplier purchases, service bookings. Day-to-day
+//   Worker ("Staff") — today, orders, inventory, products, prices, service bookings. Day-to-day
 //                      shop work, without sales figures (the API leaves prices and totals out of their order list).
 // Everything comes from MySQL through the API (complaints, bookings and supplier POs are connected in steps 2–3).
 import { useState } from "react";
@@ -14,9 +14,11 @@ import { Button, Callout } from "../components/ui";
 import { isStaff, useAuth } from "../auth/AuthContext";
 import { useCatalog } from "../data/CatalogContext";
 import { useAdminStore } from "../admin/useAdminStore";
+import { TODAY } from "../admin/adminData";
 import { RoleBadge } from "../admin/AdminUI";
-import { ActivitySection, ApprovalsSection, ComplaintsSection, OverviewSection, SalesSection } from "../admin/BossSections";
-import { BookingsSection, InventorySection, PricesSection, PurchasesSection, TasksSection } from "../admin/WorkerSections";
+import { ActivitySection, ComplaintsSection, OverviewSection, SalesSection } from "../admin/BossSections";
+import { TasksSection } from "../admin/WorkerSections";
+import { BookingsSection } from "../admin/BookingsSection";
 import { ProductsSection } from "../admin/ProductsSection";
 import { OrdersSection } from "../admin/SharedSections";
 import { MyAccountSection } from "../admin/StaffSection";
@@ -27,26 +29,20 @@ const NAV = {
     { id: "overview", label: "Overview", icon: "grid" },
     { id: "sales", label: "Sales report", icon: "wallet" },
     { id: "complaints", label: "Complaints", icon: "alert" },
-    { id: "approvals", label: "Price approvals", icon: "tag" },
     { id: "activity", label: "Activity log", icon: "clock" },
     { id: "account", label: "My account", icon: "lock" },
   ],
-  // The boss helping out: the staff menu without Prices (the boss edits prices directly in Products)
+  // The boss helping out: the staff menu, without My account
   bossAsStaff: [
     { id: "tasks", label: "Today", icon: "check" },
     { id: "orders", label: "Orders", icon: "package" },
-    { id: "inventory", label: "Inventory", icon: "grid" },
-    { id: "products", label: "Products", icon: "bag" },
-    { id: "purchases", label: "Supplier purchases", icon: "cart" },
+    { id: "products", label: "Products & stock", icon: "bag" },
     { id: "bookings", label: "Service bookings", icon: "calendar" },
   ],
   worker: [
     { id: "tasks", label: "Today", icon: "check" },
     { id: "orders", label: "Orders", icon: "package" },
-    { id: "inventory", label: "Inventory", icon: "grid" },
-    { id: "products", label: "Products", icon: "bag" },
-    { id: "prices", label: "Prices", icon: "tag" },
-    { id: "purchases", label: "Supplier purchases", icon: "cart" },
+    { id: "products", label: "Products & stock", icon: "bag" },
     { id: "bookings", label: "Service bookings", icon: "calendar" },
     { id: "account", label: "My account", icon: "lock" },
   ],
@@ -101,8 +97,8 @@ function AdminDashboard({ user, token, logout }) {
 
   // Sidebar counters
   const counts = {
-    approvals: store.priceRequests.filter((r) => r.status === "Pending").length,
     orders: !isBoss || staffMode ? store.orders.filter((o) => ["Paid", "Packed"].includes(o.status)).length : 0,
+    bookings: !isBoss || staffMode ? store.bookings.filter((b) => b.status === "Booked" && b.slot.toDateString() === TODAY.toDateString()).length : 0,
   };
 
   const props = { store, user, go };
@@ -111,14 +107,10 @@ function AdminDashboard({ user, token, logout }) {
     sales: <SalesSection {...props} />,
     orders: <OrdersSection {...props} />,
     complaints: <ComplaintsSection {...props} />,
-    approvals: <ApprovalsSection {...props} />,
     products: <ProductsSection {...props} />,
     activity: <ActivitySection {...props} />,
     account: <MyAccountSection user={user} token={token} store={store} />,
     tasks: <TasksSection {...props} />,
-    inventory: <InventorySection {...props} />,
-    prices: <PricesSection {...props} />,
-    purchases: <PurchasesSection {...props} />,
     bookings: <BookingsSection {...props} />,
   }[active];
 
@@ -246,7 +238,7 @@ function AdminDashboard({ user, token, logout }) {
           {staffMode && (
             <div style={{ marginBottom: "1rem" }}>
               <Callout icon="info">
-                You're doing staff work from your Admin 1 account — everything you do is logged under your name. Prices can be changed directly in Products → Edit.{" "}
+                You're doing staff work from your Admin 1 account — everything you do is logged under your name. Products, stock and prices are under Products & stock.{" "}
                 <Button size="sm" variant="secondary" icon="arrowLeft" onClick={switchMode} style={{ marginLeft: 4 }}>
                   Back to Admin 1
                 </Button>
@@ -365,7 +357,7 @@ function NotificationBell({ store, role, go }) {
                   tone={T.warning}
                   text={`${lowStock} products have an option below 5 units`}
                   meta="Stock alert"
-                  onClick={() => openItem({ section: role === "boss" ? "overview" : "inventory" })}
+                  onClick={() => openItem({ section: role === "boss" ? "overview" : "products" })}
                 />
               )}
               {events.length === 0 && lowStock === 0 && <p style={{ fontSize: 14, color: T.muted, padding: "1rem", margin: 0 }}>You're all caught up.</p>}
@@ -414,6 +406,9 @@ const ADMIN_CSS = `
   .ad-nav-item:not([aria-current="page"]):hover { background: ${T.subtle} !important; color: ${T.ink} !important; }
   .ad-demo:hover, .ad-notif:hover { background: ${T.subtle} !important; }
   .ad-attention:hover { filter: brightness(0.97); }
+  .ad-job { transition: box-shadow .15s ease, transform .15s ease; }
+  .ad-job:hover, .ad-job:focus-visible { box-shadow: 0 6px 18px rgba(15, 23, 42, 0.10) !important; transform: translateY(-1px); }
+  .ad-job:focus-visible { outline: 2px solid ${T.brand} !important; outline-offset: 2px; }
   .ad-mobile-only { display: none !important; }
 
   @media (max-width: 1000px) {

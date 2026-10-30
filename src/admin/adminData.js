@@ -49,7 +49,7 @@ export function costPrice(p) {
 
 export const COMPLAINT_TYPES = ["Faulty product", "Late delivery", "Wrong item", "Stringing quality", "Service"];
 export const COMPLAINT_STATUSES = ["Open", "In progress", "Resolved"];
-export const BOOKING_STATUSES = ["Pending", "In Progress", "Ready", "Collected"];
+export { BOOKING_FLOW } from "../constants.js";
 
 // ---------------------------------------------------------------------------
 // Staff name lookup (filled from GET /api/admin/staff)

@@ -17,7 +17,7 @@ const COLUMNS = [
     links: [
       { label: "Sign In", to: "/account" },
       { label: "My Profile", to: "/profile" },
-      { label: "My Bookings", to: "/profile" },
+      { label: "My Bookings", to: "/profile?tab=history" },
     ],
   },
   {
