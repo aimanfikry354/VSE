@@ -60,7 +60,7 @@ export function PriceTag({ product, size = "md" }) {
   const big = size === "lg";
   return (
     <span style={{ display: "inline-flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-      <span style={{ fontSize: big ? 28 : 18, fontWeight: big ? 800 : 700, color: product.salePrice ? T.danger : T.ink }}>
+      <span style={{ fontSize: big ? 28 : 18, fontWeight: big ? 800 : 700, color: product.salePrice ? T.success : T.ink }}>
         {money(finalPrice(product))}
       </span>
       {product.salePrice && (

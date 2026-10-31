@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { T } from "../theme";
 import Icon from "./Icon";
-import { Button, Logo } from "./ui";
+import { Avatar, Button, Logo } from "./ui";
 import { useShop } from "../shop/ShopContext";
 import { isStaff, useAuth } from "../auth/AuthContext";
 import NotificationBell from "./NotificationBell";
@@ -136,9 +136,16 @@ export default function NavBar() {
           {!staff && cartButton}
           {user ? (
             <>
-              <Button to={staff ? "/admin" : "/profile"} variant="ghost" size="sm" icon={staff ? "grid" : "user"} title={`Signed in as ${user.name}`}>
-                {staff ? "Admin" : firstName(user.name)}
-              </Button>
+              {staff ? (
+                <Button to="/admin" variant="ghost" size="sm" icon="grid" title={`Signed in as ${user.name}`}>
+                  Admin
+                </Button>
+              ) : (
+                <Button to="/profile" variant="ghost" size="sm" title={`Signed in as ${user.name}`} style={{ gap: 8, paddingLeft: 6 }}>
+                  <Avatar user={user} size={26} />
+                  {firstName(user.name)}
+                </Button>
+              )}
               <Button variant="ghost" size="sm" icon="logout" onClick={signOut} aria-label="Sign out" title="Sign out" />
             </>
           ) : (

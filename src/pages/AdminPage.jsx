@@ -10,7 +10,7 @@ import { useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { T, cardStyle } from "../theme";
 import Icon from "../components/Icon";
-import { Button, Callout } from "../components/ui";
+import { Avatar, Button, Callout } from "../components/ui";
 import { isStaff, useAuth } from "../auth/AuthContext";
 import { useCatalog } from "../data/CatalogContext";
 import { useAdminStore } from "../admin/useAdminStore";
@@ -98,7 +98,7 @@ function AdminDashboard({ user, token, logout }) {
   // Sidebar counters
   const counts = {
     orders: !isBoss || staffMode ? store.orders.filter((o) => ["Paid", "Packed"].includes(o.status)).length : 0,
-    bookings: !isBoss || staffMode ? store.bookings.filter((b) => b.status === "Booked" && b.slot.toDateString() === TODAY.toDateString()).length : 0,
+    bookings: !isBoss || staffMode ? store.bookings.filter((b) => b.status === "Awaiting review" || (b.status === "Booked" && b.slot?.toDateString() === TODAY.toDateString())).length : 0,
   };
 
   const props = { store, user, go };
@@ -120,22 +120,7 @@ function AdminDashboard({ user, token, logout }) {
         {/* ── Sidebar ── */}
         <aside className="ad-sidebar" style={{ ...cardStyle, padding: "1rem", position: "sticky", top: 84 }}>
           <div className="ad-sidebar-extra" style={{ display: "flex", alignItems: "center", gap: 10, padding: "0.25rem 0.25rem 1rem", borderBottom: `1px solid ${T.line}`, marginBottom: "0.75rem" }}>
-            <span
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: "50%",
-                background: user.role === "boss" ? T.brand : T.chart,
-                color: "#fff",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontWeight: 700,
-                flexShrink: 0,
-              }}
-            >
-              {user.name.split(" ").pop()[0]}
-            </span>
+            <Avatar user={user} size={38} color={user.role === "boss" ? T.brand : T.chart} />
             <div style={{ minWidth: 0 }}>
               <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: T.ink }}>{user.name}</p>
               <div style={{ marginTop: 3 }}>
@@ -409,6 +394,7 @@ const ADMIN_CSS = `
   .ad-job { transition: box-shadow .15s ease, transform .15s ease; }
   .ad-job:hover, .ad-job:focus-visible { box-shadow: 0 6px 18px rgba(15, 23, 42, 0.10) !important; transform: translateY(-1px); }
   .ad-job:focus-visible { outline: 2px solid ${T.brand} !important; outline-offset: 2px; }
+  .ad-icon-btn:not(:disabled):hover { background: ${T.subtle} !important; border-color: ${T.lineStrong} !important; }
   .ad-mobile-only { display: none !important; }
 
   @media (max-width: 1000px) {

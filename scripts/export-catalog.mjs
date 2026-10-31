@@ -1,5 +1,5 @@
 // Generates database/schema.sql and database/seed.sql.
-// The seed holds reference data only (brands, categories, suppliers) — the shop starts empty:
+// The seed holds reference data only (brands, categories, suppliers, stringing strings) — the shop starts empty:
 // the boss creates the first account with `npm run create:boss` and adds products in the admin.
 // Run with: npm run export:catalog
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BRANDS, CATEGORIES } from "../src/data/catalog.js";
 import { SUPPLIERS, supplierFor } from "../src/admin/adminData.js";
+import { DEFAULT_STRINGS, STRING_SPORTS } from "../src/constants.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dbDir = join(root, "database");
@@ -30,7 +31,7 @@ CREATE DATABASE IF NOT EXISTS vse_sport_centre
 USE vse_sport_centre;
 
 SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS notifications, booking_status_history, booking_photos, bookings,
+DROP TABLE IF EXISTS password_resets, string_options, notifications, booking_status_history, booking_photos, bookings,
   activity_log, price_history, price_change_requests, stock_movements, order_items, orders,
   racket_fit, product_specs, product_variants, products, categories, brands, suppliers, users, admin_users;
 SET FOREIGN_KEY_CHECKS = 1;
@@ -51,6 +52,7 @@ CREATE TABLE users (
   role           ENUM('customer', 'worker', 'boss') NOT NULL DEFAULT 'customer',
   title          VARCHAR(60),                 -- staff job title, e.g. "Stringer"
   address        VARCHAR(500),                -- default delivery address (customers)
+  avatar_url     VARCHAR(255) NULL,           -- profile photo, /uploads/avatars/<random>.jpg
   is_active      TINYINT(1) NOT NULL DEFAULT 1,
   created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   last_login_at  TIMESTAMP NULL
@@ -226,30 +228,40 @@ CREATE TABLE activity_log (
   CONSTRAINT fk_activity_user FOREIGN KEY (user_id) REFERENCES users(id)
 );
 
--- A stringing / repair job booked by a customer. Paid at the counter on collection.
+-- A stringing / repair job. Paid at the counter on collection. Stringing is booked with a drop-off time
+-- straight away; a repair starts as photos ("Awaiting review"), gets a price ("Quoted") and only gets its
+-- drop-off time and pick-up date when the customer accepts that price.
 CREATE TABLE bookings (
   id            INT AUTO_INCREMENT PRIMARY KEY,
   booking_code  VARCHAR(12)  NOT NULL UNIQUE,
   user_id       INT          NOT NULL,
   service       ENUM('stringing', 'racketRepair', 'shoesRepair', 'tennisRepair') NOT NULL,
+  sport         VARCHAR(10)  NULL,             -- stringing: 'Badminton' / 'Tennis'
   item          VARCHAR(100) NULL,             -- racket / shoe brand and model, as the customer typed it
   string_type   VARCHAR(60)  NULL,
   tension       VARCHAR(10)  NULL,
   issue         VARCHAR(100) NULL,
   notes         VARCHAR(500) NULL,
-  slot_date     DATE         NOT NULL,
-  slot_time     VARCHAR(10)  NOT NULL,         -- "11:00 AM" … "7:00 PM"
-  fee           DECIMAL(10, 2) NOT NULL,       -- service fee at booking time
+  slot_date     DATE         NULL,             -- drop-off; NULL while a repair waits for its quote
+  slot_time     VARCHAR(10)  NULL,             -- "11:00 AM" … "7:00 PM"
+  pickup_date   DATE         NULL,             -- when the customer plans to collect (staff can move it)
+  quote_amount  DECIMAL(10, 2) NULL,           -- repair price sent by staff
+  quote_days    TINYINT UNSIGNED NULL,         -- working days the repair needs
+  quote_note    VARCHAR(255) NULL,
+  quoted_at     TIMESTAMP    NULL,
+  quoted_by     INT          NULL,
+  fee           DECIMAL(10, 2) NOT NULL,       -- stringing fee, or the accepted repair price
   extra_charge  DECIMAL(10, 2) NOT NULL DEFAULT 0, -- e.g. extra grommets, added by staff
-  status        ENUM('Booked', 'Received', 'In progress', 'Ready', 'Collected', 'Cancelled') NOT NULL DEFAULT 'Booked',
+  status        ENUM('Awaiting review', 'Quoted', 'Not repairable', 'Declined', 'Booked', 'Received', 'In progress', 'Ready', 'Collected', 'Cancelled') NOT NULL DEFAULT 'Booked',
   payment_status ENUM('Unpaid', 'Paid') NOT NULL DEFAULT 'Unpaid',
   paid_at       TIMESTAMP NULL,
   created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_bookings_user FOREIGN KEY (user_id) REFERENCES users(id)
+  CONSTRAINT fk_bookings_user FOREIGN KEY (user_id) REFERENCES users(id),
+  CONSTRAINT fk_bookings_quoted_by FOREIGN KEY (quoted_by) REFERENCES users(id)
 );
 
--- Up to 3 photos per repair booking (files in server/uploads/bookings/)
+-- Up to 5 photos per repair request (files in server/uploads/bookings/)
 CREATE TABLE booking_photos (
   id          INT AUTO_INCREMENT PRIMARY KEY,
   booking_id  INT NOT NULL,
@@ -267,6 +279,29 @@ CREATE TABLE booking_status_history (
   created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_bhist_booking FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE,
   CONSTRAINT fk_bhist_user    FOREIGN KEY (changed_by) REFERENCES users(id)
+);
+
+-- "Forgot password" links. Only a SHA-256 hash of the emailed token is stored; a link works once, for 30 minutes.
+CREATE TABLE password_resets (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  user_id     INT          NOT NULL,
+  token_hash  CHAR(64)     NOT NULL UNIQUE,
+  expires_at  DATETIME     NOT NULL,
+  used_at     DATETIME     NULL,
+  created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_preset_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- Strings offered for the stringing service. Staff add them and switch them available / out of stock;
+-- the booking page only lets customers pick available ones. Bookings keep the name as text.
+CREATE TABLE string_options (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  sport         ENUM('Badminton', 'Tennis') NOT NULL,
+  name          VARCHAR(60)  NOT NULL,          -- brand and model, e.g. "Yonex BG80"
+  is_available  TINYINT(1)   NOT NULL DEFAULT 1,
+  created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_string_sport_name (sport, name)
 );
 
 -- Messages for the customer's notification bell
@@ -310,7 +345,7 @@ function insert(table, columns, rows) {
 
 const supplierId = (name) => SUPPLIERS.indexOf(name) + 1;
 
-const SEED = `-- VSE Sport Centre — reference data (brands, categories, suppliers).
+const SEED = `-- VSE Sport Centre — reference data (brands, categories, suppliers, stringing strings).
 -- Generated by scripts/export-catalog.mjs. Run after schema.sql.
 -- No products and no accounts: create the first boss with \`npm run create:boss\`,
 -- then add products in the admin (Products → Add product).
@@ -320,6 +355,7 @@ USE vse_sport_centre;
 ${insert("suppliers", ["id", "name"], SUPPLIERS.map((name, i) => [i + 1, name]))}
 ${insert("brands", ["id", "slug", "name", "country", "supplier_id"], BRANDS.map((b, i) => [i + 1, b.id, b.name, b.country, supplierId(supplierFor(b.id))]))}
 ${insert("categories", ["id", "slug", "name"], CATEGORIES.map((c, i) => [i + 1, c.id, c.name]))}
+${insert("string_options", ["sport", "name"], STRING_SPORTS.flatMap((sport) => DEFAULT_STRINGS[sport].map((name) => [sport, name])))}
 INSERT INTO activity_log (user_id, type, message) VALUES (NULL, 'System', 'Database created');
 `;
 

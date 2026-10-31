@@ -1,16 +1,22 @@
 // Service bookings — the workshop board for staff (and the boss in "Do staff work").
-// Jobs move Booked → Received → In progress → Ready → Collected, one click at a time; every change is saved
+// Repairs arrive as photos first: in "Photo review" staff send a price (or say it can't be repaired), and the
+// customer accepts it and picks a drop-off time. Stringing is booked straight onto the board.
+// The Strings tab (StringsPanel.jsx) is where staff add strings and switch them available / out of stock.
+// Jobs then move Booked → Received → In progress → Ready → Collected, one click at a time; every change is saved
 // with who/when/note and the customer gets a notification (website bell + email). See server/lib/bookings.js.
 import { useState } from "react";
 import { T, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
 import { Badge, Button, Callout, Drawer, EmptyState, Field, Tabs } from "../components/ui";
-import { SERVICES } from "../constants";
+import { QUOTE_VALID_DAYS, SERVICES } from "../constants";
 import { BOOKING_FLOW, TODAY } from "./adminData";
 import { BookingStatus, SearchBox, SectionHeader, StatTile, Table, TableWrap, Td, Th } from "./AdminUI";
 import { fmtDateTime, relativeDay, rm } from "./format";
+import { StringsPanel } from "./StringsPanel";
 
+const REVIEW = ["Awaiting review", "Quoted"];
 const BOARD = ["Booked", "Received", "In progress", "Ready"];
+const REVIEW_TITLE = { "Awaiting review": "To review", Quoted: "Waiting for customer" };
 
 // One colour per service, used as the card's stripe and in the filter chips
 const SERVICE_COLOR = { stringing: T.chart, racketRepair: T.warning, shoesRepair: T.success, tennisRepair: T.brand };
@@ -26,25 +32,32 @@ const NEXT_ACTION = {
 
 const DAY = 24 * 60 * 60 * 1000;
 const sameDay = (a, b) => a.toDateString() === b.toDateString();
-const nextOf = (status) => BOOKING_FLOW[BOOKING_FLOW.indexOf(status) + 1] ?? null;
+const nextOf = (status) => (BOARD.includes(status) ? BOOKING_FLOW[BOOKING_FLOW.indexOf(status) + 1] : null);
 const lastChange = (b) => b.history.at(-1)?.at ?? b.updatedAt;
+const shortDay = (d) => d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 // Warnings shown on a card
 function alertFor(b) {
+  if (b.status === "Awaiting review" && TODAY - b.createdAt > DAY) return "Waiting 1+ day for a price";
+  if (b.status === "Quoted" && b.quote?.expired) return "Price expired";
   if (b.status === "Booked" && b.slot < TODAY && !sameDay(b.slot, TODAY)) return "Not dropped off yet";
+  if (["Received", "In progress"].includes(b.status) && b.pickup && b.pickup < TODAY && !sameDay(b.pickup, TODAY)) return "Past pick-up date";
   if (b.status === "Ready" && TODAY - lastChange(b) > 3 * DAY) return "Waiting 3+ days";
   return null;
 }
 
 function jobLine(b) {
-  if (b.service === "stringing") return [b.item, b.stringType, b.tension].filter(Boolean).join(" · ");
+  if (b.service === "stringing") return [b.sport === "Tennis" ? "Tennis" : null, b.item, b.stringType, b.tension].filter(Boolean).join(" · ");
   return [b.item, b.issue].filter(Boolean).join(" · ");
 }
 
-const slotText = (b) => `${b.slot.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })} · ${b.time}`;
+const slotText = (b) => (b.slot ? `${shortDay(b.slot)} · ${b.time}` : "No drop-off yet");
+const sortTime = (b) => b.slot ?? b.createdAt;
 
 export function BookingsSection({ store }) {
-  const [view, setView] = useState("board");
+  const toReviewCount = store.bookings.filter((b) => b.status === "Awaiting review").length;
+  const [view, setView] = useState(toReviewCount ? "review" : "board");
   const [search, setSearch] = useState("");
   const [service, setService] = useState("all");
   const [openCode, setOpenCode] = useState(null);
@@ -53,14 +66,15 @@ export function BookingsSection({ store }) {
   const q = search.trim().toLowerCase();
   const matches = (b) =>
     (service === "all" || b.service === service) && (!q || `${b.code} ${b.customer} ${b.phone ?? ""} ${b.item ?? ""}`.toLowerCase().includes(q));
+  const reviewing = store.bookings.filter((b) => REVIEW.includes(b.status));
   const active = store.bookings.filter((b) => BOARD.includes(b.status));
-  const finished = store.bookings.filter((b) => !BOARD.includes(b.status) && matches(b));
+  const finished = store.bookings.filter((b) => !BOARD.includes(b.status) && !REVIEW.includes(b.status) && matches(b));
   const open = store.bookings.find((b) => b.code === openCode);
 
   const dropOffsToday = active.filter((b) => b.status === "Booked" && sameDay(b.slot, TODAY));
   const working = active.filter((b) => b.status === "Received" || b.status === "In progress");
   const ready = active.filter((b) => b.status === "Ready");
-  const waiting = active.filter((b) => alertFor(b));
+  const waiting = [...reviewing, ...active].filter((b) => alertFor(b));
 
   // Quick moves from the board; "Collected" opens the job so staff confirm the amount paid
   async function quickMove(b) {
@@ -75,56 +89,74 @@ export function BookingsSection({ store }) {
     setBusy(null);
   }
 
+  const columns = view === "review" ? REVIEW : BOARD;
+  const pool = view === "review" ? reviewing : active;
+
   return (
     <>
       <SectionHeader
         title="Service bookings"
-        subtitle="Stringing and repair jobs. Each status change sends the customer a notification and an email."
+        subtitle="Price repairs from their photos, then move each job along. Every change sends the customer a notification and an email."
       />
 
       <div className="ad-tiles" style={tilesGrid}>
+        <StatTile label="Photos to review" value={toReviewCount} icon="camera" tone={toReviewCount ? "warning" : undefined} />
         <StatTile label="Drop-offs today" value={dropOffsToday.length} icon="calendar" />
         <StatTile label="In the workshop" value={working.length} icon="refresh" tone={working.length ? "warning" : undefined} />
         <StatTile label="Ready to collect" value={ready.length} icon="check" tone={ready.length ? "success" : undefined} />
-        <StatTile label="Need attention" value={waiting.length} sub="missed drop-off or waiting 3+ days" icon="alert" tone={waiting.length ? "danger" : "success"} />
+        <StatTile label="Need attention" value={waiting.length} sub="late, expired or waiting too long" icon="alert" tone={waiting.length ? "danger" : "success"} />
       </div>
 
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: "1rem" }}>
         <Tabs
           tabs={[
+            { id: "review", label: "Photo review", count: reviewing.filter(matches).length },
             { id: "board", label: "Workshop board", count: active.filter(matches).length },
-            { id: "finished", label: "Finished jobs", count: finished.length },
+            { id: "finished", label: "Finished", count: finished.length },
+            { id: "strings", label: "Strings" },
           ]}
           active={view}
           onChange={setView}
         />
-        <SearchBox value={search} onChange={setSearch} placeholder="Search code, customer, phone or item…" />
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {[{ id: "all", label: "All services" }, ...SERVICES.map((s) => ({ id: s.id, label: SHORT_LABEL[s.id] }))].map((s) => (
-            <button key={s.id} type="button" className="ui-chip" aria-pressed={service === s.id} onClick={() => setService(s.id)} style={filterChip(service === s.id)}>
-              {s.id !== "all" && <span style={{ width: 8, height: 8, borderRadius: "50%", background: SERVICE_COLOR[s.id] }} />}
-              {s.label}
-            </button>
-          ))}
-        </div>
+        {view !== "strings" && (
+          <>
+            <SearchBox value={search} onChange={setSearch} placeholder="Search code, customer, phone or item…" />
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {[{ id: "all", label: "All services" }, ...SERVICES.map((s) => ({ id: s.id, label: SHORT_LABEL[s.id] }))].map((s) => (
+                <button key={s.id} type="button" className="ui-chip" aria-pressed={service === s.id} onClick={() => setService(s.id)} style={filterChip(service === s.id)}>
+                  {s.id !== "all" && <span style={{ width: 8, height: 8, borderRadius: "50%", background: SERVICE_COLOR[s.id] }} />}
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
       </div>
 
-      {store.bookings.length === 0 ? (
+      {view === "strings" ? (
+        <StringsPanel store={store} />
+      ) : store.bookings.length === 0 ? (
         <TableWrap>
-          <EmptyState icon="calendar" title="No bookings yet" text="Jobs that customers book on the Book Service page appear here." />
+          <EmptyState icon="calendar" title="No bookings yet" text="Stringing bookings and repair requests from the Book Service page appear here." />
         </TableWrap>
-      ) : view === "board" ? (
-        <div className="ad-board" style={boardGrid}>
-          {BOARD.map((status) => {
-            const cards = active.filter((b) => b.status === status && matches(b)).sort((a, b) => a.slot - b.slot);
+      ) : view === "finished" ? (
+        <FinishedTable bookings={finished} onOpen={setOpenCode} />
+      ) : (
+        <div className="ad-board" style={{ ...boardGrid, gridTemplateColumns: `repeat(${columns.length}, minmax(220px, 1fr))` }}>
+          {columns.map((status) => {
+            const cards = pool.filter((b) => b.status === status && matches(b)).sort((a, b) => sortTime(a) - sortTime(b));
             return (
               <section key={status} style={column} aria-label={`${status} jobs`}>
                 <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 4px 10px" }}>
-                  <BookingStatus status={status} />
+                  {view === "review" ? <span style={{ fontSize: 13, fontWeight: 700, color: T.ink }}>{REVIEW_TITLE[status]}</span> : <BookingStatus status={status} />}
                   <span style={{ fontSize: 12, fontWeight: 700, color: T.muted }}>{cards.length}</span>
                 </header>
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                  {cards.length === 0 && <p style={{ fontSize: 13, color: T.faint, textAlign: "center", padding: "1.5rem 0.5rem", margin: 0 }}>Nothing here</p>}
+                  {cards.length === 0 && (
+                    <p style={{ fontSize: 13, color: T.faint, textAlign: "center", padding: "1.5rem 0.5rem", margin: 0 }}>
+                      {status === "Awaiting review" ? "No photos to check" : "Nothing here"}
+                    </p>
+                  )}
                   {cards.map((b) => (
                     <BookingCard key={b.code} booking={b} busy={busy === b.code} onOpen={() => setOpenCode(b.code)} onMove={() => quickMove(b)} />
                   ))}
@@ -133,8 +165,6 @@ export function BookingsSection({ store }) {
             );
           })}
         </div>
-      ) : (
-        <FinishedTable bookings={finished} onOpen={setOpenCode} />
       )}
 
       {open && <BookingDrawer key={open.code} booking={open} store={store} onClose={() => setOpenCode(null)} />}
@@ -160,11 +190,39 @@ function BookingCard({ booking: b, busy, onOpen, onMove }) {
       </div>
       <p style={{ margin: "6px 0 2px", fontSize: 14, fontWeight: 600, color: T.ink }}>{b.customer}</p>
       <p style={{ margin: 0, fontSize: 13, color: T.text, lineHeight: 1.4 }}>{jobLine(b) || b.itemName}</p>
+
+      {/* Repair requests: the photos are the job, so show them on the card */}
+      {b.status === "Awaiting review" && b.photos.length > 0 && (
+        <div style={{ display: "flex", gap: 4, marginTop: 8 }}>
+          {b.photos.slice(0, 4).map((url) => (
+            <img key={url} src={url} alt="" style={{ width: 44, height: 44, objectFit: "cover", borderRadius: 8, border: `1px solid ${T.line}` }} />
+          ))}
+          {b.photos.length > 4 && <span style={{ alignSelf: "center", fontSize: 12, color: T.muted }}>+{b.photos.length - 4}</span>}
+        </div>
+      )}
+
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 8, fontSize: 12, color: T.muted }}>
-        <span style={meta}>
-          <Icon name="clock" size={13} /> {slotText(b)}
-        </span>
-        {b.photos.length > 0 && (
+        {b.status === "Awaiting review" ? (
+          <span style={meta}>
+            <Icon name="clock" size={13} /> Sent {relativeDay(b.createdAt).toLowerCase()}
+          </span>
+        ) : b.status === "Quoted" ? (
+          <span style={meta}>
+            <Icon name="tag" size={13} /> {rm(b.fee)} · {b.quote?.days} day{b.quote?.days === 1 ? "" : "s"}
+          </span>
+        ) : (
+          <>
+            <span style={meta}>
+              <Icon name="clock" size={13} /> {slotText(b)}
+            </span>
+            {b.pickup && (
+              <span style={meta}>
+                <Icon name="bag" size={13} /> Pick-up {shortDay(b.pickup)}
+              </span>
+            )}
+          </>
+        )}
+        {b.status !== "Awaiting review" && b.photos.length > 0 && (
           <span style={meta}>
             <Icon name="camera" size={13} /> {b.photos.length}
           </span>
@@ -174,6 +232,11 @@ function BookingCard({ booking: b, busy, onOpen, onMove }) {
         <div style={{ marginTop: 8 }}>
           <Badge tone="danger" icon="alert">{alert}</Badge>
         </div>
+      )}
+      {b.status === "Awaiting review" && (
+        <Button size="sm" icon="tag" full style={{ marginTop: 10 }}>
+          Check photos & price
+        </Button>
       )}
       {next && (
         <Button
@@ -199,7 +262,7 @@ function FinishedTable({ bookings, onOpen }) {
   if (bookings.length === 0) {
     return (
       <TableWrap>
-        <EmptyState icon="check" title="No finished jobs" text="Collected and cancelled bookings appear here." />
+        <EmptyState icon="check" title="No finished jobs" text="Collected, cancelled, declined and not-repairable jobs appear here." />
       </TableWrap>
     );
   }
@@ -217,7 +280,7 @@ function FinishedTable({ bookings, onOpen }) {
           </tr>
         </thead>
         <tbody>
-          {[...bookings].sort((a, b) => b.slot - a.slot).map((b) => (
+          {[...bookings].sort((a, b) => sortTime(b) - sortTime(a)).map((b) => (
             <tr key={b.code} className="ad-row" onClick={() => onOpen(b.code)} style={{ cursor: "pointer" }}>
               <Td>
                 <span style={{ fontWeight: 600, color: T.ink, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 13 }}>{b.code}</span>
@@ -246,7 +309,9 @@ function FinishedTable({ bookings, onOpen }) {
 
 function BookingDrawer({ booking: b, store, onClose }) {
   const next = nextOf(b.status);
-  const finished = !BOARD.includes(b.status);
+  const inWorkshop = BOARD.includes(b.status);
+  const canQuote = b.isRepair && ["Awaiting review", "Quoted", "Declined"].includes(b.status);
+  const canCancel = inWorkshop || REVIEW.includes(b.status);
   const [note, setNote] = useState("");
   const [extra, setExtra] = useState(b.extraCharge ? String(b.extraCharge) : "");
   const [cancelling, setCancelling] = useState(false);
@@ -275,9 +340,11 @@ function BookingDrawer({ booking: b, store, onClose }) {
     setSaving(false);
   }
 
+  const subtitle = b.slot ? `${b.code} · drop-off ${slotText(b)}` : `${b.code} · sent ${fmtDateTime(b.createdAt)}`;
+
   return (
-    <Drawer onClose={onClose} title={`${b.serviceLabel}`} subtitle={`${b.code} · ${slotText(b)}`}>
-      <StatusTrack status={b.status} />
+    <Drawer onClose={onClose} title={b.serviceLabel} subtitle={subtitle}>
+      <StatusTrack booking={b} />
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, margin: "1.25rem 0" }}>
         <InfoBlock label="Customer">
@@ -289,13 +356,19 @@ function BookingDrawer({ booking: b, store, onClose }) {
           )}
           <span style={{ display: "block", color: T.muted, fontSize: 12, marginTop: 2, wordBreak: "break-all" }}>{b.email}</span>
         </InfoBlock>
-        <InfoBlock label="Payment at collection">
-          <strong style={{ color: T.ink, fontSize: 16 }}>{rm(b.total)}</strong>
-          <span style={{ display: "block", fontSize: 12, color: T.muted, marginTop: 2 }}>
-            Fee {rm(b.fee)}
-            {b.extraCharge > 0 && ` + extra ${rm(b.extraCharge)}`}
-          </span>
-          <div style={{ marginTop: 6 }}>{b.paymentStatus === "Paid" ? <Badge tone="success" icon="check">Paid</Badge> : <Badge tone="neutral">Not paid yet</Badge>}</div>
+        <InfoBlock label={b.status === "Awaiting review" ? "Price" : "Payment at collection"}>
+          {b.status === "Awaiting review" ? (
+            <span style={{ color: T.muted, fontSize: 13 }}>Not priced yet</span>
+          ) : (
+            <>
+              <strong style={{ color: T.ink, fontSize: 16 }}>{rm(b.total)}</strong>
+              <span style={{ display: "block", fontSize: 12, color: T.muted, marginTop: 2 }}>
+                {b.isRepair ? "Quoted" : "Fee"} {rm(b.fee)}
+                {b.extraCharge > 0 && ` + extra ${rm(b.extraCharge)}`}
+              </span>
+              <div style={{ marginTop: 6 }}>{b.paymentStatus === "Paid" ? <Badge tone="success" icon="check">Paid</Badge> : <Badge tone="neutral">Not paid yet</Badge>}</div>
+            </>
+          )}
         </InfoBlock>
       </div>
 
@@ -303,9 +376,11 @@ function BookingDrawer({ booking: b, store, onClose }) {
       <dl style={{ margin: "0 0 1.25rem", display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 14px", fontSize: 14 }}>
         {[
           ["Item", b.item || "Not given"],
-          ...(b.service === "stringing" ? [["String", b.stringType], ["Tension", b.tension]] : [["Repair", b.issue]]),
+          ...(b.service === "stringing" ? [["Sport", b.sport || "Badminton"], ["String", b.stringType], ["Tension", b.tension]] : [["Repair", b.issue]]),
           ...(b.notes ? [["Customer notes", b.notes]] : []),
-          ["Booked", fmtDateTime(b.createdAt)],
+          ...(b.slot ? [["Drop-off", slotText(b)]] : []),
+          ...(b.pickup ? [["Pick-up", b.pickup.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })]] : []),
+          ["Sent", fmtDateTime(b.createdAt)],
         ].map(([k, v]) => (
           <div key={k} style={{ display: "contents" }}>
             <dt style={{ color: T.muted }}>{k}</dt>
@@ -316,16 +391,24 @@ function BookingDrawer({ booking: b, store, onClose }) {
 
       {b.photos.length > 0 && (
         <>
-          <p style={sectionLabel}>Photos from the customer</p>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: "1.25rem" }}>
+          <p style={sectionLabel}>Photos from the customer · tap to open full size</p>
+          <div style={{ display: "grid", gridTemplateColumns: b.status === "Awaiting review" ? "repeat(2, 1fr)" : "repeat(auto-fill, 96px)", gap: 8, marginBottom: "1.25rem" }}>
             {b.photos.map((url, i) => (
-              <a key={url} href={url} target="_blank" rel="noreferrer" title="Open full size">
-                <img src={url} alt={`Photo ${i + 1} of the ${b.itemName}`} style={{ width: 96, height: 96, objectFit: "cover", borderRadius: 10, border: `1px solid ${T.line}`, display: "block" }} />
+              <a key={url} href={url} target="_blank" rel="noreferrer" title="Open full size" className="ad-photo">
+                <img
+                  src={url}
+                  alt={`Photo ${i + 1} of the ${b.itemName}`}
+                  style={{ width: "100%", aspectRatio: "1", height: b.status === "Awaiting review" ? "auto" : 96, objectFit: "cover", borderRadius: 10, border: `1px solid ${T.line}`, display: "block" }}
+                />
               </a>
             ))}
           </div>
         </>
       )}
+
+      {canQuote && <QuotePanel booking={b} store={store} />}
+
+      {inWorkshop && <PickupPanel booking={b} store={store} />}
 
       <p style={sectionLabel}>Timeline</p>
       <ol style={{ listStyle: "none", margin: "0 0 1.25rem", padding: 0 }}>
@@ -333,7 +416,7 @@ function BookingDrawer({ booking: b, store, onClose }) {
           <li key={i} style={{ display: "flex", gap: 10, paddingBottom: 12 }}>
             <span style={{ width: 10, height: 10, borderRadius: "50%", marginTop: 5, flexShrink: 0, background: i === 0 ? T.brand : T.lineStrong }} />
             <div style={{ minWidth: 0 }}>
-              <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: T.ink }}>{h.status}</p>
+              <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: T.ink }}>{h.status === "Booked" && b.isRepair && h.byRole === "customer" ? "Price accepted · booked" : h.status}</p>
               <p style={{ margin: "1px 0 0", fontSize: 12, color: T.muted }}>
                 {fmtDateTime(h.at)} · {h.byRole === "customer" ? "by the customer" : `by ${h.byName || "staff"}`}
               </p>
@@ -343,17 +426,19 @@ function BookingDrawer({ booking: b, store, onClose }) {
         ))}
       </ol>
 
-      {!finished && (
+      {canCancel && (
         <div style={{ borderTop: `1px solid ${T.line}`, paddingTop: "1rem", display: "flex", flexDirection: "column", gap: 12 }}>
           {error && <Callout tone="danger" icon="alert">{error}</Callout>}
-          <Field
-            multiline
-            rows={2}
-            label={cancelling ? "Reason for cancelling (sent to the customer)" : "Note to the customer (optional)"}
-            placeholder={cancelling ? "e.g. The frame crack is too deep to repair safely." : "e.g. Replaced 2 broken grommets."}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-          />
+          {(inWorkshop || cancelling) && (
+            <Field
+              multiline
+              rows={2}
+              label={cancelling ? "Reason for cancelling (sent to the customer)" : "Note to the customer (optional)"}
+              placeholder={cancelling ? "e.g. The customer asked us to cancel by phone." : "e.g. Replaced 2 broken grommets."}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          )}
           {takesCharge && !cancelling && (
             <Field
               label="Extra charge (RM)"
@@ -377,12 +462,16 @@ function BookingDrawer({ booking: b, store, onClose }) {
             </div>
           ) : (
             <>
-              <Button icon={NEXT_ACTION[next].icon} disabled={saving} onClick={() => save(next)} full>
-                {saving ? "Saving…" : next === "Collected" ? `Collected · paid ${rm(total)}` : NEXT_ACTION[next].label}
-              </Button>
-              <p style={{ margin: 0, fontSize: 12, color: T.muted, display: "flex", alignItems: "center", gap: 6 }}>
-                <Icon name="bell" size={14} /> {b.customer.split(" ")[0]} gets a notification and an email when you save.
-              </p>
+              {next && (
+                <>
+                  <Button icon={NEXT_ACTION[next].icon} disabled={saving} onClick={() => save(next)} full>
+                    {saving ? "Saving…" : next === "Collected" ? `Collected · paid ${rm(total)}` : NEXT_ACTION[next].label}
+                  </Button>
+                  <p style={{ margin: 0, fontSize: 12, color: T.muted, display: "flex", alignItems: "center", gap: 6 }}>
+                    <Icon name="bell" size={14} /> {b.customer.split(" ")[0]} gets a notification and an email when you save.
+                  </p>
+                </>
+              )}
               <button type="button" onClick={() => setCancelling(true)} style={cancelLink}>
                 Cancel this booking…
               </button>
@@ -390,7 +479,7 @@ function BookingDrawer({ booking: b, store, onClose }) {
           )}
         </div>
       )}
-      {finished && (
+      {!canCancel && !canQuote && (
         <Callout icon="info">
           This job is {b.status.toLowerCase()}
           {b.paidAt && ` · paid ${relativeDay(new Date(b.paidAt)).toLowerCase()}`}.
@@ -400,22 +489,188 @@ function BookingDrawer({ booking: b, store, onClose }) {
   );
 }
 
-// A compact 5-step progress line
-function StatusTrack({ status }) {
-  const cancelled = status === "Cancelled";
-  const at = BOOKING_FLOW.indexOf(status);
+// Send a price for a repair (or a new one), or tell the customer it can't be repaired
+function QuotePanel({ booking: b, store }) {
+  const hasQuote = b.status === "Quoted" && !b.quote?.expired;
+  const [editing, setEditing] = useState(!hasQuote);
+  const [amount, setAmount] = useState(b.quote ? String(b.quote.amount) : "");
+  const [days, setDays] = useState(b.quote ? String(b.quote.days) : "2");
+  const [note, setNote] = useState("");
+  const [refusing, setRefusing] = useState(false);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function send(repairable) {
+    setError("");
+    if (repairable && !(Number(amount) > 0)) return setError("Enter the repair price.");
+    if (repairable && !(Number.isInteger(Number(days)) && Number(days) >= 1 && Number(days) <= 30)) return setError("Days needed must be a whole number from 1 to 30.");
+    if (!repairable && !note.trim()) return setError("Tell the customer why it can't be repaired.");
+    setSaving(true);
+    try {
+      await store.quoteBooking(b.code, repairable ? { amount, days: Number(days), note: note.trim() || undefined } : { repairable: false, note: note.trim() });
+      setNote("");
+      setRefusing(false);
+      setEditing(false);
+    } catch (err) {
+      setError(err.message);
+    }
+    setSaving(false);
+  }
+
+  return (
+    <div style={{ background: T.subtle, border: `1px solid ${T.line}`, borderRadius: 14, padding: "1rem", marginBottom: "1.25rem" }}>
+      {hasQuote && (
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, marginBottom: editing ? 12 : 0 }}>
+          <div>
+            <p style={{ ...eyebrowStyle, marginBottom: 4 }}>Price sent · waiting for the customer</p>
+            <p style={{ margin: 0, fontSize: 18, fontWeight: 700, color: T.ink }}>
+              {rm(b.quote.amount)} <span style={{ fontSize: 13, fontWeight: 500, color: T.muted }}>· about {b.quote.days} day{b.quote.days === 1 ? "" : "s"}</span>
+            </p>
+            <p style={{ margin: "2px 0 0", fontSize: 12, color: T.muted }}>Valid until {fmtDateTime(b.quote.expiresAt)}</p>
+          </div>
+          {!editing && (
+            <Button size="sm" variant="secondary" icon="refresh" onClick={() => setEditing(true)}>
+              Change price
+            </Button>
+          )}
+        </div>
+      )}
+      {!hasQuote && b.status === "Quoted" && (
+        <div style={{ marginBottom: 12 }}>
+          <Callout tone="warning" icon="clock">The price of {rm(b.quote.amount)} expired after {QUOTE_VALID_DAYS} days without an answer. Send a new one.</Callout>
+        </div>
+      )}
+      {b.status === "Declined" && (
+        <div style={{ marginBottom: 12 }}>
+          <Callout icon="info">The customer declined {rm(b.quote?.amount ?? b.fee)}. You can send a lower price if you can do it cheaper.</Callout>
+        </div>
+      )}
+
+      {editing && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {!hasQuote && b.status === "Awaiting review" && <p style={{ ...eyebrowStyle, margin: 0 }}>Your answer to the customer</p>}
+          {error && <Callout tone="danger" icon="alert">{error}</Callout>}
+          {!refusing && (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <Field label="Repair price (RM)" type="number" min="0" step="0.50" placeholder="e.g. 45.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              <Field label="Days needed" type="number" min="1" max="30" step="1" value={days} onChange={(e) => setDays(e.target.value)} hint="Earliest pick-up after drop-off" />
+            </div>
+          )}
+          <Field
+            multiline
+            rows={2}
+            label={refusing ? "Why it can't be repaired (sent to the customer)" : "Note to the customer (optional)"}
+            placeholder={refusing ? "e.g. The crack runs through the shaft joint, so it isn't safe to repair." : "e.g. Includes 4 new grommets and a replacement grip."}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+          {refusing ? (
+            <div style={{ display: "flex", gap: 8 }}>
+              <Button variant="secondary" onClick={() => setRefusing(false)} style={{ flex: 1 }}>
+                Back
+              </Button>
+              <Button variant="danger" icon="x" disabled={saving} onClick={() => send(false)} style={{ flex: 1 }}>
+                {saving ? "Sending…" : "Can't repair"}
+              </Button>
+            </div>
+          ) : (
+            <>
+              <Button icon="tag" disabled={saving} onClick={() => send(true)} full>
+                {saving ? "Sending…" : `Send price${Number(amount) > 0 ? ` · ${rm(Number(amount))}` : ""}`}
+              </Button>
+              <p style={{ margin: 0, fontSize: 12, color: T.muted, display: "flex", alignItems: "center", gap: 6 }}>
+                <Icon name="bell" size={14} /> The customer accepts it and picks a drop-off time within {QUOTE_VALID_DAYS} days.
+              </p>
+              <div style={{ display: "flex", justifyContent: "center", gap: 16 }}>
+                {hasQuote && (
+                  <button type="button" onClick={() => setEditing(false)} style={{ ...cancelLink, color: T.muted }}>
+                    Keep current price
+                  </button>
+                )}
+                <button type="button" onClick={() => setRefusing(true)} style={cancelLink}>
+                  It can't be repaired…
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// The day the customer plans to collect; staff can move it when the workshop is busy or a part is late
+function PickupPanel({ booking: b, store }) {
+  const [editing, setEditing] = useState(false);
+  const [date, setDate] = useState(b.pickupDate || "");
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const minDate = b.date || isoDay(TODAY);
+
+  async function save() {
+    setError("");
+    if (!date) return setError("Choose the new pick-up date.");
+    if (new Date(`${date}T12:00:00`).getDay() === 0) return setError("The shop is closed on Sundays.");
+    setSaving(true);
+    try {
+      await store.changePickup(b.code, new Date(`${date}T12:00:00`), note.trim() || undefined);
+      setEditing(false);
+      setNote("");
+    } catch (err) {
+      setError(err.message);
+    }
+    setSaving(false);
+  }
+
+  if (!editing) {
+    return (
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: T.subtle, border: `1px solid ${T.line}`, borderRadius: 12, padding: "0.7rem 0.9rem", marginBottom: "1.25rem" }}>
+        <span style={{ fontSize: 14, color: T.text, display: "inline-flex", alignItems: "center", gap: 8 }}>
+          <Icon name="bag" size={16} style={{ color: T.brand }} />
+          Pick-up: <strong style={{ color: T.ink }}>{b.pickup ? b.pickup.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : "not set"}</strong>
+        </span>
+        <Button size="sm" variant="ghost" icon="calendar" onClick={() => setEditing(true)}>
+          Change
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div style={{ background: T.subtle, border: `1px solid ${T.line}`, borderRadius: 12, padding: "0.9rem", marginBottom: "1.25rem", display: "flex", flexDirection: "column", gap: 10 }}>
+      {error && <Callout tone="danger" icon="alert">{error}</Callout>}
+      <Field label="New pick-up date" type="date" min={minDate} value={date} onChange={(e) => setDate(e.target.value)} />
+      <Field label="Reason (optional, sent to the customer)" placeholder="e.g. The replacement grommets arrive on Thursday." value={note} onChange={(e) => setNote(e.target.value)} />
+      <div style={{ display: "flex", gap: 8 }}>
+        <Button variant="secondary" onClick={() => setEditing(false)} style={{ flex: 1 }}>
+          Back
+        </Button>
+        <Button icon="check" disabled={saving} onClick={save} style={{ flex: 1 }}>
+          {saving ? "Saving…" : "Save & notify"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// A compact progress line: the repair flow starts with the photo review and the price
+function StatusTrack({ booking: b }) {
+  const steps = b.isRepair ? ["Review", "Price", ...BOOKING_FLOW] : BOOKING_FLOW;
+  const keys = b.isRepair ? ["Awaiting review", "Quoted", ...BOOKING_FLOW] : BOOKING_FLOW;
+  const stopped = ["Cancelled", "Not repairable", "Declined"].includes(b.status);
+  const at = keys.indexOf(b.status);
   return (
     <div>
       <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-        {BOOKING_FLOW.map((s, i) => (
-          <span key={s} style={{ flex: 1, height: 6, borderRadius: 999, background: cancelled ? T.dangerSoft : i <= at ? T.brand : T.line }} />
+        {steps.map((s, i) => (
+          <span key={s} style={{ flex: 1, height: 6, borderRadius: 999, background: stopped ? T.dangerSoft : i <= at ? T.brand : T.line }} />
         ))}
       </div>
-      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, fontSize: 11, color: T.muted }}>
-        {cancelled ? (
-          <span style={{ color: T.danger, fontWeight: 600 }}>Cancelled</span>
+      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, fontSize: 11, color: T.muted, gap: 4 }}>
+        {stopped ? (
+          <span style={{ color: T.danger, fontWeight: 600 }}>{b.status}</span>
         ) : (
-          BOOKING_FLOW.map((s, i) => (
+          steps.map((s, i) => (
             <span key={s} style={{ fontWeight: i === at ? 700 : 400, color: i === at ? T.ink : T.muted }}>
               {s}
             </span>
@@ -435,8 +690,8 @@ function InfoBlock({ label, children }) {
   );
 }
 
-const tilesGrid = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12, marginBottom: "1.25rem" };
-const boardGrid = { display: "grid", gridTemplateColumns: "repeat(4, minmax(220px, 1fr))", gap: 12, alignItems: "start", overflowX: "auto", paddingBottom: 4 };
+const tilesGrid = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12, marginBottom: "1.25rem" };
+const boardGrid = { display: "grid", gap: 12, alignItems: "start", overflowX: "auto", paddingBottom: 4 };
 const column = { background: T.subtle, border: `1px solid ${T.line}`, borderRadius: 14, padding: 10, minHeight: 160 };
 const card = {
   background: T.surface,

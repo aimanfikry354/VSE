@@ -19,25 +19,38 @@ function isoDay(d) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-// A booking's drop-off time as a Date ("2026-10-30" + "2:00 PM"), plus Date objects for its timeline
+// A booking's drop-off time as a Date ("2026-10-30" + "2:00 PM"; null while a repair waits for its quote),
+// its pick-up day, plus Date objects for its timeline and quote
 function normaliseBooking(b) {
-  const [hm, ampm] = b.time.split(" ");
-  let [h, m] = hm.split(":").map(Number);
-  if (ampm === "PM" && h !== 12) h += 12;
-  const slot = new Date(`${b.date}T00:00:00`);
-  slot.setHours(h, m, 0, 0);
-  return { ...b, slot, history: b.history.map((x) => ({ ...x, at: toDate(x.at) })), updatedAt: toDate(b.updatedAt), createdAt: toDate(b.createdAt) };
+  let slot = null;
+  if (b.date && b.time) {
+    const [hm, ampm] = b.time.split(" ");
+    let [h, m] = hm.split(":").map(Number);
+    if (ampm === "PM" && h !== 12) h += 12;
+    slot = new Date(`${b.date}T00:00:00`);
+    slot.setHours(h, m, 0, 0);
+  }
+  return {
+    ...b,
+    slot,
+    pickup: b.pickupDate ? new Date(`${b.pickupDate}T12:00:00`) : null,
+    quote: b.quote && { ...b.quote, at: toDate(b.quote.at), expiresAt: toDate(b.quote.expiresAt) },
+    history: b.history.map((x) => ({ ...x, at: toDate(x.at) })),
+    updatedAt: toDate(b.updatedAt),
+    createdAt: toDate(b.createdAt),
+  };
 }
 
 // Everything the admin needs, normalised to the shapes the sections use
 async function fetchAdminData(token, role) {
   const auth = { token };
-  const [{ staff }, { products }, { suppliers }, { orders }, { bookings }] = await Promise.all([
+  const [{ staff }, { products }, { suppliers }, { orders }, { bookings }, { strings }] = await Promise.all([
     api.get("/admin/staff", auth),
     api.get("/admin/products", auth),
     api.get("/admin/suppliers", auth),
     api.get("/admin/orders", auth),
     api.get("/admin/bookings", auth),
+    api.get("/admin/strings", auth),
   ]);
   for (const s of staff) rememberUser(s.id, s.name, s.role);
   const activity = role === "boss" ? (await api.get("/admin/activity", auth)).activity : [];
@@ -48,6 +61,7 @@ async function fetchAdminData(token, role) {
     suppliers,
     orders: orders.map((o) => ({ ...o, date: toDate(o.date), updatedAt: toDate(o.updatedAt) })),
     bookings: bookings.map(normaliseBooking),
+    strings,
     activity: activity.map((a) => ({ at: toDate(a.at), by: a.userId, name: a.name, role: a.role, type: a.type, text: a.text })),
   };
 }
@@ -142,6 +156,33 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     await afterChange();
   }
 
+  // Repairs: { amount, days, note } sends a price; { repairable: false, note } says it can't be fixed
+  async function quoteBooking(code, body) {
+    await api.post(`/admin/bookings/${encodeURIComponent(code)}/quote`, body, opts);
+    await afterChange();
+  }
+
+  async function changePickup(code, pickupDate, note) {
+    await api.post(`/admin/bookings/${encodeURIComponent(code)}/pickup`, { pickupDate: isoDay(pickupDate), note }, opts);
+    await afterChange();
+  }
+
+  // Strings offered for stringing: { sport, name } to add; { name?, available? } to change
+  async function addString(sport, name) {
+    await api.post("/admin/strings", { sport, name }, opts);
+    await afterChange();
+  }
+
+  async function updateString(id, patch) {
+    await api.put(`/admin/strings/${id}`, patch, opts);
+    await afterChange();
+  }
+
+  async function removeString(id) {
+    await api.del(`/admin/strings/${id}`, opts);
+    await afterChange();
+  }
+
   async function deleteProduct(sku) {
     await api.del(`/admin/products/${encodeURIComponent(sku)}`, opts);
     await afterChange({ catalog: true });
@@ -171,7 +212,9 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     const today = orders.filter((o) => o.date >= new Date(TODAY.getTime() - DAY));
     if (today.length) notifications.push({ id: `orders-${today.length}`, text: `${today.length} new order${today.length > 1 ? "s" : ""} in the last 24 hours`, section: "overview", at: today[0].date });
   } else {
-    const dropOffs = (data?.bookings ?? []).filter((b) => b.status === "Booked" && b.slot.toDateString() === TODAY.toDateString());
+    const toReview = (data?.bookings ?? []).filter((b) => b.status === "Awaiting review");
+    if (toReview.length) notifications.push({ id: `review-${toReview.map((b) => b.code).join()}`, text: `${toReview.length} repair request${toReview.length > 1 ? "s" : ""} waiting for a price`, section: "bookings", at: toReview[0].createdAt });
+    const dropOffs = (data?.bookings ?? []).filter((b) => b.status === "Booked" && b.slot?.toDateString() === TODAY.toDateString());
     if (dropOffs.length) notifications.push({ id: `dropoffs-${dropOffs.map((b) => b.code).join()}`, text: `${dropOffs.length} service drop-off${dropOffs.length > 1 ? "s" : ""} booked for today`, section: "bookings", at: dropOffs[0].createdAt });
     const toPack = orders.filter((o) => o.status === "Paid");
     if (toPack.length) notifications.push({ id: `pack-${toPack.map((o) => o.id).join()}`, text: `${toPack.length} order${toPack.length > 1 ? "s" : ""} waiting to be packed`, section: "orders", at: toPack[0].date });
@@ -197,6 +240,7 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     activity: data?.activity ?? [],
     notifications: notificationList,
     bookings: data?.bookings ?? [],
+    strings: data?.strings ?? [],
     // Connected in a later step
     complaints: [],
     lowStock,
@@ -210,6 +254,11 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     saveProduct,
     deleteProduct,
     updateBooking,
+    quoteBooking,
+    changePickup,
+    addString,
+    updateString,
+    removeString,
     uploadImage,
     updateStaff,
     markRead,

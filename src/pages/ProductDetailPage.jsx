@@ -101,7 +101,7 @@ function ProductDetail({ product, products }) {
             <PriceTag product={product} size="lg" />
             <p style={{ fontSize: 13, color: T.muted, margin: "4px 0 0" }}>
               {money(finalPrice(product) * (1 + SST_RATE))} incl. 6% SST
-              {discount > 0 && <span style={{ color: T.danger, fontWeight: 600 }}> · You save {money(product.price - product.salePrice)}</span>}
+              {discount > 0 && <span style={{ color: T.success, fontWeight: 600 }}> · You save {money(product.price - product.salePrice)}</span>}
             </p>
           </div>
 

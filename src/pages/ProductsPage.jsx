@@ -4,7 +4,6 @@ import { T, cardStyle, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
 import { Badge, Button, Callout, EmptyState, Field, Modal, PageHeader, Tabs } from "../components/ui";
 import {
-  BRANDS,
   CATEGORIES,
   SPORTS,
   brandName,
@@ -35,14 +34,12 @@ const PRICE_RANGES = [
   { id: "500+", label: "Over RM 500", test: (p) => p > 500 },
 ];
 
-const BRANDS_BY_NAME = [...BRANDS].sort((a, b) => a.name.localeCompare(b.name));
-
 function initialFilters(params) {
   return {
     search: params.get("search") || "",
     sport: SPORTS.includes(params.get("sport")) ? params.get("sport") : "All",
     categories: CATEGORIES.some((c) => c.id === params.get("category")) ? [params.get("category")] : [],
-    brands: BRANDS.some((b) => b.id === params.get("brand")) ? [params.get("brand")] : [],
+    brands: params.get("brand") ? [params.get("brand")] : [],
     price: "any",
     onSale: false,
     inStock: false,
@@ -81,7 +78,8 @@ export default function ProductsPage() {
   const [quickView, setQuickView] = useState(null);
   const { cartCount, openCart } = useShop();
   const { status: catalogStatus } = useCatalog();
-  const { products: PRODUCTS } = useCatalog();
+  const { products: PRODUCTS, brands: BRAND_LIST } = useCatalog();
+  const BRANDS_BY_NAME = [...BRAND_LIST].sort((a, b) => a.name.localeCompare(b.name));
 
   function update(patch) {
     setFilters((f) => ({ ...f, ...patch }));

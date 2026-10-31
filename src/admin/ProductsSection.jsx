@@ -7,7 +7,8 @@ import { useEffect, useState } from "react";
 import { T, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
 import { Badge, Button, Callout, Chip, Drawer, EmptyState, Field, Modal, Tabs } from "../components/ui";
-import { BRANDS, CATEGORIES, SPORTS, brandName, categoryName, finalPrice, hasOptions } from "../data/catalog";
+import { BRANDS, CATEGORIES, SPORTS, brandName, brandSlug, categoryName, finalPrice, hasOptions } from "../data/catalog";
+import { useCatalog } from "../data/CatalogContext";
 import { ProductImage } from "../shop/ShopUI";
 import { TODAY, costPrice, supplierFor } from "./adminData";
 import { ExportButton, SearchBox, SectionHeader, Select, Table, TableWrap, Td, Th } from "./AdminUI";
@@ -212,7 +213,7 @@ function ProductFormModal({ product, template, store, onClose }) {
   const [form, setForm] = useState(() => ({
     name: source?.name ?? "",
     sku: product?.sku ?? "",
-    brand: source?.brand ?? BRANDS[0].id,
+    brand: source ? brandName(source.brand) : BRANDS[0].name, // the brand as typed / picked (a name)
     category: startCategory,
     sport: startSport,
     badge: product?.badge ?? "",
@@ -250,9 +251,15 @@ function ProductFormModal({ product, template, store, onClose }) {
   useEffect(() => () => photo && URL.revokeObjectURL(photo.url), [photo]);
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  // Brand: pick a known one or type a new one (added to MySQL when the product is saved)
+  const { brands } = useCatalog();
+  const brandText = form.brand.replace(/\s+/g, " ").trim();
+  const knownBrand = brands.find((b) => b.name.toLowerCase() === brandText.toLowerCase() || b.id === brandText.toLowerCase());
+  const brandId = knownBrand ? knownBrand.id : brandSlug(brandText);
+  const isNewBrand = Boolean(brandText) && !knownBrand;
   const isRacket = form.sport === "Badminton" && form.category === "racket";
   const existingSkus = store.products.map((p) => p.sku);
-  const sku = isNew ? (skuAuto ? makeSku(form.brand, form.name, existingSkus) : form.sku) : product.sku;
+  const sku = isNew ? (skuAuto ? makeSku(brandId || "vse", form.name, existingSkus) : form.sku) : product.sku;
   const suggestion = suggestedPrice(form.costPrice, form.markup);
   const presets = optionPresets(form.category, form.sport);
   const specsUntouched = specs.every(([, v]) => !v.trim());
@@ -290,6 +297,10 @@ function ProductFormModal({ product, template, store, onClose }) {
   async function submit(e) {
     e.preventDefault();
     setError("");
+    if (!brandText) {
+      setError("Enter the brand — pick one from the list or type a new one.");
+      return;
+    }
     if (isNew && !sku) {
       setError("Enter the product name first — the SKU is made from it.");
       return;
@@ -297,7 +308,7 @@ function ProductFormModal({ product, template, store, onClose }) {
     const payload = {
       sku: sku.trim().toUpperCase(),
       name: form.name,
-      brand: form.brand,
+      brand: knownBrand ? knownBrand.id : brandText,
       category: form.category,
       sport: form.sport,
       badge: form.badge || null,
@@ -373,7 +384,23 @@ function ProductFormModal({ product, template, store, onClose }) {
         <FormSection title="Basics">
           <Field label="Product name" placeholder="e.g. Yonex Astrox 77 Pro" value={form.name} onChange={(e) => set({ name: e.target.value })} />
           <div className="ad-form-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
-            <LabeledSelect label="Brand" value={form.brand} onChange={(v) => set({ brand: v })} options={BRANDS.map((b) => ({ value: b.id, label: b.name }))} />
+            <div>
+              <Field
+                label="Brand"
+                list="brand-options"
+                placeholder="Pick or type a brand"
+                autoComplete="off"
+                maxLength={50}
+                value={form.brand}
+                onChange={(e) => set({ brand: e.target.value })}
+                hint={isNewBrand ? `New brand — "${brandText}" is added when you save.` : "Pick from the list or type a new one."}
+              />
+              <datalist id="brand-options">
+                {[...brands].sort((a, b) => a.name.localeCompare(b.name)).map((b) => (
+                  <option key={b.id} value={b.name} />
+                ))}
+              </datalist>
+            </div>
             <LabeledSelect label="Category" value={form.category} onChange={(v) => changeType(v, form.sport)} options={CATEGORIES.map((c) => ({ value: c.id, label: c.single }))} />
             <LabeledSelect label="Sport" value={form.sport} onChange={(v) => changeType(form.category, v)} options={SPORTS} />
           </div>
@@ -397,7 +424,7 @@ function ProductFormModal({ product, template, store, onClose }) {
             )}
           </div>
           <p style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: T.muted, margin: 0 }}>
-            <Icon name="package" size={14} /> Supplier for {brandName(form.brand)}: <strong style={{ color: T.text }}>{supplierFor(form.brand)}</strong>
+            <Icon name="package" size={14} /> Supplier for {brandText || "this brand"}: <strong style={{ color: T.text }}>{supplierFor(brandId)}</strong>
           </p>
         </FormSection>
 
@@ -489,7 +516,7 @@ function ProductFormModal({ product, template, store, onClose }) {
                 {photo ? (
                   <img src={photo.url} alt="New product" style={{ width: "100%", height: "100%", objectFit: "contain", background: "#fff" }} />
                 ) : (
-                  <ProductImage product={reusePhoto ? template : { name: form.name, brand: form.brand, category: form.category, sport: form.sport, image: null }} />
+                  <ProductImage product={reusePhoto ? template : { name: form.name, brand: brandId, category: form.category, sport: form.sport, image: null }} />
                 )}
               </span>
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>

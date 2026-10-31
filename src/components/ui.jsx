@@ -168,13 +168,14 @@ export function Field({ label, icon, hint, multiline, style, inputStyle: inputOv
   );
 }
 
-export function Chip({ selected, onClick, children }) {
+export function Chip({ selected, onClick, disabled, children }) {
   return (
     <button
       type="button"
       className="ui-chip"
       aria-pressed={selected}
       onClick={onClick}
+      disabled={disabled}
       style={{
         display: "inline-flex",
         alignItems: "center",
@@ -182,11 +183,11 @@ export function Chip({ selected, onClick, children }) {
         padding: "8px 14px",
         borderRadius: 999,
         border: `1.5px solid ${selected ? T.brand : T.line}`,
-        background: selected ? T.brand : T.surface,
-        color: selected ? "#fff" : T.text,
+        background: selected ? T.brand : disabled ? T.subtle : T.surface,
+        color: selected ? "#fff" : disabled ? T.faint : T.text,
         fontSize: 13,
         fontWeight: selected ? 600 : 500,
-        cursor: "pointer",
+        cursor: disabled ? "not-allowed" : "pointer",
         transition: "all .12s ease",
       }}
     >
@@ -365,6 +366,21 @@ export function Logo({ light, showName = true }) {
           VSE Sport Centre
         </span>
       )}
+    </span>
+  );
+}
+
+// A person's profile photo, or the first letter of their name on a coloured circle
+export function Avatar({ user, size = 40, color = T.brand }) {
+  const initial = (user?.name || "?").trim().charAt(0).toUpperCase();
+  const box = { width: size, height: size, borderRadius: "50%", flexShrink: 0, display: "block" };
+  if (user?.avatar) return <img src={user.avatar} alt="" style={{ ...box, objectFit: "cover", background: T.subtle }} />;
+  return (
+    <span
+      aria-hidden="true"
+      style={{ ...box, display: "flex", alignItems: "center", justifyContent: "center", background: color, color: "#fff", fontWeight: 700, fontSize: Math.round(size * 0.42) }}
+    >
+      {initial}
     </span>
   );
 }

@@ -32,8 +32,9 @@ MYSQL_ROOT_PASSWORD=${secret(18)}
 # Signs staff login tokens. Changing it signs everyone out.
 TOKEN_SECRET=${secret(36)}
 PORT=4000
+APP_URL=http://localhost:5173
 
-# --- Email (optional): booking updates by email. See server/.env.example for Gmail steps. ---
+# --- Email: booking updates and forgot-password links. See server/.env.example for Gmail steps. ---
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=465
 SMTP_USER=

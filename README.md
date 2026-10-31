@@ -7,19 +7,21 @@ Customers can browse and buy equipment, book stringing or repair services, and t
 ## Features
 
 **Customers**
-- Browse the shop with filters for sport, category, brand and search, and view product details with options (size, grip, colour), specifications and live stock.
+- Browse the shop with filters for sport, category, brand and search, and view product details with options (size, grip, colour), specifications and live stock. Open shop pages update by themselves (within about 10 seconds) when staff add, restock, re-price, hide or remove products.
 - Add to cart and check out with delivery or in-store pickup. Payment is **simulated**: no real money is taken.
-- Create an account (with a show/hide button on every password box), track orders and edit account details.
+- Create an account (with a show/hide button on every password box), add a profile photo, track orders and edit account details.
+- **Forgot password?** on the sign-in page emails a one-time link (valid 30 minutes) to choose a new password. It works for customers, staff and the boss.
 - Take the racket recommendation quiz: a 3-step questionnaire with weighted scoring that suggests matching badminton rackets.
-- Book a racket stringing or repair service: choose a time slot (2 jobs per slot), add photos of the damage, pay at the counter when you collect.
-- Follow each booking in **My Profile → History** (Booked → Received → In progress → Ready → Collected) and get a notification in the top-bar bell, plus an email, whenever the shop updates it.
+- **Racket stringing** (badminton or tennis): choose a string (only the ones the shop has in stock) and tension, a drop-off time slot (2 jobs per slot) and a pick-up day. Pay at the counter when you collect.
+- **Repairs** (badminton racket, tennis racket, shoes): send up to 5 photos of the damage first, with no date. The shop replies with a price and how many days it takes; accept it and pick your drop-off time and pick-up day, or decline it.
+- Follow each booking in **My Profile → History** (repairs: Photos sent → Price → Booked → Dropped off → Being worked on → Ready → Collected) and get a notification in the top-bar bell, plus an email, whenever the shop updates it.
 
 **Admin portal**, with one sign-in for everyone; the account's role decides what it can see:
 
 | Role | Shown as | Can do |
 |---|---|---|
 | Boss | Admin 1 | Overview dashboard, sales report (revenue, profit, best sellers), activity log (including every price change and who made it), control the staff account (set its password, lock or unlock it). **Do staff work** switches to the staff menu without signing out. |
-| Staff | Admin 2 · Staff | Daily tasks, pack and ship orders, a **Service bookings** workshop board (move jobs along in one click, add a note or extra charge, mark collected and paid), and one **Products & stock** page: stock per option, restock, stock and price history, add (quick-add form), duplicate, edit (including prices) and remove products. Staff **cannot** see sales figures. |
+| Staff | Admin 2 · Staff | Daily tasks, pack and ship orders, a **Service bookings** page (price repairs from their photos or mark them not repairable, a workshop board to move jobs along in one click, change the pick-up date, add a note or extra charge, mark collected and paid, and a **Strings** list per sport to add strings and switch them available / out of stock), and one **Products & stock** page: stock per option, restock, stock and price history, add (quick-add form; pick a brand or type a new one), duplicate, edit (including prices) and remove products. Staff **cannot** see sales figures. |
 
 ## Tech stack
 
@@ -28,7 +30,7 @@ Customers can browse and buy equipment, book stringing or repair services, and t
 | Frontend | React 19, Vite 8, React Router 7, plain JavaScript (JSX) and inline styles |
 | Backend | Node.js and Express 5 REST API (`server/`) |
 | Database | MySQL 8, running in Docker |
-| Auth | One `users` table with roles, scrypt password hashing, HMAC-signed tokens |
+| Auth | One `users` table with roles, scrypt password hashing, HMAC-signed tokens, emailed one-time reset links (only a hash is stored) |
 | Email | Nodemailer over SMTP (optional, e.g. Gmail with an app password) |
 
 ## Getting started
@@ -55,7 +57,7 @@ The shop starts **empty**: only the brands, categories and suppliers are loaded.
 For a step-by-step guide, including MySQL Workbench, see [database/SETUP.md](database/SETUP.md).
 
 ### Email (optional)
-Booking updates are always shown in the customer's notification bell. To also send them by email, fill in the `SMTP_*` lines in `server/.env` (Gmail: create an [app password](https://myaccount.google.com/apppasswords) and use `smtp.gmail.com`, port `465`), then restart the API. Leave them empty to turn email off.
+Booking updates are always shown in the customer's notification bell. To also send them by email, and to send **forgot-password** links, fill in the `SMTP_*` lines in `server/.env` (Gmail: create an [app password](https://myaccount.google.com/apppasswords) and use `smtp.gmail.com`, port `465`), then restart the API. Leave them empty to turn email off; while developing, forgot-password links are then printed in the API terminal instead. `APP_URL` (default `http://localhost:5173`) is the website address used in those links.
 
 ### Testing a checkout
 Use the test card **4242 4242 4242 4242** with any future expiry date and any 3-digit CVV. The card is only checked for a valid format; just the last 4 digits are stored.
@@ -81,7 +83,7 @@ Use the test card **4242 4242 4242 4242** with any future expiry date and any 3-
 
 ```
 src/
-  pages/         one file per page (Home, Products, Product detail, Booking, Recommendation, Account, Profile, Admin)
+  pages/         one file per page (Home, Products, Product detail, Booking, Recommendation, Account, Reset password, Profile, Admin)
   admin/         admin portal sections, data store and analytics
   shop/          cart, checkout and shared product components
   auth/          sign-in state (AuthProvider, useAuth)
@@ -93,11 +95,11 @@ server/
   index.js       Express app
   routes/        catalog, auth, orders, bookings, notifications, admin
   lib/           passwords, tokens, validation, email, product / order / booking loaders
-  uploads/       product and booking photos (not in git)
+  uploads/       product, booking and profile photos (not in git)
 database/
   schema.sql     all tables (generated, don't edit by hand)
   seed.sql       brands, categories and suppliers
-  migrations/    SQL to bring an older database up to date (e.g. 002-bookings.sql)
+  migrations/    SQL to bring an older database up to date (002-bookings.sql … 006-password-resets.sql)
   SETUP.md       database setup guide
 scripts/         create-env, create-boss (also creates the staff account), export-catalog
 docker-compose.yml   the MySQL 8 container
@@ -105,22 +107,23 @@ docker-compose.yml   the MySQL 8 container
 
 ## Database
 
-There are 17 tables in five groups:
+There are 19 tables in five groups:
 
-- **Users:** `users`, for customers, staff and the boss, with a `role` column.
+- **Users:** `users`, for customers, staff and the boss, with a `role` column; `password_resets` (forgot-password links: only a hash of each link, when it expires and whether it was used).
 - **Catalogue:** `products`, `product_variants` (stock per option), `product_specs`, `brands`, `categories`, `suppliers`, `racket_fit` (quiz data).
 - **Sales:** `orders`, `order_items` (price and cost copied at the time of sale), `stock_movements` (every stock change).
-- **Services:** `bookings`, `booking_photos`, `booking_status_history` (every step, who and when), `notifications` (the customer's bell).
+- **Services:** `bookings` (stringing and repairs: drop-off slot, pick-up day, the repair price and its status), `booking_photos`, `booking_status_history` (every step, who and when), `string_options` (strings for stringing and whether they're in stock), `notifications` (the customer's bell).
 - **Admin:** `price_history` (every price change and who made it), `activity_log`.
 
 ## Security notes
 
 - Passwords are hashed with scrypt and never stored in plain text.
+- Forgot-password links work once, for 30 minutes, and only a SHA-256 hash of each link is stored. Asking again cancels the older link, each account can ask at most 3 times every 15 minutes, and the page gives the same answer whether or not an email has an account. After a reset the account gets a "password changed" email, and staff resets are written to the activity log.
 - All SQL queries are parameterised.
 - Role rules are checked on the server, not only hidden in the interface.
 - The website connects to MySQL as `vse_app`, which can read and write data but cannot change or drop tables.
 - Checkout re-reads prices from the database, locks the stock rows, and saves the order, its items and the stock changes in one transaction.
-- Bookings lock their time slot while saving, so a slot never takes more than 2 jobs. The service fee comes from the server, and booking photos are stored under random file names.
+- Bookings lock their time slot while saving, so a slot never takes more than 2 stringing jobs and 2 repair drop-offs. The service fee comes from the server, and booking photos are stored under random file names.
 - Staff accounts are re-checked on every admin request, so locking the staff account signs it out at once. Staff never receive sales totals from the API.
 - Secrets live in `server/.env`, which is excluded from git. Create your own with `npm run setup:env`.
 
@@ -128,10 +131,10 @@ There are 17 tables in five groups:
 
 Done:
 - Shop and catalogue
-- Customer accounts
+- Customer accounts, with profile photos and forgot password by email (customers, staff and the boss)
 - Orders and checkout
 - Racket recommendation quiz
-- Service bookings with photos, slot limits, a staff workshop board, customer History tracker, notifications and email
+- Service bookings: stringing with drop-off and pick-up, repair requests priced from photos (accept / decline), slot limits, a staff workshop board, customer History tracker, notifications and email
 - Admin portal: products & stock, orders, bookings, sales report, activity log, staff account controls
 
 Next:

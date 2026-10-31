@@ -7,6 +7,7 @@ import ProductsPage from "./pages/ProductsPage";
 import BookingPage from "./pages/BookingPage";
 import RecommendationPage from "./pages/RecommendationPage";
 import AccountPage from "./pages/AccountPage";
+import ResetPasswordPage from "./pages/ResetPasswordPage";
 import ProfilePage from "./pages/ProfilePage";
 import AdminPage from "./pages/AdminPage";
 import ProductDetailPage from "./pages/ProductDetailPage";
@@ -45,6 +46,7 @@ export default function App() {
                   <Route path="/booking" element={<BookingPage />} />
                   <Route path="/recommendation" element={<RecommendationPage />} />
                   <Route path="/account" element={<AccountPage />} />
+                  <Route path="/reset-password" element={<ResetPasswordPage />} />
                   <Route path="/profile" element={<ProfilePage />} />
                   <Route path="/admin" element={<AdminPage />} />
                 </Routes>

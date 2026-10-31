@@ -1,14 +1,19 @@
-// Book a stringing or repair job. Saved to MySQL through POST /api/bookings (with photos); the slot
-// times come from BOOKING_SLOTS and full ones (SLOT_CAPACITY jobs) are read from the API. Payment is made
-// at the counter on collection. Staff then move the job along in Admin → Service bookings and the customer
-// follows it in My Profile → History (and gets notifications).
-import { useState } from "react";
+// Book a service. Two separate paths, as the work and the timing differ:
+//   • Racket stringing — choose sport, string and tension, a drop-off time and a pick-up date, and it's booked
+//     (POST /api/bookings). Pay at the counter on collection. The strings come from GET /api/bookings/strings
+//     (staff switch them available / out of stock in Admin → Service bookings → Strings).
+//   • Repair (badminton racket, tennis racket or shoes) — send photos of the damage first, with no date. Staff
+//     check them in Admin → Service bookings and send a price; the customer accepts it and picks the drop-off
+//     time and pick-up date in My Profile → History (POST /api/bookings/:code/accept).
+// Staff then move the job along and the customer is notified at every step.
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth/AuthContext";
-import { BOOKING_SLOTS, SERVICES, SLOT_CAPACITY } from "../constants";
+import { MAX_REPAIR_PHOTOS, SERVICES, isRepairService } from "../constants";
 import { T, cardStyle, eyebrowStyle, primaryButton, secondaryButton } from "../theme";
 import Icon from "../components/Icon";
+import SchedulePicker from "../components/SchedulePicker";
 import { Callout, Chip, Field, IconBadge, Stepper } from "../components/ui";
 
 // Choices kept while the customer signs in (photos can't be kept and are added again)
@@ -24,87 +29,38 @@ function loadDraft() {
   }
 }
 
-const MAX_PHOTOS = 3;
 const MAX_PHOTO_MB = 5;
+const STRINGING = SERVICES.find((s) => s.id === "stringing");
+const REPAIRS = SERVICES.filter((s) => isRepairService(s.id));
 
 const REPAIR_ISSUES = {
-  racketRepair: [
-    "Cracked frame",
-    "Broken grommet / eyelet",
-    "Shaft or handle damage",
-    "Grip replacement",
-    "Other (describe below)",
-  ],
-  shoesRepair: [
-    "Sole detached / peeling",
-    "Sole replacement",
-    "Torn stitching",
-    "Insole replacement",
-    "Other (describe below)",
-  ],
-  tennisRepair: [
-    "Cracked frame",
-    "Broken grommet",
-    "Handle / grip replacement",
-    "Frame re-paint / touch up",
-    "Other (describe below)",
-  ],
+  racketRepair: ["Cracked frame", "Broken grommet / eyelet", "Shaft or handle damage", "Grip replacement", "Other (describe below)"],
+  shoesRepair: ["Sole detached / peeling", "Sole replacement", "Torn stitching", "Insole replacement", "Other (describe below)"],
+  tennisRepair: ["Cracked frame", "Broken grommet", "Handle / grip replacement", "Frame re-paint / touch up", "Other (describe below)"],
 };
 
 const PHOTO_HINTS = {
-  racketRepair: "Show the whole racket and a close-up of the damaged area.",
-  shoesRepair: "Show both shoes and a close-up of the damaged area (sole, stitching or insole).",
-  tennisRepair: "Show the whole racket and a close-up of the damaged area.",
+  racketRepair: "Show the whole racket and a close-up of the damaged area from 2 sides.",
+  shoesRepair: "Show both shoes, the soles, and a close-up of the damaged area.",
+  tennisRepair: "Show the whole racket and a close-up of the damaged area from 2 sides.",
 };
 
-const STRING_TYPES = [
-  "Yonex BG65 Titanium",
-  "Yonex BG80",
-  "Ashaway Zymax 69",
-  "Victor VBS-70",
-  "Yonex BG 66 Ultimax",
-];
+// Tensions per sport (badminton values match the racket quiz links: ?string=…&tension=…). The strings
+// themselves are managed by staff and loaded from the API.
+const TENSIONS = {
+  Badminton: ["20 lbs", "22 lbs", "24 lbs", "26 lbs", "28 lbs", "30 lbs", "32 lbs"],
+  Tennis: ["44 lbs", "48 lbs", "50 lbs", "52 lbs", "54 lbs", "56 lbs", "58 lbs"],
+};
+const TENSION_HINT = { Badminton: "Not sure? 24–26 lbs suits most club players.", Tennis: "Not sure? 50–54 lbs suits most club players." };
 
-const TENSIONS = ["20 lbs", "22 lbs", "24 lbs", "26 lbs", "28 lbs", "30 lbs", "32 lbs"];
+const STEPS = {
+  stringing: ["Service", "String", "Drop-off & pick-up", "Booked"],
+  repair: ["Service", "Photos", "Price from the shop", "Book a date"],
+};
 
-const MONTH_NAMES = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-];
-
-const WEEKDAY_LABELS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
-
-const STEPS = ["Service", "Details", "Date & time", "Confirmed"];
-
-// Group time slots into Morning / Afternoon / Evening for easier scanning
-function slotPeriod(slot) {
-  const [hm, ampm] = slot.split(" ");
-  let hour = parseInt(hm, 10);
-  if (ampm === "PM" && hour !== 12) hour += 12;
-  if (hour < 12) return "Morning";
-  return hour < 17 ? "Afternoon" : "Evening";
-}
-
-const SLOT_GROUPS = ["Morning", "Afternoon", "Evening"]
-  .map((label) => ({ label, slots: BOOKING_SLOTS.filter((s) => slotPeriod(s) === label) }))
-  .filter((g) => g.slots.length > 0);
-
-function fmtDate(date, opts) {
-  return date.toLocaleDateString("en-MY", opts);
-}
-
-function isoDay(d) {
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-// Minutes since midnight for "2:00 PM"
-function slotMinutes(slot) {
-  const [hm, ampm] = slot.split(" ");
-  let [h, m] = hm.split(":").map(Number);
-  if (ampm === "PM" && h !== 12) h += 12;
-  return h * 60 + m;
-}
+const fmtDay = (d, opts = { weekday: "short", day: "numeric", month: "short" }) => d.toLocaleDateString("en-MY", opts);
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const rm = (n) => `RM ${Number(n).toFixed(2)}`;
 
 export default function BookingPage() {
   // Only customer accounts can book (staff see a sign-in prompt for a customer account)
@@ -112,14 +68,16 @@ export default function BookingPage() {
   const isLoggedIn = user?.role === "customer";
   const navigate = useNavigate();
 
-  // --- Pre-fill from the Recommendation page (?string=...&tension=...) ---
+  // --- Pre-fill from links: ?service=… and, from the racket quiz, ?string=…&tension=… ---
   const [searchParams] = useSearchParams();
-  const presetString = STRING_TYPES.includes(searchParams.get("string")) ? searchParams.get("string") : "";
-  const presetTension = TENSIONS.includes(searchParams.get("tension")) ? searchParams.get("tension") : "";
+  const presetService = SERVICES.some((s) => s.id === searchParams.get("service")) ? searchParams.get("service") : null;
+  const presetString = (searchParams.get("string") || "").slice(0, 60);
+  const presetTension = TENSIONS.Badminton.includes(searchParams.get("tension")) ? searchParams.get("tension") : "";
 
-  // --- Booking form state (restored after signing in, if the customer had started) ---
+  // --- Form state (restored after signing in, if the customer had started) ---
   const [draft] = useState(loadDraft);
-  const [serviceId, setServiceId] = useState(draft?.serviceId ?? "stringing");
+  const [serviceId, setServiceId] = useState(draft?.serviceId ?? presetService ?? "stringing");
+  const [sport, setSport] = useState(draft?.sport ?? "Badminton");
   const [stringType, setStringType] = useState(draft?.stringType ?? presetString);
   const [tension, setTension] = useState(draft?.tension ?? presetTension);
   const [issue, setIssue] = useState(draft?.issue ?? "");
@@ -128,10 +86,10 @@ export default function BookingPage() {
   const [photos, setPhotos] = useState([]); // [{ id, name, url, file }]
   const [photoError, setPhotoError] = useState("");
   const [dragOver, setDragOver] = useState(false);
-  const [selectedDate, setSelectedDate] = useState(null);
-  const [selectedSlot, setSelectedSlot] = useState(null);
-  const [fullSlots, setFullSlots] = useState([]); // slots already holding SLOT_CAPACITY jobs on selectedDate
-  const [slotsLoading, setSlotsLoading] = useState(false);
+  const [schedule, setSchedule] = useState({ date: null, time: null, pickup: null });
+  const [strings, setStrings] = useState(null); // [{ id, sport, name, available }] from the API
+  const [stringsError, setStringsError] = useState("");
+  const [stringsVersion, setStringsVersion] = useState(0); // bump to load the list again
 
   // --- Flow stage: "form" -> ("login") -> "confirmed" ---
   const [stage, setStage] = useState("form");
@@ -139,49 +97,66 @@ export default function BookingPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
 
-  // --- Calendar state ---
-  const today = new Date();
-  const [viewYear, setViewYear] = useState(today.getFullYear());
-  const [viewMonth, setViewMonth] = useState(today.getMonth());
+  // The strings on offer, loaded again whenever the customer comes back to the tab (staff may have changed them)
+  useEffect(() => {
+    let cancelled = false;
+    const load = () =>
+      api.get("/bookings/strings").then(
+        (d) => {
+          if (cancelled) return;
+          setStrings(d.strings);
+          setStringsError("");
+        },
+        () => !cancelled && setStringsError("Can't load the strings right now. Please try again in a moment.")
+      );
+    load();
+    const onShow = () => document.visibilityState === "visible" && load();
+    window.addEventListener("focus", load);
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", load);
+      document.removeEventListener("visibilitychange", onShow);
+    };
+  }, [stringsVersion]);
 
   const service = SERVICES.find((s) => s.id === serviceId);
-  const isStringing = serviceId === "stringing";
-  const serviceFee = service.fee;
-  const itemName = service.unit === "pair" ? "shoes" : "racket";
+  const isRepair = isRepairService(serviceId);
+  const mode = isRepair ? "repair" : "stringing";
+  const itemWord = service.unit === "pair" ? "shoes" : "racket";
 
-  // Repair services need at least 1 photo for staff validation
-  const detailsOk = isStringing ? stringType && tension : issue && photos.length > 0;
-  const scheduleOk = selectedDate && selectedSlot;
-  const canConfirm = detailsOk && scheduleOk;
+  const sportStrings = (strings ?? []).filter((s) => s.sport === sport);
+  const stringOk = sportStrings.some((s) => s.name === stringType && s.available);
+  const stringGone = strings !== null && stringType && !stringOk; // chosen (or pre-filled) but not available now
+  const detailsOk = isRepair ? issue && photos.length > 0 : stringOk && tension;
+  const scheduleOk = schedule.date && schedule.time && schedule.pickup;
+  const canSubmit = isRepair ? detailsOk : detailsOk && scheduleOk;
 
   // Which step of the progress bar is active
   let currentStep;
-  if (stage === "confirmed") currentStep = STEPS.length;
-  else if (stage !== "form") currentStep = 2;
+  if (stage === "confirmed") currentStep = isRepair ? 2 : STEPS.stringing.length;
   else if (!detailsOk) currentStep = 1;
-  else currentStep = 2;
+  else currentStep = isRepair ? 1 : 2;
 
-  const scheduleText = scheduleOk
-    ? `${fmtDate(selectedDate, { weekday: "short", day: "numeric", month: "short", year: "numeric" })} · ${selectedSlot}`
-    : "—";
-
-  // Rows that describe the chosen service (used in the summary and the ticket)
-  function getDetailRows() {
+  // Rows that describe the job (used in the summary and the ticket)
+  function detailRows() {
     const itemRow = item.trim() ? [[service.unit === "pair" ? "Shoes" : "Racket", item.trim()]] : [];
-    if (isStringing) {
+    if (!isRepair) {
       return [
+        ["Sport", sport],
         ...itemRow,
-        ["String", stringType || "—"],
+        ["String", stringOk ? stringType : "—"],
         ["Tension", tension || "—"],
+        ["Drop-off", schedule.date && schedule.time ? `${fmtDay(schedule.date)} · ${schedule.time}` : "—"],
+        ["Pick-up", schedule.pickup ? fmtDay(schedule.pickup) : "—"],
       ];
     }
-    const rows = [
+    return [
       ...itemRow,
-      ["Issue", issue || "—"],
-      ["Photos", photos.length > 0 ? `${photos.length} uploaded` : "—"],
+      ["Repair", issue || "—"],
+      ["Photos", photos.length > 0 ? `${photos.length} added` : "—"],
+      ["Date", "After you accept the price"],
     ];
-    if (notes.trim()) rows.push(["Notes", notes.trim()]);
-    return rows;
   }
 
   // ---- Photo helpers ----
@@ -193,14 +168,12 @@ export default function BookingPage() {
 
   function addPhotos(files) {
     if (files.length === 0) return;
-
     setPhotoError("");
-    const remaining = MAX_PHOTOS - photos.length;
+    const remaining = MAX_REPAIR_PHOTOS - photos.length;
     if (remaining <= 0) {
-      setPhotoError(`You can upload up to ${MAX_PHOTOS} photos.`);
+      setPhotoError(`You can upload up to ${MAX_REPAIR_PHOTOS} photos.`);
       return;
     }
-
     const accepted = [];
     let error = "";
     for (const file of files.slice(0, remaining)) {
@@ -215,13 +188,11 @@ export default function BookingPage() {
       accepted.push({
         id: `${file.name}-${file.size}-${Date.now()}-${Math.random()}`,
         name: file.name,
-        url: URL.createObjectURL(file), // preview; the file itself is uploaded when the booking is saved
+        url: URL.createObjectURL(file), // preview; the file itself is uploaded when the request is sent
         file,
       });
     }
-    if (files.length > remaining && !error) {
-      error = `Only ${MAX_PHOTOS} photos allowed — extra files were skipped.`;
-    }
+    if (files.length > remaining && !error) error = `Only ${MAX_REPAIR_PHOTOS} photos allowed — extra files were skipped.`;
     setPhotoError(error);
     if (accepted.length > 0) setPhotos((prev) => [...prev, ...accepted]);
   }
@@ -248,35 +219,27 @@ export default function BookingPage() {
   }
 
   function selectService(id) {
+    if (id === serviceId) return;
     setServiceId(id);
-    setStringType("");
-    setTension("");
     setIssue("");
     setNotes("");
-    clearPhotos();
-  }
-
-  // Loads which times are already full on the chosen day
-  function loadSlots(date) {
-    setSlotsLoading(true);
-    setFullSlots([]);
-    api
-      .get(`/bookings/slots?date=${isoDay(date)}`)
-      .then((d) => setFullSlots(d.full))
-      .catch(() => setFullSlots([]))
-      .finally(() => setSlotsLoading(false));
-  }
-
-  function pickDate(date) {
-    setSelectedDate(date);
-    setSelectedSlot(null);
     setSubmitError("");
-    loadSlots(date);
+    if (isRepairService(id) !== isRepair) {
+      clearPhotos();
+      setStringType("");
+      setTension("");
+    }
   }
 
-  // UC: Book a service — saves the booking (and uploads the photos) for the signed-in customer
-  async function confirmBooking() {
-    if (!canConfirm || submitting) return;
+  function selectSport(s) {
+    setSport(s);
+    setStringType("");
+    setTension("");
+  }
+
+  // UC: Book a service — stringing is booked at once; a repair is sent for review with its photos
+  async function submit() {
+    if (!canSubmit || submitting) return;
     if (!isLoggedIn) {
       setStage("login");
       return;
@@ -286,16 +249,18 @@ export default function BookingPage() {
     const form = new FormData();
     form.append("service", serviceId);
     form.append("item", item.trim());
-    if (isStringing) {
+    form.append("notes", notes.trim());
+    if (isRepair) {
+      form.append("issue", issue);
+      photos.forEach((ph) => form.append("photos", ph.file));
+    } else {
+      form.append("sport", sport);
       form.append("stringType", stringType);
       form.append("tension", tension);
-    } else {
-      form.append("issue", issue);
-      form.append("notes", notes.trim());
-      photos.forEach((ph) => form.append("photos", ph.file));
+      form.append("date", isoDay(schedule.date));
+      form.append("time", schedule.time);
+      form.append("pickupDate", isoDay(schedule.pickup));
     }
-    form.append("date", isoDay(selectedDate));
-    form.append("time", selectedSlot);
     try {
       const res = await api.upload("/bookings", form, { token });
       setBooking(res.booking);
@@ -303,7 +268,10 @@ export default function BookingPage() {
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       setSubmitError(err.status === 0 ? "Can't reach the shop's server right now. Please try again in a moment." : err.message);
-      if (err.status === 409) loadSlots(selectedDate); // the slot filled up meanwhile
+      // The time filled up meanwhile: pick again (the picker reloads full times for the new day)
+      // A string went out of stock meanwhile: show the current list; otherwise the time filled up
+      if (err.status === 409 && /string/i.test(err.message)) setStringsVersion((n) => n + 1);
+      else if (err.status === 409) setSchedule((s) => ({ ...s, time: null }));
     }
     setSubmitting(false);
   }
@@ -311,7 +279,7 @@ export default function BookingPage() {
   // Keep the choices while the customer signs in, then come back here
   function handleLoginContinue() {
     try {
-      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ serviceId, stringType, tension, issue, notes, item }));
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ serviceId, sport, stringType, tension, issue, notes, item }));
     } catch {
       // storage unavailable: they just choose again
     }
@@ -319,58 +287,30 @@ export default function BookingPage() {
   }
 
   function reset() {
-    setServiceId("stringing");
     setStringType("");
     setTension("");
     setIssue("");
     setNotes("");
     setItem("");
     clearPhotos();
-    setSelectedDate(null);
-    setSelectedSlot(null);
-    setFullSlots([]);
+    setSchedule({ date: null, time: null, pickup: null });
     setStage("form");
     setBooking(null);
     setSubmitError("");
   }
 
-  // ---- Calendar helpers ----
-  function changeMonth(delta) {
-    let newMonth = viewMonth + delta;
-    let newYear = viewYear;
-    if (newMonth < 0) { newMonth = 11; newYear -= 1; }
-    if (newMonth > 11) { newMonth = 0; newYear += 1; }
-    setViewMonth(newMonth);
-    setViewYear(newYear);
-  }
-
-  const firstDayOfMonth = new Date(viewYear, viewMonth, 1);
-  const startWeekday = firstDayOfMonth.getDay();
-  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
-  const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-
-  const calendarCells = [];
-  for (let i = 0; i < startWeekday; i++) calendarCells.push(null);
-  for (let day = 1; day <= daysInMonth; day++) calendarCells.push(new Date(viewYear, viewMonth, day));
-
-  const summary = (
-    <SummaryCard
-      service={service}
-      rows={getDetailRows()}
-      photos={isStringing ? [] : photos}
-      schedule={scheduleText}
-      fee={serviceFee}
-    />
-  );
+  const amountLabel = isRepair ? "Price" : "Pay at collection";
+  const amountValue = isRepair ? "After review" : rm(STRINGING.fee);
+  const amountNote = isRepair ? `Usually from ${rm(service.fee)}` : null;
+  const ctaLabel = submitting ? (isRepair ? "Sending…" : "Booking…") : !isLoggedIn ? "Continue" : isRepair ? "Send for review" : "Confirm booking";
 
   // ===================================================================
-  // STAGE: CONFIRMED — Ticket-style confirmation
+  // STAGE: CONFIRMED
   // ===================================================================
   function renderConfirmed() {
     return (
-      <div style={{ maxWidth: 520, margin: "0 auto" }}>
+      <div style={{ maxWidth: 540, margin: "0 auto" }}>
         <div style={{ ...cardStyle, padding: 0, overflow: "hidden" }}>
-          {/* Ticket header */}
           <div style={{ padding: "2rem 1.75rem 1.75rem", textAlign: "center" }}>
             <div
               className="bk-pop"
@@ -378,34 +318,25 @@ export default function BookingPage() {
                 width: 64,
                 height: 64,
                 borderRadius: "50%",
-                background: T.successSoft,
-                color: T.success,
+                background: isRepair ? T.brandSoft : T.successSoft,
+                color: isRepair ? T.brand : T.success,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
                 margin: "0 auto 1rem",
               }}
             >
-              <Icon name="check" size={32} strokeWidth={2.5} />
+              <Icon name={isRepair ? "camera" : "check"} size={30} strokeWidth={2.5} />
             </div>
             <h2 style={{ fontSize: 24, fontWeight: 700, color: T.ink, margin: "0 0 6px", letterSpacing: "-0.01em" }}>
-              Booking confirmed
+              {isRepair ? "Photos sent for review" : "Booking confirmed"}
             </h2>
             <p style={{ fontSize: 14, color: T.muted, margin: 0 }}>
-              VSE Sport Centre · Parit Raja
+              {isRepair ? "We'll check them and send you a price, usually within 1 working day." : "VSE Sport Centre · Parit Raja"}
             </p>
 
-            {/* Booking code */}
-            <div
-              style={{
-                marginTop: "1.5rem",
-                background: T.subtle,
-                border: `1px dashed ${T.lineStrong}`,
-                borderRadius: 14,
-                padding: "1rem",
-              }}
-            >
-              <p style={eyebrowStyle}>Booking code</p>
+            <div style={{ marginTop: "1.5rem", background: T.subtle, border: `1px dashed ${T.lineStrong}`, borderRadius: 14, padding: "1rem" }}>
+              <p style={eyebrowStyle}>{isRepair ? "Request code" : "Booking code"}</p>
               <p
                 style={{
                   fontSize: 30,
@@ -418,7 +349,7 @@ export default function BookingPage() {
               >
                 {booking?.code}
               </p>
-              <p style={{ color: T.muted, fontSize: 12, margin: 0 }}>Show this code at the counter</p>
+              <p style={{ color: T.muted, fontSize: 12, margin: 0 }}>{isRepair ? "Keep it for your records" : "Show this code at the counter"}</p>
             </div>
           </div>
 
@@ -431,44 +362,42 @@ export default function BookingPage() {
             <div style={{ position: "absolute", top: -1, left: 22, right: 22, borderTop: `2px dashed ${T.line}` }} />
           </div>
 
-          {/* Ticket body */}
           <div style={{ padding: "1.5rem 1.75rem 1.75rem" }}>
             <TicketRow label="Service" value={service.label} />
-            {getDetailRows().map(([k, v]) => (
+            {detailRows().map(([k, v]) => (
               <TicketRow key={k} label={k} value={v} />
             ))}
-            <TicketRow label="Date & time" value={scheduleText} />
-            <TicketRow label="Pay at collection" value={`RM ${serviceFee.toFixed(2)}`} bold last />
+            <TicketRow label={amountLabel} value={amountValue} bold last />
 
-            {/* Photo thumbnails + review notice (repair only) */}
-            {!isStringing && (
-              <div style={{ marginTop: "1.25rem" }}>
-                <Callout tone="warning" icon="camera" title="Photo review in progress">
-                  Our staff will check your photos and confirm whether your {itemName} can still be
-                  repaired. Please bring it with this booking code.
-                  {photos.length > 0 && (
-                    <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-                      {photos.map((p) => (
-                        <img key={p.id} src={p.url} alt={p.name} style={thumbStyle(48)} />
-                      ))}
-                    </div>
-                  )}
-                </Callout>
-              </div>
+            {isRepair ? (
+              <>
+                {photos.length > 0 && (
+                  <div style={{ display: "flex", gap: 8, margin: "1rem 0 0" }}>
+                    {photos.map((p) => (
+                      <img key={p.id} src={p.url} alt={p.name} style={thumbStyle(48)} />
+                    ))}
+                  </div>
+                )}
+                <ol style={{ margin: "1.25rem 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 10 }}>
+                  <NextStep n={1} done title="Photos sent" text="Don't bring your item yet." />
+                  <NextStep n={2} title="We send you a price" text="You get a notification and an email." />
+                  <NextStep n={3} title="Accept and pick a date" text="Choose your drop-off time and pick-up day in My Profile → History." />
+                  <NextStep n={4} title="Drop off, then collect" text="We tell you at every step. Pay at the counter when you collect." />
+                </ol>
+              </>
+            ) : (
+              <p style={{ color: T.muted, fontSize: 13, textAlign: "center", margin: "1.25rem 0", lineHeight: 1.6 }}>
+                Bring your racket at the drop-off time and show this code. Collect it from {fmtDay(schedule.pickup, { weekday: "long", day: "numeric", month: "long" })}{" "}
+                and pay at the counter. We'll notify you at every step — follow it under <strong>My Profile → History</strong>.
+              </p>
             )}
 
-            <p style={{ color: T.muted, fontSize: 13, textAlign: "center", margin: "1.25rem 0", lineHeight: 1.6 }}>
-              Bring your {itemName} at the time you chose and show this code. You pay at the counter when you collect it.
-              {!isStringing && " If the repair needs extra parts, we'll tell you the final cost first."}
-              {" "}We'll notify you at every step — follow it under <strong>My Profile → History</strong>.
-            </p>
-
             <button className="bk-btn-primary" onClick={() => navigate(`/profile?tab=history&booking=${booking?.code ?? ""}`)} style={primaryButton(false)}>
-              Track this booking
+              {isRepair ? "Follow this request" : "Track this booking"}
               <Icon name="arrowRight" size={18} />
             </button>
             <button className="bk-btn-secondary" onClick={reset} style={{ ...secondaryButton, marginTop: 10 }}>
-              Make another booking
+              {isRepair ? "Send another repair" : "Make another booking"}
             </button>
           </div>
         </div>
@@ -484,23 +413,21 @@ export default function BookingPage() {
       <div className="bk-grid" style={twoColumnGrid}>
         <div style={{ ...cardStyle, padding: "2rem" }}>
           <IconBadge icon="lock" size={48} />
-          <h2 style={{ ...headingStyle, marginTop: "1rem" }}>Sign in to confirm</h2>
+          <h2 style={{ ...headingStyle, marginTop: "1rem" }}>Sign in to continue</h2>
           <p style={{ color: T.muted, fontSize: 14, margin: "6px 0 1.5rem", lineHeight: 1.6 }}>
-            Sign in or create a customer account so we can save your booking and tell you when it's ready.
-            We'll bring you back here with your choices{!isStringing && " (add your photos again)"}.
+            Sign in or create a customer account so we can save your {isRepair ? "repair request" : "booking"} and notify you.
+            We'll bring you back here with your choices{isRepair ? " (add your photos again)" : " (pick your time again)"}.
           </p>
-
           <button className="bk-btn-primary" onClick={handleLoginContinue} style={primaryButton(false)}>
             Sign in or create an account
             <Icon name="arrowRight" size={18} />
           </button>
           <button className="bk-btn-secondary" onClick={() => setStage("form")} style={{ ...secondaryButton, marginTop: 10 }}>
             <Icon name="arrowLeft" size={16} />
-            Back to booking
+            Back
           </button>
-
         </div>
-        {summary}
+        <SummaryCard service={service} rows={detailRows()} photos={isRepair ? photos : []} amountLabel={amountLabel} amount={amountValue} amountNote={amountNote} />
       </div>
     );
   }
@@ -511,496 +438,64 @@ export default function BookingPage() {
   function renderForm() {
     return (
       <>
+        {/* Which kind of job: they're booked differently */}
+        <div className="bk-paths" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: "1.25rem" }}>
+          <PathCard
+            selected={!isRepair}
+            icon="string"
+            title="Racket stringing"
+            text="Choose your string, drop-off time and pick-up day. Booked straight away."
+            price={rm(STRINGING.fee)}
+            onClick={() => selectService("stringing")}
+          />
+          <PathCard
+            selected={isRepair}
+            icon="camera"
+            title="Repair a racket or shoes"
+            text="Send photos first. We reply with a price, then you pick a date."
+            price={`from ${rm(Math.min(...REPAIRS.map((s) => s.fee)))}`}
+            onClick={() => selectService(isRepair ? serviceId : "racketRepair")}
+          />
+        </div>
+
         <div className="bk-grid" style={twoColumnGrid}>
-          {/* Left column */}
           <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem", minWidth: 0 }}>
-            {/* Section 1: Service */}
-            <Section step={1} title="Choose a service" hint="All services are done in-store by our stringers.">
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 12 }}>
-                {SERVICES.map((s) => {
-                  const selected = serviceId === s.id;
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      className="bk-card"
-                      aria-pressed={selected}
-                      onClick={() => selectService(s.id)}
-                      style={{
-                        position: "relative",
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "flex-start",
-                        gap: 4,
-                        background: selected ? T.brandSoft : T.surface,
-                        border: `1.5px solid ${selected ? T.brand : T.line}`,
-                        borderRadius: 14,
-                        padding: "1rem",
-                        textAlign: "left",
-                        cursor: "pointer",
-                        transition: "border-color .15s ease, transform .15s ease, box-shadow .15s ease",
-                        boxShadow: selected ? `0 0 0 4px ${T.brandRing}` : "none",
-                      }}
-                    >
-                      <span
-                        style={{
-                          width: 40,
-                          height: 40,
-                          borderRadius: 10,
-                          background: selected ? T.brand : T.brandSoft,
-                          color: selected ? "#fff" : T.brand,
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          marginBottom: 8,
-                          transition: "background .15s ease",
-                        }}
-                      >
-                        <Icon name={s.icon} size={22} />
-                      </span>
-                      <span style={{ fontWeight: 600, fontSize: 14, color: T.ink, lineHeight: 1.3 }}>{s.label}</span>
-                      <span style={{ fontSize: 12, color: T.muted }}>{s.desc}</span>
-                      <span style={{ fontSize: 14, fontWeight: 700, color: T.ink, marginTop: 8 }}>
-                        RM {s.fee.toFixed(2)}
-                      </span>
-                      {selected && (
-                        <span
-                          style={{
-                            position: "absolute",
-                            top: 10,
-                            right: 10,
-                            width: 22,
-                            height: 22,
-                            borderRadius: "50%",
-                            background: T.brand,
-                            color: "#fff",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                          }}
-                        >
-                          <Icon name="check" size={13} strokeWidth={3} />
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Max per hour reminder */}
-              <div style={{ marginTop: "1rem" }}>
-                <Callout icon="info">
-                  Maximum of 2 {service.unit === "pair" ? "pairs of shoes" : "rackets"} per hour slot.
-                </Callout>
-              </div>
-            </Section>
-
-            {/* Section 2: Service details */}
-            <Section
-              step={2}
-              title={isStringing ? "String & tension" : "Tell us about the damage"}
-              hint={isStringing ? "Not sure? 24–26 lbs suits most club players." : "Photos help our staff check whether it can be repaired."}
-            >
-              <div style={{ marginBottom: "1.25rem" }}>
-                <Field
-                  label={`Your ${service.unit === "pair" ? "shoes" : "racket"} (optional)`}
-                  icon={service.unit === "pair" ? "shoe" : "racket"}
-                  placeholder={service.unit === "pair" ? "e.g. Yonex Power Cushion 65 Z, UK 8" : "e.g. Yonex Astrox 77 Pro"}
-                  maxLength={100}
-                  value={item}
-                  onChange={(e) => setItem(e.target.value)}
-                />
-              </div>
-
-              {/* Add String fields */}
-              {isStringing && (
-                <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
-                  {presetString && stringType === presetString && tension === presetTension && (
-                    <Callout tone="info" icon="sparkles" title="Pre-filled from your racket recommendation">
-                      You can still change the string or tension below.
-                    </Callout>
-                  )}
-                  <div>
-                    <span style={labelStyle}>String type</span>
-                    <div style={chipRow}>
-                      {STRING_TYPES.map((s) => (
-                        <Chip key={s} selected={stringType === s} onClick={() => setStringType(s)}>
-                          {s}
-                        </Chip>
-                      ))}
-                    </div>
-                  </div>
-                  <div>
-                    <span style={labelStyle}>Tension</span>
-                    <div style={chipRow}>
-                      {TENSIONS.map((t) => (
-                        <Chip key={t} selected={tension === t} onClick={() => setTension(t)}>
-                          {t}
-                        </Chip>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Repair fields */}
-              {!isStringing && (
-                <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
-                  <div>
-                    <span style={labelStyle}>What needs repair?</span>
-                    <div style={chipRow}>
-                      {REPAIR_ISSUES[serviceId].map((i) => (
-                        <Chip key={i} selected={issue === i} onClick={() => setIssue(i)}>
-                          {i}
-                        </Chip>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Photo upload for repair validation */}
-                  <div>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-                      <span style={labelStyle}>
-                        Photos of your {itemName} <span style={{ color: T.danger }}>*</span>
-                      </span>
-                      <span style={{ fontSize: 12, color: T.muted, fontWeight: 500 }}>
-                        {photos.length} of {MAX_PHOTOS}
-                      </span>
-                    </div>
-                    <p style={{ fontSize: 13, color: T.muted, margin: "0 0 10px", lineHeight: 1.5 }}>
-                      {PHOTO_HINTS[serviceId]}
-                    </p>
-
-                    {/* Thumbnails */}
-                    {photos.length > 0 && (
-                      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
-                        {photos.map((p) => (
-                          <div key={p.id} style={{ position: "relative" }}>
-                            <img src={p.url} alt={p.name} style={thumbStyle(96)} />
-                            <button
-                              type="button"
-                              onClick={() => removePhoto(p.id)}
-                              aria-label={`Remove ${p.name}`}
-                              style={{
-                                position: "absolute",
-                                top: 6,
-                                right: 6,
-                                width: 24,
-                                height: 24,
-                                borderRadius: "50%",
-                                border: "none",
-                                background: "rgba(15, 23, 42, 0.72)",
-                                color: "#fff",
-                                cursor: "pointer",
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                              }}
-                            >
-                              <Icon name="x" size={13} strokeWidth={2.5} />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Upload box (click or drag & drop) */}
-                    {photos.length < MAX_PHOTOS && (
-                      <label
-                        className="bk-drop"
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          setDragOver(true);
-                        }}
-                        onDragLeave={() => setDragOver(false)}
-                        onDrop={handlePhotoDrop}
-                        style={{
-                          display: "flex",
-                          flexDirection: "column",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          gap: 6,
-                          border: `1.5px dashed ${dragOver ? T.brand : T.lineStrong}`,
-                          background: dragOver ? T.brandSoft : T.subtle,
-                          borderRadius: 14,
-                          padding: "1.5rem 1rem",
-                          cursor: "pointer",
-                          textAlign: "center",
-                          transition: "border-color .15s ease, background .15s ease",
-                        }}
-                      >
-                        <span
-                          style={{
-                            width: 44,
-                            height: 44,
-                            borderRadius: 12,
-                            background: T.surface,
-                            border: `1px solid ${T.line}`,
-                            color: T.brand,
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            marginBottom: 4,
-                          }}
-                        >
-                          <Icon name="upload" size={20} />
-                        </span>
-                        <span style={{ fontSize: 14, fontWeight: 500, color: T.text }}>
-                          {photos.length === 0 ? (
-                            <>
-                              <span style={{ color: T.brand, fontWeight: 600 }}>Click to upload</span> or drag and drop
-                            </>
-                          ) : (
-                            <span style={{ color: T.brand, fontWeight: 600 }}>Add another photo</span>
-                          )}
-                        </span>
-                        <span style={{ fontSize: 12, color: T.muted }}>
-                          JPG or PNG, up to {MAX_PHOTO_MB} MB each
-                        </span>
-                        <input type="file" accept="image/*" multiple onChange={handlePhotoChange} style={{ display: "none" }} />
-                      </label>
-                    )}
-
-                    {photoError && (
-                      <div style={{ marginTop: 10 }}>
-                        <Callout tone="danger" icon="alert">{photoError}</Callout>
-                      </div>
-                    )}
-                    {photos.length === 0 && !photoError && (
-                      <p style={{ fontSize: 12, color: T.muted, margin: "8px 0 0" }}>
-                        At least 1 photo is required to continue.
-                      </p>
-                    )}
-                  </div>
-
-                  <Field
-                    multiline
-                    label={
-                      <>
-                        Additional notes <span style={{ color: T.faint, fontWeight: 400 }}>(optional)</span>
-                      </>
-                    }
-                    rows={3}
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Describe the damage or anything we should know..."
-                  />
-
-                  <Callout icon="info">
-                    Nothing to pay now. Our staff inspect your {itemName} first and tell you about any
-                    extra parts before you pay at collection.
-                  </Callout>
-                </div>
-              )}
-            </Section>
-
-            {/* Section 3: Date & time */}
-            <Section step={3} title="Pick a date & time" hint="Open Monday to Saturday, 11 AM – 7 PM (lunch break 12 – 1 PM).">
-              <div
-                className="bk-schedule"
-                style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.1fr) minmax(0, 1fr)", gap: "1.75rem" }}
-              >
-                {/* Calendar */}
-                <div>
-                  {/* Month nav */}
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
-                    <span style={{ fontSize: 15, fontWeight: 600, color: T.ink }}>
-                      {MONTH_NAMES[viewMonth]} {viewYear}
-                    </span>
-                    <div style={{ display: "flex", gap: 6 }}>
-                      <button className="bk-btn-secondary" onClick={() => changeMonth(-1)} style={navArrowStyle} aria-label="Previous month">
-                        <Icon name="chevronLeft" size={16} />
-                      </button>
-                      <button className="bk-btn-secondary" onClick={() => changeMonth(1)} style={navArrowStyle} aria-label="Next month">
-                        <Icon name="chevronRight" size={16} />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Weekday labels */}
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4, marginBottom: 4 }}>
-                    {WEEKDAY_LABELS.map((w) => (
-                      <div key={w} style={{ textAlign: "center", fontSize: 12, color: T.faint, fontWeight: 600, padding: "4px 0" }}>
-                        {w}
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Calendar grid */}
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4 }}>
-                    {calendarCells.map((date, idx) => {
-                      if (!date) return <div key={idx} />;
-
-                      const isSunday = date.getDay() === 0;
-                      const isPast = date < todayMidnight;
-                      const isDisabled = isSunday || isPast;
-                      const isSelected = selectedDate?.toDateString() === date.toDateString();
-                      const isToday = date.toDateString() === today.toDateString();
-
-                      return (
-                        <button
-                          key={idx}
-                          type="button"
-                          className="bk-day"
-                          aria-pressed={isSelected}
-                          disabled={isDisabled}
-                          onClick={() => pickDate(date)}
-                          style={{
-                            position: "relative",
-                            height: 40,
-                            background: isSelected ? T.brand : "transparent",
-                            color: isDisabled ? T.lineStrong : isSelected ? "#fff" : T.ink,
-                            border: "none",
-                            borderRadius: 10,
-                            fontSize: 14,
-                            fontWeight: isSelected || isToday ? 600 : 500,
-                            cursor: isDisabled ? "not-allowed" : "pointer",
-                            textDecoration: isSunday ? "line-through" : "none",
-                            transition: "background .12s ease",
-                          }}
-                        >
-                          {date.getDate()}
-                          {isToday && (
-                            <span
-                              style={{
-                                position: "absolute",
-                                bottom: 5,
-                                left: "50%",
-                                transform: "translateX(-50%)",
-                                width: 4,
-                                height: 4,
-                                borderRadius: "50%",
-                                background: isSelected ? "#fff" : T.brand,
-                              }}
-                            />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Time slots */}
-                <div>
-                  <p style={{ fontSize: 15, fontWeight: 600, color: T.ink, margin: "0 0 12px", lineHeight: "28px" }}>
-                    {selectedDate
-                      ? fmtDate(selectedDate, { weekday: "long", day: "numeric", month: "long" })
-                      : "Available times"}
-                  </p>
-
-                  {!selectedDate ? (
-                    <div
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 8,
-                        textAlign: "center",
-                        minHeight: 200,
-                        background: T.subtle,
-                        border: `1px dashed ${T.line}`,
-                        borderRadius: 14,
-                        color: T.muted,
-                        fontSize: 13,
-                        padding: "1rem",
-                      }}
-                    >
-                      <Icon name="calendar" size={26} style={{ color: T.faint }} />
-                      Pick a date to see available times
-                    </div>
-                  ) : (
-                    <>
-                      {SLOT_GROUPS.map((group) => (
-                        <div key={group.label} style={{ marginBottom: 14 }}>
-                          <p style={{ ...eyebrowStyle, marginBottom: 8 }}>{group.label}</p>
-                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(92px, 1fr))", gap: 8 }}>
-                            {group.slots.map((slot) => {
-                              const passed = selectedDate.toDateString() === today.toDateString() && slotMinutes(slot) <= today.getHours() * 60 + today.getMinutes();
-                              const isBooked = slotsLoading || passed || fullSlots.includes(slot);
-                              const active = selectedSlot === slot;
-                              return (
-                                <button
-                                  key={slot}
-                                  type="button"
-                                  className="bk-slot"
-                                  aria-pressed={active}
-                                  disabled={isBooked}
-                                  onClick={() => setSelectedSlot(slot)}
-                                  style={{
-                                    background: isBooked ? T.subtle : active ? T.brand : T.surface,
-                                    color: isBooked ? T.faint : active ? "#fff" : T.text,
-                                    border: `1.5px solid ${isBooked ? T.line : active ? T.brand : T.line}`,
-                                    borderRadius: 10,
-                                    padding: "9px 6px",
-                                    fontSize: 13,
-                                    fontWeight: active ? 600 : 500,
-                                    cursor: isBooked ? "not-allowed" : "pointer",
-                                    transition: "all .12s ease",
-                                  }}
-                                >
-                                  <span style={{ textDecoration: isBooked ? "line-through" : "none" }}>{slot}</span>
-                                  {isBooked && !slotsLoading && <span style={{ display: "block", fontSize: 10, marginTop: 1 }}>{passed ? "Passed" : "Full"}</span>}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ))}
-
-                      {/* Legend */}
-                      <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 12, color: T.muted, marginTop: 4 }}>
-                        <LegendDot color={T.surface} border={T.lineStrong} label="Available" />
-                        <LegendDot color={T.brand} border={T.brand} label="Selected" />
-                        <LegendDot color={T.subtle} border={T.line} label={`Full (${SLOT_CAPACITY} jobs) or passed`} />
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
-            </Section>
+            {isRepair ? renderRepairSections() : renderStringingSections()}
           </div>
 
-          {/* Right column: Booking summary */}
           <SummaryCard
             sticky
             service={service}
-            rows={getDetailRows()}
-            photos={isStringing ? [] : photos}
-            schedule={scheduleText}
-            fee={serviceFee}
+            rows={detailRows()}
+            photos={isRepair ? photos : []}
+            amountLabel={amountLabel}
+            amount={amountValue}
+            amountNote={amountNote}
           >
             {submitError && (
               <div style={{ marginTop: 12 }}>
                 <Callout tone="danger" icon="alert">{submitError}</Callout>
               </div>
             )}
-            <button
-              className="bk-btn-primary"
-              onClick={confirmBooking}
-              disabled={!canConfirm || submitting}
-              style={{ ...primaryButton(!canConfirm || submitting), marginTop: "1.25rem" }}
-            >
-              {submitting ? "Booking…" : isLoggedIn ? "Confirm booking" : "Continue"}
+            <button className="bk-btn-primary" onClick={submit} disabled={!canSubmit || submitting} style={{ ...primaryButton(!canSubmit || submitting), marginTop: "1.25rem" }}>
+              {ctaLabel}
               <Icon name="arrowRight" size={18} />
             </button>
-
-            {!isStringing && photos.length === 0 && (
+            {isRepair && photos.length === 0 && (
               <div style={{ marginTop: 12 }}>
                 <Callout tone="warning" icon="camera">
-                  Upload at least 1 photo so we can check if it's repairable.
+                  Add at least 1 photo so we can check the damage.
                 </Callout>
               </div>
             )}
-
             <p style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 12, color: T.muted, margin: "12px 0 0", textAlign: "center" }}>
               <Icon name="wallet" size={14} />
-              Nothing to pay now — pay at the counter when you collect
+              {isRepair ? "Nothing to pay now · no date needed yet" : "Nothing to pay now — pay at the counter when you collect"}
             </p>
           </SummaryCard>
         </div>
 
-        {/* Mobile: sticky bottom bar with total + CTA */}
+        {/* Mobile: sticky bottom bar with the amount + CTA */}
         <div
           className="bk-mobile-bar"
           style={{
@@ -1020,21 +515,249 @@ export default function BookingPage() {
           }}
         >
           <div style={{ flex: 1, minWidth: 0 }}>
-            <p style={{ margin: 0, fontSize: 12, color: T.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-              {service.label}
-            </p>
-            <p style={{ margin: 0, fontSize: 18, fontWeight: 700, color: T.ink }}>RM {serviceFee.toFixed(2)}</p>
+            <p style={{ margin: 0, fontSize: 12, color: T.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{service.label}</p>
+            <p style={{ margin: 0, fontSize: 18, fontWeight: 700, color: T.ink }}>{amountValue}</p>
           </div>
-          <button
-            className="bk-btn-primary"
-            onClick={confirmBooking}
-            disabled={!canConfirm || submitting}
-            style={{ ...primaryButton(!canConfirm || submitting), width: "auto", padding: "12px 20px" }}
-          >
-            {submitting ? "Booking…" : isLoggedIn ? "Confirm" : "Continue"}
+          <button className="bk-btn-primary" onClick={submit} disabled={!canSubmit || submitting} style={{ ...primaryButton(!canSubmit || submitting), width: "auto", padding: "12px 20px" }}>
+            {ctaLabel}
             <Icon name="arrowRight" size={18} />
           </button>
         </div>
+      </>
+    );
+  }
+
+  function renderStringingSections() {
+    return (
+      <>
+        <Section step={1} title="Your racket" hint="Badminton or tennis — we string both in the shop.">
+          <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+            <div>
+              <span style={labelStyle}>Sport</span>
+              <div style={chipRow}>
+                {["Badminton", "Tennis"].map((s) => (
+                  <Chip key={s} selected={sport === s} onClick={() => selectSport(s)}>
+                    {s}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+            <Field
+              label={
+                <>
+                  Racket model <span style={{ color: T.faint, fontWeight: 400 }}>(optional)</span>
+                </>
+              }
+              icon={sport === "Tennis" ? "tennis" : "racket"}
+              placeholder={sport === "Tennis" ? "e.g. Wilson Blade 98" : "e.g. Yonex Astrox 77 Pro"}
+              maxLength={100}
+              value={item}
+              onChange={(e) => setItem(e.target.value)}
+            />
+          </div>
+        </Section>
+
+        <Section step={2} title="String & tension" hint={TENSION_HINT[sport]}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+            {presetString && stringOk && stringType === presetString && tension === presetTension && (
+              <Callout tone="info" icon="sparkles" title="Pre-filled from your racket recommendation">
+                You can still change the string or tension below.
+              </Callout>
+            )}
+            <div>
+              <span style={labelStyle}>String type</span>
+              {stringsError ? (
+                <Callout tone="danger" icon="alert">{stringsError}</Callout>
+              ) : strings === null ? (
+                <p style={{ margin: 0, fontSize: 13, color: T.muted }}>Loading strings…</p>
+              ) : sportStrings.length === 0 ? (
+                <Callout tone="warning" icon="info">
+                  No {sport.toLowerCase()} strings are on offer right now. Please call the shop.
+                </Callout>
+              ) : (
+                <div style={chipRow}>
+                  {sportStrings.map((s) => (
+                    <Chip key={s.id} selected={s.available && stringType === s.name} disabled={!s.available} onClick={() => setStringType(s.name)}>
+                      {s.name}
+                      {!s.available && <span style={{ fontSize: 11, fontWeight: 600 }}>· Out of stock</span>}
+                    </Chip>
+                  ))}
+                </div>
+              )}
+              {stringGone && (
+                <div style={{ marginTop: 10 }}>
+                  <Callout tone="warning" icon="alert">
+                    {stringType} isn't available right now. Please choose another string.
+                  </Callout>
+                </div>
+              )}
+            </div>
+            <div>
+              <span style={labelStyle}>Tension</span>
+              <div style={chipRow}>
+                {TENSIONS[sport].map((t) => (
+                  <Chip key={t} selected={tension === t} onClick={() => setTension(t)}>
+                    {t}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+            <Field
+              multiline
+              rows={2}
+              label={
+                <>
+                  Notes <span style={{ color: T.faint, fontWeight: 400 }}>(optional)</span>
+                </>
+              }
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="e.g. Please also change the grip."
+            />
+          </div>
+        </Section>
+
+        <Section step={3} title="Drop-off & pick-up" hint="Open Monday to Saturday, 11 AM – 7 PM (lunch break 12 – 1 PM).">
+          <SchedulePicker kind="stringing" minDays={0} value={schedule} onChange={setSchedule} />
+        </Section>
+      </>
+    );
+  }
+
+  function renderRepairSections() {
+    return (
+      <>
+        <Section step={1} title="What needs repairing?" hint="We'll price it from your photos — no date needed yet.">
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: 12 }}>
+            {REPAIRS.map((s) => (
+              <ServiceCard key={s.id} service={s} selected={serviceId === s.id} onClick={() => selectService(s.id)} />
+            ))}
+          </div>
+          <div style={{ marginTop: "1.25rem" }}>
+            <Field
+              label={
+                <>
+                  Your {itemWord} <span style={{ color: T.faint, fontWeight: 400 }}>(optional)</span>
+                </>
+              }
+              icon={service.icon}
+              placeholder={service.unit === "pair" ? "e.g. Yonex Power Cushion 65 Z, UK 8" : serviceId === "tennisRepair" ? "e.g. Babolat Pure Drive" : "e.g. Yonex Astrox 77 Pro"}
+              maxLength={100}
+              value={item}
+              onChange={(e) => setItem(e.target.value)}
+            />
+          </div>
+        </Section>
+
+        <Section step={2} title="Show us the damage" hint="Clear photos help us give you the right price.">
+          <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+            <div>
+              <span style={labelStyle}>What's wrong?</span>
+              <div style={chipRow}>
+                {REPAIR_ISSUES[serviceId].map((i) => (
+                  <Chip key={i} selected={issue === i} onClick={() => setIssue(i)}>
+                    {i}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                <span style={labelStyle}>
+                  Photos of your {itemWord} <span style={{ color: T.danger }}>*</span>
+                </span>
+                <span style={{ fontSize: 12, color: T.muted, fontWeight: 500 }}>
+                  {photos.length} of {MAX_REPAIR_PHOTOS}
+                </span>
+              </div>
+              <p style={{ fontSize: 13, color: T.muted, margin: "0 0 10px", lineHeight: 1.5 }}>{PHOTO_HINTS[serviceId]}</p>
+
+              <div className="bk-photos" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(104px, 1fr))", gap: 10 }}>
+                {photos.map((p) => (
+                  <div key={p.id} style={{ position: "relative" }}>
+                    <img src={p.url} alt={p.name} style={{ ...thumbStyle(104), width: "100%", height: "auto", aspectRatio: "1" }} />
+                    <button type="button" onClick={() => removePhoto(p.id)} aria-label={`Remove ${p.name}`} style={removePhotoButton}>
+                      <Icon name="x" size={13} strokeWidth={2.5} />
+                    </button>
+                  </div>
+                ))}
+                {photos.length < MAX_REPAIR_PHOTOS && (
+                  <label
+                    className="bk-drop"
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOver(true);
+                    }}
+                    onDragLeave={() => setDragOver(false)}
+                    onDrop={handlePhotoDrop}
+                    style={{
+                      gridColumn: photos.length === 0 ? "1 / -1" : undefined,
+                      aspectRatio: photos.length === 0 ? undefined : "1",
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 6,
+                      border: `1.5px dashed ${dragOver ? T.brand : T.lineStrong}`,
+                      background: dragOver ? T.brandSoft : T.subtle,
+                      borderRadius: 14,
+                      padding: photos.length === 0 ? "1.75rem 1rem" : "0.5rem",
+                      cursor: "pointer",
+                      textAlign: "center",
+                      transition: "border-color .15s ease, background .15s ease",
+                    }}
+                  >
+                    <span style={uploadIcon}>
+                      <Icon name={photos.length === 0 ? "upload" : "plus"} size={20} />
+                    </span>
+                    {photos.length === 0 ? (
+                      <>
+                        <span style={{ fontSize: 14, fontWeight: 500, color: T.text }}>
+                          <span style={{ color: T.brand, fontWeight: 600 }}>Click to upload</span> or drag and drop
+                        </span>
+                        <span style={{ fontSize: 12, color: T.muted }}>
+                          Up to {MAX_REPAIR_PHOTOS} photos · JPG, PNG or WebP, {MAX_PHOTO_MB} MB each
+                        </span>
+                      </>
+                    ) : (
+                      <span style={{ fontSize: 12, color: T.brand, fontWeight: 600 }}>Add photo</span>
+                    )}
+                    <input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={handlePhotoChange} style={{ display: "none" }} />
+                  </label>
+                )}
+              </div>
+
+              {photoError && (
+                <div style={{ marginTop: 10 }}>
+                  <Callout tone="danger" icon="alert">{photoError}</Callout>
+                </div>
+              )}
+            </div>
+
+            <Field
+              multiline
+              label={
+                <>
+                  Describe the damage <span style={{ color: T.faint, fontWeight: 400 }}>(optional)</span>
+                </>
+              }
+              rows={3}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="e.g. Cracked after hitting the net post; the crack is about 2 cm near the top."
+            />
+          </div>
+        </Section>
+
+        <Section step={3} title="What happens next" hint="Nothing to pay and no date to choose yet.">
+          <ol className="bk-howto" style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 }}>
+            <HowStep icon="camera" title="1. Send photos" text="Now, on this page." />
+            <HowStep icon="tag" title="2. Get a price" text="Usually within 1 working day." />
+            <HowStep icon="calendar" title="3. Pick a date" text="Accept and choose drop-off & pick-up." />
+            <HowStep icon="bag" title="4. Collect & pay" text="We notify you when it's ready." />
+          </ol>
+        </Section>
       </>
     );
   }
@@ -1046,26 +769,12 @@ export default function BookingPage() {
 
   return (
     <div className="bk-root" data-stage={stage} style={{ maxWidth: 1100, margin: "0 auto", padding: "2rem 1.5rem 3rem" }}>
-      {/* Page header + progress */}
       <header style={{ marginBottom: "1.5rem" }}>
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "flex-end",
-            gap: "1rem",
-            flexWrap: "wrap",
-            marginBottom: "1.25rem",
-          }}
-        >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: "1rem", flexWrap: "wrap", marginBottom: "1.25rem" }}>
           <div>
             <p style={{ ...eyebrowStyle, color: T.brand }}>Service booking</p>
-            <h1 style={{ fontSize: 30, fontWeight: 700, color: T.ink, margin: "6px 0 6px", letterSpacing: "-0.02em" }}>
-              Book a service
-            </h1>
-            <p style={{ color: T.muted, fontSize: 15, margin: 0 }}>
-              Schedule your stringing or repair appointment in a few steps.
-            </p>
+            <h1 style={{ fontSize: 30, fontWeight: 700, color: T.ink, margin: "6px 0 6px", letterSpacing: "-0.02em" }}>Book a service</h1>
+            <p style={{ color: T.muted, fontSize: 15, margin: 0 }}>Book racket stringing, or send photos of a repair for a price.</p>
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <MetaPill icon="clock">Mon – Sat · 11 AM – 7 PM</MetaPill>
@@ -1073,11 +782,11 @@ export default function BookingPage() {
           </div>
         </div>
         <div style={{ ...cardStyle, padding: "1rem 1.25rem" }}>
-          <Stepper steps={STEPS} current={currentStep} />
+          <Stepper steps={STEPS[mode]} current={currentStep} />
         </div>
       </header>
 
-      <div key={stage} className="bk-fade">
+      <div key={`${stage}-${mode}`} className="bk-fade">
         {content}
       </div>
 
@@ -1089,6 +798,140 @@ export default function BookingPage() {
 // ===================================================================
 // Presentational helpers
 // ===================================================================
+
+function PathCard({ selected, icon, title, text, price, onClick }) {
+  return (
+    <button
+      type="button"
+      className="bk-card"
+      aria-pressed={selected}
+      onClick={onClick}
+      style={{
+        display: "flex",
+        gap: 14,
+        alignItems: "flex-start",
+        textAlign: "left",
+        background: selected ? T.brandSoft : T.surface,
+        border: `1.5px solid ${selected ? T.brand : T.line}`,
+        borderRadius: 16,
+        padding: "1.1rem 1.25rem",
+        cursor: "pointer",
+        boxShadow: selected ? `0 0 0 4px ${T.brandRing}` : "none",
+        transition: "border-color .15s ease, transform .15s ease, box-shadow .15s ease",
+      }}
+    >
+      <span
+        style={{
+          width: 44,
+          height: 44,
+          borderRadius: 12,
+          flexShrink: 0,
+          background: selected ? T.brand : T.brandSoft,
+          color: selected ? "#fff" : T.brand,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Icon name={icon} size={22} />
+      </span>
+      <span style={{ minWidth: 0 }}>
+        <span style={{ display: "block", fontSize: 16, fontWeight: 700, color: T.ink }}>{title}</span>
+        <span style={{ display: "block", fontSize: 13, color: T.muted, marginTop: 2, lineHeight: 1.45 }}>{text}</span>
+        <span style={{ display: "block", fontSize: 13, fontWeight: 700, color: T.ink, marginTop: 6 }}>{price}</span>
+      </span>
+    </button>
+  );
+}
+
+function ServiceCard({ service: s, selected, onClick }) {
+  return (
+    <button
+      type="button"
+      className="bk-card"
+      aria-pressed={selected}
+      onClick={onClick}
+      style={{
+        position: "relative",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "flex-start",
+        gap: 4,
+        background: selected ? T.brandSoft : T.surface,
+        border: `1.5px solid ${selected ? T.brand : T.line}`,
+        borderRadius: 14,
+        padding: "1rem",
+        textAlign: "left",
+        cursor: "pointer",
+        transition: "border-color .15s ease, transform .15s ease, box-shadow .15s ease",
+        boxShadow: selected ? `0 0 0 4px ${T.brandRing}` : "none",
+      }}
+    >
+      <span
+        style={{
+          width: 40,
+          height: 40,
+          borderRadius: 10,
+          background: selected ? T.brand : T.brandSoft,
+          color: selected ? "#fff" : T.brand,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          marginBottom: 8,
+        }}
+      >
+        <Icon name={s.icon} size={22} />
+      </span>
+      <span style={{ fontWeight: 600, fontSize: 14, color: T.ink, lineHeight: 1.3 }}>{s.label}</span>
+      <span style={{ fontSize: 12, color: T.muted }}>{s.desc}</span>
+      <span style={{ fontSize: 13, fontWeight: 600, color: T.muted, marginTop: 8 }}>from RM {s.fee.toFixed(2)}</span>
+      {selected && (
+        <span style={{ position: "absolute", top: 10, right: 10, width: 22, height: 22, borderRadius: "50%", background: T.brand, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <Icon name="check" size={13} strokeWidth={3} />
+        </span>
+      )}
+    </button>
+  );
+}
+
+function HowStep({ icon, title, text }) {
+  return (
+    <li style={{ background: T.subtle, border: `1px solid ${T.line}`, borderRadius: 12, padding: "0.9rem" }}>
+      <Icon name={icon} size={20} style={{ color: T.brand }} />
+      <p style={{ margin: "8px 0 2px", fontSize: 14, fontWeight: 600, color: T.ink }}>{title}</p>
+      <p style={{ margin: 0, fontSize: 12, color: T.muted, lineHeight: 1.45 }}>{text}</p>
+    </li>
+  );
+}
+
+function NextStep({ n, done, title, text }) {
+  return (
+    <li style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+      <span
+        style={{
+          width: 26,
+          height: 26,
+          borderRadius: "50%",
+          flexShrink: 0,
+          background: done ? T.success : T.subtle,
+          color: done ? "#fff" : T.muted,
+          border: done ? "none" : `1px solid ${T.line}`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 12,
+          fontWeight: 700,
+        }}
+      >
+        {done ? <Icon name="check" size={14} strokeWidth={3} /> : n}
+      </span>
+      <span>
+        <span style={{ display: "block", fontSize: 14, fontWeight: 600, color: T.ink }}>{title}</span>
+        <span style={{ display: "block", fontSize: 13, color: T.muted }}>{text}</span>
+      </span>
+    </li>
+  );
+}
 
 function Section({ step, title, hint, children }) {
   return (
@@ -1121,66 +964,35 @@ function Section({ step, title, hint, children }) {
   );
 }
 
-function SummaryCard({ service, rows, photos, schedule, fee, sticky, children }) {
+function SummaryCard({ service, rows, photos, amountLabel, amount, amountNote, sticky, children }) {
   return (
-    <aside
-      className="bk-summary"
-      style={{
-        ...cardStyle,
-        padding: 0,
-        overflow: "hidden",
-        position: sticky ? "sticky" : "static",
-        top: 84,
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          padding: "1.1rem 1.25rem",
-          background: T.subtle,
-          borderBottom: `1px solid ${T.line}`,
-        }}
-      >
+    <aside className="bk-summary" style={{ ...cardStyle, padding: 0, overflow: "hidden", position: sticky ? "sticky" : "static", top: 84 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "1.1rem 1.25rem", background: T.subtle, borderBottom: `1px solid ${T.line}` }}>
         <IconBadge icon={service.icon} size={40} />
         <div style={{ minWidth: 0 }}>
-          <p style={eyebrowStyle}>Your booking</p>
+          <p style={eyebrowStyle}>{isRepairService(service.id) ? "Your repair request" : "Your booking"}</p>
           <p style={{ margin: "2px 0 0", fontSize: 15, fontWeight: 600, color: T.ink }}>{service.label}</p>
         </div>
       </div>
 
       <div style={{ padding: "0.5rem 1.25rem 1.25rem" }}>
-        {rows.map(([k, v]) => (
-          <TicketRow key={k} label={k} value={v} />
+        {rows.map(([k, v], i) => (
+          <TicketRow key={k} label={k} value={v} last={i === rows.length - 1 && photos.length === 0} />
         ))}
 
-        {/* Photo thumbnails in summary (repair only) */}
         {photos.length > 0 && (
-          <div style={{ display: "flex", gap: 6, padding: "10px 0", borderBottom: `1px solid ${T.line}` }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", padding: "10px 0" }}>
             {photos.map((p) => (
               <img key={p.id} src={p.url} alt={p.name} style={thumbStyle(44)} />
             ))}
           </div>
         )}
 
-        <TicketRow label="Date & time" value={schedule} last />
-
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "baseline",
-            marginTop: 8,
-            paddingTop: 14,
-            borderTop: `1px dashed ${T.lineStrong}`,
-          }}
-        >
-          <span style={{ fontSize: 14, color: T.text, fontWeight: 500 }}>Pay at collection</span>
-          <span style={{ fontSize: 24, fontWeight: 700, color: T.ink, letterSpacing: "-0.01em" }}>
-            RM {fee.toFixed(2)}
-          </span>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 8, paddingTop: 14, borderTop: `1px dashed ${T.lineStrong}` }}>
+          <span style={{ fontSize: 14, color: T.text, fontWeight: 500 }}>{amountLabel}</span>
+          <span style={{ fontSize: amount.startsWith("RM") ? 24 : 17, fontWeight: 700, color: T.ink, letterSpacing: "-0.01em" }}>{amount}</span>
         </div>
+        {amountNote && <p style={{ margin: "2px 0 0", fontSize: 12, color: T.muted, textAlign: "right" }}>{amountNote}</p>}
 
         {children}
       </div>
@@ -1190,27 +1002,9 @@ function SummaryCard({ service, rows, photos, schedule, fee, sticky, children })
 
 function TicketRow({ label, value, bold, last }) {
   return (
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        padding: "10px 0",
-        borderBottom: last ? "none" : `1px solid ${T.line}`,
-        gap: 12,
-      }}
-    >
+    <div style={{ display: "flex", justifyContent: "space-between", padding: "10px 0", borderBottom: last ? "none" : `1px solid ${T.line}`, gap: 12 }}>
       <span style={{ color: T.muted, fontSize: 13 }}>{label}</span>
-      <span
-        style={{
-          color: T.ink,
-          fontSize: bold ? 15 : 13,
-          fontWeight: bold ? 700 : 500,
-          textAlign: "right",
-          wordBreak: "break-word",
-        }}
-      >
-        {value}
-      </span>
+      <span style={{ color: T.ink, fontSize: bold ? 15 : 13, fontWeight: bold ? 700 : 500, textAlign: "right", wordBreak: "break-word" }}>{value}</span>
     </div>
   );
 }
@@ -1236,15 +1030,6 @@ function MetaPill({ icon, children }) {
   );
 }
 
-function LegendDot({ color, border, label }) {
-  return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-      <span style={{ width: 12, height: 12, borderRadius: 4, background: color, border: `1.5px solid ${border}` }} />
-      {label}
-    </span>
-  );
-}
-
 // ===================================================================
 // Page styles
 // ===================================================================
@@ -1256,31 +1041,32 @@ const twoColumnGrid = {
   alignItems: "start",
 };
 
-const headingStyle = {
-  fontSize: 22,
-  fontWeight: 700,
-  color: T.ink,
-  margin: 0,
-  letterSpacing: "-0.01em",
-};
-
-const labelStyle = {
-  display: "block",
-  fontSize: 13,
-  fontWeight: 600,
-  color: T.ink,
-  marginBottom: 8,
-};
-
+const headingStyle = { fontSize: 22, fontWeight: 700, color: T.ink, margin: 0, letterSpacing: "-0.01em" };
+const labelStyle = { display: "block", fontSize: 13, fontWeight: 600, color: T.ink, marginBottom: 8 };
 const chipRow = { display: "flex", flexWrap: "wrap", gap: 8 };
 
-const navArrowStyle = {
-  width: 32,
-  height: 32,
-  borderRadius: 8,
-  border: `1px solid ${T.line}`,
+const uploadIcon = {
+  width: 40,
+  height: 40,
+  borderRadius: 12,
   background: T.surface,
-  color: T.text,
+  border: `1px solid ${T.line}`,
+  color: T.brand,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+};
+
+const removePhotoButton = {
+  position: "absolute",
+  top: 6,
+  right: 6,
+  width: 24,
+  height: 24,
+  borderRadius: "50%",
+  border: "none",
+  background: "rgba(15, 23, 42, 0.72)",
+  color: "#fff",
   cursor: "pointer",
   display: "flex",
   alignItems: "center",
@@ -1307,11 +1093,6 @@ const BOOKING_CSS = `
     transform: translateY(-2px);
     box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08) !important;
   }
-  .bk-slot[aria-pressed="false"]:not(:disabled):hover {
-    border-color: ${T.brand} !important;
-    color: ${T.brand} !important;
-  }
-  .bk-day[aria-pressed="false"]:not(:disabled):hover { background: ${T.brandSoft} !important; }
   .bk-btn-primary:not(:disabled):hover { background: ${T.brandHover} !important; }
   .bk-btn-primary:not(:disabled):active { transform: translateY(1px); }
   .bk-btn-secondary:hover { background: ${T.subtle} !important; color: ${T.ink} !important; }
@@ -1329,12 +1110,13 @@ const BOOKING_CSS = `
   @media (max-width: 860px) {
     .bk-grid { grid-template-columns: 1fr !important; }
     .bk-summary { position: static !important; }
+    .bk-howto { grid-template-columns: 1fr 1fr !important; }
   }
   @media (max-width: 768px) {
     .bk-mobile-bar { display: flex !important; }
     .bk-root[data-stage="form"] { padding-bottom: 112px !important; }
   }
   @media (max-width: 640px) {
-    .bk-schedule { grid-template-columns: 1fr !important; }
+    .bk-paths { grid-template-columns: 1fr !important; }
   }
 `;

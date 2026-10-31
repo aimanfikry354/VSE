@@ -17,6 +17,7 @@ const BRAND_CODES = {
   luxilon: "LUX",
   dunlop: "DUN",
   adidas: "ADI",
+  venson: "VSE",
 };
 
 // "Yonex" + "Astrox 77 Pro" → "YNX-AS77P"; made unique against existing SKUs (YNX-AS77P-2…)

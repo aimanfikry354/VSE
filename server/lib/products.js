@@ -81,3 +81,12 @@ export async function loadProducts(db, { admin = false, sku = null } = {}) {
     return product;
   });
 }
+
+// A short fingerprint of everything the shop shows: products (added, edited, hidden, removed), stock per
+// option, and brands. The shop polls it (GET /api/catalog/version) and reloads the catalogue only when it changes.
+export async function catalogVersion(db) {
+  const [[p]] = await db.query("SELECT COUNT(*) AS n, COALESCE(SUM(id), 0) AS ids, COALESCE(MAX(updated_at), 0) AS changed FROM products");
+  const [[v]] = await db.query("SELECT COUNT(*) AS n, COALESCE(SUM(stock), 0) AS stock FROM product_variants");
+  const [[b]] = await db.query("SELECT COUNT(*) AS n FROM brands");
+  return [p.n, p.ids, new Date(p.changed).getTime() || 0, v.n, v.stock, b.n].join("-");
+}

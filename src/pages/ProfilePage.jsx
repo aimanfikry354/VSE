@@ -1,16 +1,18 @@
-// "My account" for customers: orders, service booking history (with a live status tracker), saved racket
-// recommendations, and account details/password. The tab comes from the URL (?tab=history&booking=CODE),
-// so notification links open the right booking. Staff are sent to the admin.
+// "My account" for customers: orders, service booking history (with a live status tracker, and repair prices
+// to accept or decline), saved racket recommendations, and account details/password. The tab comes from the
+// URL (?tab=history&booking=CODE), so notification links open the right booking. Staff are sent to the admin.
 import { useEffect, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { T, cardStyle, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
 import { Button, Callout, EmptyState, Field, PageHeader, Tabs } from "../components/ui";
 import { api } from "../api";
+import ProfilePhoto from "../components/ProfilePhoto";
 import { isStaff, useAuth } from "../auth/AuthContext";
 import { BookingStatus, OrderStatus } from "../admin/AdminUI";
 import { ORDER_FLOWS } from "../admin/adminData";
-import { BOOKING_FLOW, SERVICES } from "../constants";
+import { BOOKING_ENDED, BOOKING_FLOW, QUOTE_VALID_DAYS, REPAIR_FLOW, SERVICES } from "../constants";
+import SchedulePicker from "../components/SchedulePicker";
 import { loadSavedRecommendations } from "../recommendation";
 import { money } from "../shop/ShopContext";
 
@@ -31,7 +33,7 @@ export default function ProfilePage() {
 
   return (
     <div style={{ maxWidth: 960, margin: "0 auto", padding: "2rem 1.5rem 3rem" }}>
-      <PageHeader eyebrow="My account" title={`Hi, ${user.name.split(" ")[0]}`} subtitle={user.email} />
+      <PageHeader eyebrow="My account" title={`Hi, ${user.name.split(" ")[0]}`} subtitle={user.email} actions={<ProfilePhoto size={64} />} />
 
       <div style={{ marginBottom: "1.5rem" }}>
         <Tabs
@@ -57,7 +59,7 @@ export default function ProfilePage() {
 }
 
 // ===================================================================
-// History — service bookings with a live status tracker
+// History — service bookings and repair requests with a live status tracker
 // ===================================================================
 
 function HistoryTab({ token, highlight }) {
@@ -89,18 +91,25 @@ function HistoryTab({ token, highlight }) {
         <EmptyState
           icon="calendar"
           title="No bookings yet"
-          text="Book a stringing or repair service and follow every step here — we'll notify you when it's ready."
+          text="Book racket stringing or send photos of a repair, and follow every step here — we'll notify you along the way."
           action={<Button to="/booking">Book a service</Button>}
         />
       </div>
     );
   }
 
-  const active = bookings.filter((b) => !["Collected", "Cancelled"].includes(b.status));
-  const past = bookings.filter((b) => ["Collected", "Cancelled"].includes(b.status));
+  const active = bookings.filter((b) => !BOOKING_ENDED.includes(b.status));
+  const past = bookings.filter((b) => BOOKING_ENDED.includes(b.status));
+  const waitingForYou = active.filter((b) => b.status === "Quoted" && !b.quote?.expired).length;
+  const refresh = () => setReload((n) => n + 1);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+      {waitingForYou > 0 && (
+        <Callout tone="info" icon="tag" title={`${waitingForYou} repair price${waitingForYou > 1 ? "s" : ""} waiting for you`}>
+          Accept a price to choose your drop-off time and pick-up day.
+        </Callout>
+      )}
       <section>
         <p style={{ ...eyebrowStyle, marginBottom: 10 }}>In progress ({active.length})</p>
         {active.length === 0 ? (
@@ -110,7 +119,7 @@ function HistoryTab({ token, highlight }) {
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {active.map((b) => (
-              <BookingCard key={b.code} booking={b} token={token} highlighted={b.code === highlight} onChange={() => setReload((n) => n + 1)} />
+              <BookingCard key={b.code} booking={b} token={token} highlighted={b.code === highlight} onChange={refresh} />
             ))}
           </div>
         )}
@@ -125,11 +134,14 @@ function HistoryTab({ token, highlight }) {
           </div>
         </section>
       )}
+      <style>{HISTORY_CSS}</style>
     </div>
   );
 }
 
 const STEP_TEXT = {
+  "Awaiting review": "Photos sent",
+  Quoted: "Price",
   Booked: "Booked",
   Received: "Dropped off",
   "In progress": "Being worked on",
@@ -137,18 +149,23 @@ const STEP_TEXT = {
   Collected: "Collected",
 };
 
+const fmtDay = (iso, opts = { weekday: "short", day: "numeric", month: "short" }) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-GB", opts);
+
 function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
   const [open, setOpen] = useState(!compact);
   const [cancelling, setCancelling] = useState(false);
   const service = SERVICES.find((s) => s.id === b.service);
+  const flow = b.isRepair ? REPAIR_FLOW : BOOKING_FLOW;
   const reached = Object.fromEntries(b.history.map((h) => [h.status, h.at]));
-  const at = BOOKING_FLOW.indexOf(b.status);
-  const lastNote = [...b.history].reverse().find((h) => h.note && h.byRole !== "customer");
-  const when = new Date(`${b.date}T12:00:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-  const job = b.service === "stringing" ? [b.stringType, b.tension].filter(Boolean).join(" · ") : b.issue;
+  const at = flow.indexOf(b.status);
+  const stopped = ["Cancelled", "Not repairable", "Declined"].includes(b.status);
+  const lastNote = [...b.history].reverse().find((h) => h.note && h.byRole !== "customer" && h.status !== "Quoted");
+  const job = b.service === "stringing" ? [b.sport === "Tennis" ? "Tennis" : null, b.stringType, b.tension].filter(Boolean).join(" · ") : b.issue;
+  const canCancel = ["Awaiting review", "Quoted", "Booked"].includes(b.status);
 
   async function cancel() {
-    if (!window.confirm(`Cancel booking ${b.code} on ${when} at ${b.time}?`)) return;
+    const what = b.date ? `booking ${b.code} on ${fmtDay(b.date)} at ${b.time}` : `repair request ${b.code}`;
+    if (!window.confirm(`Cancel ${what}?`)) return;
     setCancelling(true);
     try {
       await api.post(`/bookings/${encodeURIComponent(b.code)}/cancel`, {}, { token });
@@ -171,17 +188,44 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <strong style={{ fontSize: 15, color: T.ink }}>{b.serviceLabel}</strong>
-            <BookingStatus status={b.status} />
+            <BookingStatus status={b.status === "Quoted" && b.quote?.expired ? "Price expired" : b.status} />
           </div>
           <p style={{ margin: "3px 0 0", fontSize: 13, color: T.muted }}>
             <span style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", color: T.text }}>{b.code}</span> · {b.item || (service?.unit === "pair" ? "Shoes" : "Racket")}
             {job && ` · ${job}`}
           </p>
-          <p style={{ margin: "3px 0 0", fontSize: 13, color: T.muted }}>
-            Drop-off {when}, {b.time}
+          <p style={{ margin: "3px 0 0", fontSize: 13, color: T.muted, display: "flex", gap: 12, flexWrap: "wrap" }}>
+            {b.date ? (
+              <>
+                <span>
+                  Drop-off {fmtDay(b.date)}, {b.time}
+                </span>
+                {b.pickupDate && <span>Pick-up from {fmtDay(b.pickupDate)}</span>}
+              </>
+            ) : (
+              <span>Sent {fmtShort(b.createdAt)}</span>
+            )}
           </p>
         </div>
       </div>
+
+      {b.status === "Awaiting review" && (
+        <div style={{ marginTop: 12 }}>
+          <Callout icon="hourglass" title="We're checking your photos">
+            You'll get a notification with the price, usually within 1 working day. Don't bring your {b.itemName} in yet.
+          </Callout>
+        </div>
+      )}
+
+      {b.status === "Quoted" && <QuoteOffer booking={b} token={token} onChange={onChange} />}
+
+      {b.status === "Not repairable" && (
+        <div style={{ marginTop: 12 }}>
+          <Callout tone="danger" icon="x" title="We can't repair this one">
+            {b.history.at(-1)?.note || "After checking your photos, we're unable to repair it."} Nothing to pay.
+          </Callout>
+        </div>
+      )}
 
       {b.status === "Ready" && (
         <div style={{ marginTop: 12 }}>
@@ -200,14 +244,14 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
       {open && (
         <>
           {/* Tracker */}
-          {b.status === "Cancelled" ? (
-            <p style={{ margin: "14px 0 0", fontSize: 13, color: T.danger }}>
-              Cancelled {fmtDate(reached.Cancelled || b.updatedAt)}
-              {b.history.at(-1)?.note && b.history.at(-1).byRole !== "customer" && ` — “${b.history.at(-1).note}”`}
+          {stopped ? (
+            <p style={{ margin: "14px 0 0", fontSize: 13, color: b.status === "Declined" ? T.muted : T.danger }}>
+              {b.status} {fmtDate(reached[b.status] || b.updatedAt)}
+              {b.status === "Cancelled" && b.history.at(-1)?.note && b.history.at(-1).byRole !== "customer" && ` — “${b.history.at(-1).note}”`}
             </p>
           ) : (
-            <ol className="pf-track" style={{ listStyle: "none", padding: 0, margin: "16px 0 0", display: "grid", gridTemplateColumns: `repeat(${BOOKING_FLOW.length}, 1fr)` }}>
-              {BOOKING_FLOW.map((s, i) => {
+            <ol className="pf-track" style={{ listStyle: "none", padding: 0, margin: "16px 0 0", display: "grid", gridTemplateColumns: `repeat(${flow.length}, 1fr)` }}>
+              {flow.map((s, i) => {
                 const done = i <= at;
                 return (
                   <li key={s} style={{ position: "relative", textAlign: "center", fontSize: 12 }}>
@@ -231,15 +275,31 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
                     >
                       {done && <Icon name="check" size={13} strokeWidth={3} />}
                     </span>
-                    <span style={{ display: "block", marginTop: 6, fontWeight: i === at ? 700 : 500, color: done ? T.ink : T.muted }}>{STEP_TEXT[s]}</span>
-                    {reached[s] && <span style={{ display: "block", fontSize: 11, color: T.faint, marginTop: 2 }}>{fmtShort(reached[s])}</span>}
+                    <span className="pf-track-label" style={{ display: "block", marginTop: 6, fontWeight: i === at ? 700 : 500, color: done ? T.ink : T.muted }}>
+                      {STEP_TEXT[s]}
+                    </span>
+                    {reached[s] && (
+                      <span className="pf-track-date" style={{ display: "block", fontSize: 11, color: T.faint, marginTop: 2 }}>
+                        {fmtShort(reached[s])}
+                      </span>
+                    )}
                   </li>
                 );
               })}
             </ol>
           )}
 
-          {lastNote && (
+          {b.isRepair && b.photos.length > 0 && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 14 }}>
+              {b.photos.map((url, i) => (
+                <a key={url} href={url} target="_blank" rel="noreferrer" title="Open full size">
+                  <img src={url} alt={`Your photo ${i + 1}`} style={{ width: 52, height: 52, objectFit: "cover", borderRadius: 8, border: `1px solid ${T.line}`, display: "block" }} />
+                </a>
+              ))}
+            </div>
+          )}
+
+          {lastNote && b.status !== "Not repairable" && (
             <p style={{ margin: "14px 0 0", fontSize: 13, color: T.text, background: T.subtle, border: `1px solid ${T.line}`, borderRadius: 10, padding: "8px 12px" }}>
               <strong>Note from the shop:</strong> {lastNote.note}
             </p>
@@ -251,8 +311,12 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
                 <>
                   Paid <strong style={{ color: T.ink }}>{money(b.total)}</strong>
                 </>
-              ) : b.status === "Cancelled" ? (
+              ) : stopped ? (
                 "Nothing to pay"
+              ) : b.status === "Awaiting review" ? (
+                "Price: after we check the photos"
+              ) : b.status === "Quoted" ? (
+                "Nothing to pay until you collect"
               ) : (
                 <>
                   Pay at collection: <strong style={{ color: T.ink }}>{money(b.total)}</strong>
@@ -260,9 +324,9 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
                 </>
               )}
             </span>
-            {b.status === "Booked" && (
+            {canCancel && (
               <Button size="sm" variant="secondary" icon="x" disabled={cancelling} onClick={cancel}>
-                {cancelling ? "Cancelling…" : "Cancel booking"}
+                {cancelling ? "Cancelling…" : b.status === "Booked" ? "Cancel booking" : "Cancel request"}
               </Button>
             )}
           </div>
@@ -272,11 +336,138 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
   );
 }
 
+// The shop's price for a repair: accept it (then choose drop-off + pick-up) or decline it
+function QuoteOffer({ booking: b, token, onChange }) {
+  const [mode, setMode] = useState(null); // null | "accept" | "decline"
+  const [schedule, setSchedule] = useState({ date: null, time: null, pickup: null });
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const q = b.quote;
+  const ready = schedule.date && schedule.time && schedule.pickup;
+
+  if (q?.expired) {
+    return (
+      <div style={{ marginTop: 12 }}>
+        <Callout tone="warning" icon="clock" title="This price has expired">
+          The price of {money(q.amount)} was valid for {QUOTE_VALID_DAYS} days. We'll send you a new one — or call the shop.
+        </Callout>
+      </div>
+    );
+  }
+
+  async function accept() {
+    setError("");
+    setSaving(true);
+    try {
+      await api.post(`/bookings/${encodeURIComponent(b.code)}/accept`, { date: isoDay(schedule.date), time: schedule.time, pickupDate: isoDay(schedule.pickup) }, { token });
+      onChange?.();
+    } catch (err) {
+      setError(err.message);
+      if (err.status === 409) setSchedule((s) => ({ ...s, time: null }));
+      setSaving(false);
+    }
+  }
+
+  async function decline() {
+    setError("");
+    setSaving(true);
+    try {
+      await api.post(`/bookings/${encodeURIComponent(b.code)}/decline`, { reason: reason.trim() || undefined }, { token });
+      onChange?.();
+    } catch (err) {
+      setError(err.message);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div style={{ marginTop: 14, border: `1.5px solid ${T.brand}`, borderRadius: 14, overflow: "hidden" }}>
+      <div style={{ background: T.brandSoft, padding: "1rem 1.1rem", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <div>
+          <p style={{ ...eyebrowStyle, color: T.brand, marginBottom: 4 }}>Price from the shop</p>
+          <p style={{ margin: 0, fontSize: 24, fontWeight: 800, color: T.ink, letterSpacing: "-0.01em" }}>{money(q.amount)}</p>
+          <p style={{ margin: "2px 0 0", fontSize: 13, color: T.text }}>
+            Takes about {q.days} day{q.days === 1 ? "" : "s"} · pay when you collect
+          </p>
+        </div>
+        {mode === null && (
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Button variant="secondary" onClick={() => setMode("decline")}>
+              Decline
+            </Button>
+            <Button icon="calendar" onClick={() => setMode("accept")}>
+              Accept & pick a date
+            </Button>
+          </div>
+        )}
+      </div>
+      <div style={{ padding: "0.9rem 1.1rem", display: "flex", flexDirection: "column", gap: 12 }}>
+        {q.note && (
+          <p style={{ margin: 0, fontSize: 13, color: T.text }}>
+            <strong>Note from the shop:</strong> {q.note}
+          </p>
+        )}
+        <p style={{ margin: 0, fontSize: 12, color: T.muted }}>Valid until {fmtShort(q.expiresAt)}</p>
+        {error && <Callout tone="danger" icon="alert">{error}</Callout>}
+
+        {mode === "accept" && (
+          <>
+            <SchedulePicker kind="repair" minDays={q.days} value={schedule} onChange={setSchedule} />
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+              <Button variant="secondary" onClick={() => setMode(null)}>
+                Back
+              </Button>
+              <Button icon="check" disabled={!ready || saving} onClick={accept}>
+                {saving ? "Booking…" : ready ? `Accept ${money(q.amount)} & book` : "Choose drop-off and pick-up"}
+              </Button>
+            </div>
+          </>
+        )}
+
+        {mode === "decline" && (
+          <>
+            <Field
+              multiline
+              rows={2}
+              label={
+                <>
+                  Tell us why <span style={{ color: T.faint, fontWeight: 400 }}>(optional)</span>
+                </>
+              }
+              placeholder="e.g. Too expensive for me right now."
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <Button variant="secondary" onClick={() => setMode(null)}>
+                Back
+              </Button>
+              <Button variant="danger" icon="x" disabled={saving} onClick={decline}>
+                {saving ? "Sending…" : "Decline price"}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function fmtShort(d) {
   return new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
 const toggleLink = { marginTop: 10, padding: 0, border: "none", background: "none", color: T.brand, fontSize: 13, fontWeight: 600, cursor: "pointer" };
+
+const HISTORY_CSS = `
+  @media (max-width: 560px) {
+    .pf-track-label { font-size: 10px !important; }
+    .pf-track-date { display: none !important; }
+  }
+`;
 
 // ===================================================================
 // Orders

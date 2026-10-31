@@ -21,6 +21,7 @@ export function TasksSection({ store, user, go }) {
   const waiting = [...toPack, ...toSend].sort((a, b) => a.date - b.date);
   const myComplaints = store.complaints.filter((c) => c.assignedTo === user.id && c.status !== "Resolved");
   const upcoming = store.bookings.filter((b) => ["Booked", "Received", "In progress", "Ready"].includes(b.status)).sort((a, b) => a.slot - b.slot);
+  const toReview = store.bookings.filter((b) => b.status === "Awaiting review");
   const selected = store.complaints.find((c) => c.id === openId);
 
   return (
@@ -31,6 +32,7 @@ export function TasksSection({ store, user, go }) {
         <StatTile label="Orders to pack" value={toPack.length} icon="package" tone={toPack.length ? "warning" : "success"} />
         <StatTile label="Ready to ship / hand over" value={toSend.length} icon="arrowRight" tone="info" />
         <StatTile label="Service jobs open" value={upcoming.length} icon="calendar" />
+        <StatTile label="Repair photos to price" value={toReview.length} icon="camera" tone={toReview.length ? "warning" : "success"} />
         <StatTile label="Low-stock products" value={store.lowStock.length} icon="alert" tone={store.lowStock.length ? "warning" : "success"} />
         <StatTile label="My open complaints" value={myComplaints.length} icon="user" tone={myComplaints.length ? "danger" : "success"} />
       </div>

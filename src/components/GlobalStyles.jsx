@@ -6,6 +6,9 @@ const GLOBAL_CSS = `
   .ui-root a:focus-visible, .ui-root button:focus-visible { outline: 2px solid ${T.brand}; outline-offset: 2px; }
   .ui-input:focus { border-color: ${T.brand} !important; box-shadow: 0 0 0 4px ${T.brandRing}; outline: none; }
   .ui-input::placeholder { color: ${T.faint}; }
+  input::-ms-reveal, input::-ms-clear { display: none; } /* Edge's own eye button: our Field has one */
+  .ui-avatar-edit:hover > span:first-child { filter: brightness(0.92); }
+  .ui-avatar-edit:focus-within { outline: 2px solid ${T.brand}; outline-offset: 3px; }
   .ui-notif-item:hover { background: ${T.subtle} !important; }
   .ui-pw-toggle:hover { background: ${T.subtle} !important; color: ${T.ink} !important; }
 
@@ -16,7 +19,7 @@ const GLOBAL_CSS = `
   .ui-btn-danger:not(:disabled):hover { background: #FEE2E2 !important; }
   .ui-btn-light:not(:disabled):hover { background: ${T.brandSoft} !important; }
 
-  .ui-chip[aria-pressed="false"]:hover { border-color: ${T.brand} !important; color: ${T.brand} !important; }
+  .ui-chip[aria-pressed="false"]:not(:disabled):hover { border-color: ${T.brand} !important; color: ${T.brand} !important; }
   .ui-tab[aria-selected="false"]:hover { color: ${T.ink} !important; }
   .ui-nav-link:not([data-active="true"]):hover { background: ${T.subtle} !important; color: ${T.ink} !important; }
   .ui-footer-link:hover { color: ${T.brand} !important; }

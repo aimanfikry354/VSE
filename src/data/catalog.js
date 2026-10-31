@@ -1,5 +1,7 @@
 // Reference data and helpers for products. Products themselves live in MySQL (loaded with useCatalog()).
 // BRANDS / CATEGORIES are also seeded into MySQL by scripts/export-catalog.mjs — keep them in sync.
+// BRANDS is only the starting list: staff can add more by typing a new brand on a product, so the live list
+// comes from GET /api/catalog (useCatalog().brands) and registerBrands() teaches brandName() about them.
 
 export const BRANDS = [
   { id: "yonex", name: "Yonex", country: "Japan" },
@@ -15,6 +17,7 @@ export const BRANDS = [
   { id: "luxilon", name: "Luxilon", country: "Belgium" },
   { id: "dunlop", name: "Dunlop", country: "United Kingdom" },
   { id: "adidas", name: "Adidas", country: "Germany" },
+  { id: "venson", name: "Venson", country: "Malaysia" },
 ];
 
 // `single` is the label used on a single product (e.g. a "Racket" badge)
@@ -39,6 +42,21 @@ const CATEGORY_BY_ID = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
 
 export function brandName(id) {
   return BRAND_BY_ID[id]?.name ?? id;
+}
+
+// Brands loaded from MySQL (including ones staff added), so brandName() knows their names too
+export function registerBrands(list = []) {
+  for (const b of list) BRAND_BY_ID[b.id] = b;
+}
+
+// "Kawasaki Pro" → "kawasaki-pro"; used for new brands typed by staff (the server does the same)
+export function brandSlug(name) {
+  return String(name)
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
 }
 
 export function categoryName(id, single = false) {

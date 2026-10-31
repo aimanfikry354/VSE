@@ -5,19 +5,48 @@
 //   GET  /api/auth/me         current account
 //   PUT  /api/auth/me         update name / phone / address
 //   POST /api/auth/password   change own password
+//   POST /api/auth/me/photo   upload a profile photo (multipart field "photo", JPG/PNG/WebP up to 2 MB)
+//   DELETE /api/auth/me/photo remove it
+//   POST /api/auth/forgot     email a "reset your password" link (any role; same answer whether the email exists)
+//   GET  /api/auth/reset?token=   is this reset link still valid? (shows which account, partly hidden)
+//   POST /api/auth/reset      set a new password with the link's token
+import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, unlink } from "node:fs";
+import { basename, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Router } from "express";
-import { logActivity, pool } from "../db.js";
+import multer from "multer";
+import { logActivity, pool, withTransaction } from "../db.js";
 import { HttpError, email, newPassword, requireAuth, route, text } from "../lib/http.js";
+import { mailConfigured, sendMail } from "../lib/mail.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
 import { createToken } from "../lib/token.js";
 
 const router = Router();
 
-const PROFILE_COLUMNS = "id, name, email, phone, role, title, address";
+const PROFILE_COLUMNS = "id, name, email, phone, role, title, address, avatar_url AS avatar";
 
 function session(user) {
-  const profile = { id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role, title: user.title, address: user.address };
+  const profile = { id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role, title: user.title, address: user.address, avatar: user.avatar ?? null };
   return { token: createToken(profile), user: profile };
+}
+
+// Profile photos: saved under random names in server/uploads/avatars/, served at /uploads/avatars/…
+const avatarDir = fileURLToPath(new URL("../uploads/avatars/", import.meta.url));
+mkdirSync(avatarDir, { recursive: true });
+const AVATAR_TYPES = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" };
+const avatarUpload = multer({
+  storage: multer.diskStorage({
+    destination: avatarDir,
+    filename: (req, file, cb) => cb(null, `${randomBytes(12).toString("hex")}${AVATAR_TYPES[file.mimetype]}`),
+  }),
+  limits: { fileSize: 2 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => (AVATAR_TYPES[file.mimetype] ? cb(null, true) : cb(new HttpError(400, "Choose a JPG, PNG or WebP photo."))),
+});
+
+// Deletes an old photo file (only ever one of ours, by its file name)
+function removeAvatarFile(url) {
+  if (url && url.startsWith("/uploads/avatars/")) unlink(join(avatarDir, basename(url)), () => {});
 }
 
 router.post(
@@ -56,6 +85,105 @@ router.post(
   })
 );
 
+// ---------------------------------------------------------------------------
+// Forgot password: the link in the email holds a random token; only its SHA-256 hash is stored, so the
+// database alone can't be used to reset anyone's password. A link works once, for RESET_MINUTES.
+// ---------------------------------------------------------------------------
+
+const RESET_MINUTES = 30;
+const RESETS_PER_15_MIN = 3; // per account, so nobody can flood someone's inbox
+const sha256 = (s) => createHash("sha256").update(s).digest("hex");
+const appUrl = () => (process.env.APP_URL || "http://localhost:5173").replace(/\/+$/, "");
+const roleName = (role) => (role === "boss" ? "Admin 1" : role === "worker" ? "staff" : "customer");
+
+// "aiman@gmail.com" → "ai***@gmail.com"
+function maskEmail(mail) {
+  const [name, domain] = mail.split("@");
+  return `${name.slice(0, 2)}${"*".repeat(Math.min(Math.max(name.length - 2, 3), 6))}@${domain}`;
+}
+
+// The reset row for a token that is unused, not expired, and belongs to an active account
+async function validReset(db, token, lock = false) {
+  if (!/^[a-f0-9]{64}$/.test(String(token || ""))) return null;
+  const [[row]] = await db.query(
+    `SELECT r.id, r.user_id, u.name, u.email, u.role
+       FROM password_resets r JOIN users u ON u.id = r.user_id
+      WHERE r.token_hash = ? AND r.used_at IS NULL AND r.expires_at > NOW() AND u.is_active = 1${lock ? " FOR UPDATE" : ""}`,
+    [sha256(token)]
+  );
+  return row || null;
+}
+
+// body: { email }
+router.post(
+  "/forgot",
+  route(async (req, res) => {
+    const mail = email(req.body.email);
+    const [[user]] = await pool.query("SELECT id, name, email, role FROM users WHERE email = ? AND is_active = 1", [mail]);
+    if (user) {
+      const [[recent]] = await pool.query("SELECT COUNT(*) AS n FROM password_resets WHERE user_id = ? AND created_at > NOW() - INTERVAL 15 MINUTE", [user.id]);
+      if (recent.n < RESETS_PER_15_MIN) {
+        const token = randomBytes(32).toString("hex");
+        // Only the newest link works
+        await pool.query("UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL", [user.id]);
+        await pool.query("INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, NOW() + INTERVAL ? MINUTE)", [user.id, sha256(token), RESET_MINUTES]);
+        const link = `${appUrl()}/reset-password?token=${token}`;
+        sendMail({
+          to: user.email,
+          subject: "Reset your password · VSE Sport Centre",
+          heading: `Hi ${user.name.split(" ")[0]}, reset your password`,
+          lines: [
+            `Someone asked to reset the password of your VSE Sport Centre ${roleName(user.role)} account (${user.email}).`,
+            `The link works once, for ${RESET_MINUTES} minutes. If it wasn't you, ignore this email: your password stays the same.`,
+          ],
+          action: { label: "Choose a new password", url: link },
+        });
+        // Development without email set up: the link goes to the API's terminal instead, so the flow can be tried
+        if (!mailConfigured() && process.env.NODE_ENV !== "production") {
+          console.log(`ℹ  Email isn't set up (SMTP_* in server/.env), so here is the reset link for ${user.email}, valid ${RESET_MINUTES} min:\n   ${link}`);
+        }
+        if (user.role !== "customer") await logActivity(pool, user.id, "Staff", `Password reset email requested for ${user.name}`);
+      }
+    }
+    // Same answer either way, so this can't be used to find out who has an account
+    res.json({ ok: true, minutes: RESET_MINUTES });
+  })
+);
+
+router.get(
+  "/reset",
+  route(async (req, res) => {
+    const row = await validReset(pool, req.query.token);
+    if (!row) throw new HttpError(400, "This reset link has expired or has already been used. Ask for a new one.");
+    res.json({ email: maskEmail(row.email) });
+  })
+);
+
+// body: { token, password }
+router.post(
+  "/reset",
+  route(async (req, res) => {
+    const password = newPassword(req.body.password, "New password");
+    let account;
+    await withTransaction(async (db) => {
+      const row = await validReset(db, req.body.token, true);
+      if (!row) throw new HttpError(400, "This reset link has expired or has already been used. Ask for a new one.");
+      await db.query("UPDATE users SET password_hash = ? WHERE id = ?", [hashPassword(password), row.user_id]);
+      // This link and any older ones stop working
+      await db.query("UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL", [row.user_id]);
+      if (row.role !== "customer") await logActivity(db, row.user_id, "Staff", `${row.name} reset their password by email`);
+      account = row;
+    });
+    sendMail({
+      to: account.email,
+      subject: "Your password was changed · VSE Sport Centre",
+      heading: `Hi ${account.name.split(" ")[0]}, your password was changed`,
+      lines: ["Your VSE Sport Centre password was just reset using the link we emailed you.", "If this wasn't you, contact the shop straight away."],
+    });
+    res.json({ ok: true, email: account.email });
+  })
+);
+
 router.get(
   "/me",
   requireAuth,
@@ -74,6 +202,32 @@ router.put(
     const phone = text(req.body.phone, "Phone number", { max: 30, optional: true });
     const address = text(req.body.address, "Address", { max: 500, optional: true });
     await pool.query("UPDATE users SET name = ?, phone = ?, address = ? WHERE id = ?", [name, phone, address, req.user.id]);
+    const [[user]] = await pool.query(`SELECT ${PROFILE_COLUMNS} FROM users WHERE id = ?`, [req.user.id]);
+    res.json({ user });
+  })
+);
+
+router.post(
+  "/me/photo",
+  requireAuth,
+  avatarUpload.single("photo"),
+  route(async (req, res) => {
+    if (!req.file) throw new HttpError(400, "Choose a photo to upload.");
+    const [[old]] = await pool.query("SELECT avatar_url FROM users WHERE id = ?", [req.user.id]);
+    await pool.query("UPDATE users SET avatar_url = ? WHERE id = ?", [`/uploads/avatars/${req.file.filename}`, req.user.id]);
+    removeAvatarFile(old?.avatar_url);
+    const [[user]] = await pool.query(`SELECT ${PROFILE_COLUMNS} FROM users WHERE id = ?`, [req.user.id]);
+    res.json({ user });
+  })
+);
+
+router.delete(
+  "/me/photo",
+  requireAuth,
+  route(async (req, res) => {
+    const [[old]] = await pool.query("SELECT avatar_url FROM users WHERE id = ?", [req.user.id]);
+    await pool.query("UPDATE users SET avatar_url = NULL WHERE id = ?", [req.user.id]);
+    removeAvatarFile(old?.avatar_url);
     const [[user]] = await pool.query(`SELECT ${PROFILE_COLUMNS} FROM users WHERE id = ?`, [req.user.id]);
     res.json({ user });
   })

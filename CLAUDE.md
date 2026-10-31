@@ -38,16 +38,17 @@ There is no test framework configured.
 
   | File | Endpoints |
   |---|---|
-  | `routes/catalog.js` | `GET /api/catalog` (active products, public) |
-  | `routes/auth.js` | `POST /api/auth/register` (customers), `POST /api/auth/login` (any role), `GET/PUT /api/auth/me`, `POST /api/auth/password` |
+  | `routes/catalog.js` | `GET /api/catalog` (active products + brands + `version`, public), `GET /api/catalog/version` (change fingerprint) |
+  | `routes/auth.js` | `POST /api/auth/register` (customers), `POST /api/auth/login` (any role), `GET/PUT /api/auth/me`, `POST /api/auth/password`, `POST/DELETE /api/auth/me/photo` (profile photo, 2 MB, saved to `server/uploads/avatars/` under a random name; the old file is deleted), `POST /api/auth/forgot`, `GET/POST /api/auth/reset` (forgot password, any role) |
   | `routes/orders.js` | `POST /api/orders` (customers only), `GET /api/orders/mine` |
-  | `routes/bookings.js` | `GET /api/bookings/slots?date=` (public), `POST /api/bookings` (customers; multipart with up to 3 `photos`), `GET /api/bookings/mine`, `POST /api/bookings/:code/cancel` (only while Booked) |
+  | `routes/bookings.js` | `GET /api/bookings/slots?date=&kind=stringing\|repair` (public), `GET /api/bookings/strings` (public), `POST /api/bookings` (customers; stringing with drop-off + `pickupDate`, or a repair as multipart with 1–5 `photos` and no date), `GET /api/bookings/mine`, `POST /api/bookings/:code/accept` (accept a repair price + book drop-off/pick-up), `POST /api/bookings/:code/decline`, `POST /api/bookings/:code/cancel` (Awaiting review / Quoted / Booked) |
   | `routes/notifications.js` | `GET /api/notifications` (latest 30 + unread), `POST /api/notifications/read` (`{ ids }` or `{ all: true }`) |
-  | `routes/admin.js` | Every route needs a worker or boss token: staff, orders, bookings (`GET /bookings`, `POST /bookings/:code/status`), products (add / edit / `DELETE`), restock, history, activity |
+  | `routes/admin.js` | Every route needs a worker or boss token: staff, orders, bookings (`GET /bookings`, `POST /bookings/:code/quote` (price or not repairable), `POST /bookings/:code/status`, `POST /bookings/:code/pickup`), strings (`GET/POST /strings`, `PUT/DELETE /strings/:id`), products (add / edit / `DELETE`), restock, history, activity |
 
 - **Auth:**
   - One `users` table for everyone, with `role` customer / worker / boss. One sign-in; the role decides access.
   - `lib/token.js`: HMAC-signed tokens (JWT-like), keyed by `TOKEN_SECRET`. Valid 7 days for customers, 8 h for staff.
+  - **Forgot password** (`routes/auth.js`, table `password_resets`): `/forgot` emails a link `APP_URL/reset-password?token=…` (32 random bytes; only the SHA-256 is stored), valid 30 min, once; a new request voids older links; max 3 per account per 15 min; same answer whether the email exists; locked accounts get nothing. Without SMTP (and not in production) the link is printed in the API terminal. `/reset` sets the password, voids the account's links, emails a "password changed" notice and logs staff resets (type `Staff`). Existing sign-in tokens stay valid until they expire.
   - `lib/password.js`: scrypt password hashes. `lib/http.js`: `requireAuth`, `requireRole(...)`, the `route()` async wrapper, `HttpError`, and validators (`email`, `newPassword`, `money`…).
 - **Role rules are enforced server-side:**
   - Customers place orders; staff can't. Customers get 403 on `/api/admin/*`.
@@ -66,7 +67,9 @@ There is no test framework configured.
 - **Service bookings** (`routes/bookings.js`, `lib/bookings.js`, tables `bookings`, `booking_photos`, `booking_status_history`, `notifications`):
   - Flow `BOOKING_FLOW`: Booked → Received → In progress → Ready → Collected, or Cancelled (staff, with a reason; customers only while Booked). Staff can only move to the next step.
   - `BOOKING_SLOTS` and `SLOT_CAPACITY` (2) live in `src/constants.js` and are shared with the server, as are the `SERVICES` fees (the fee is copied into the booking).
-  - Booking locks the slot's rows (`FOR UPDATE`) so a slot never takes more than `SLOT_CAPACITY`. Sundays, past times and dates more than 60 days ahead are refused.
+  - Two paths. **Stringing** (badminton or tennis, `sport` column) is booked at once with a drop-off slot and a `pickup_date` (same day or later). **Repairs** start as photos with no date: `REPAIR_FLOW` = Awaiting review → Quoted → then `BOOKING_FLOW`. Staff send a price (`quote_amount`, `quote_days`, `quote_note`; `fee` becomes the price) or answer "Not repairable"; the customer accepts (picks drop-off + pick-up at least `quote_days` later → Booked) or declines ("Declined"; staff may send a new price). A price is valid `QUOTE_VALID_DAYS` (7); `quoteExpired()` is computed, not stored. Ended statuses: `BOOKING_ENDED`.
+  - Strings are staff-managed in table `string_options` (sport, name, `is_available`; seeded from `DEFAULT_STRINGS`). Stringing bookings must use a listed, available string for their sport (else 400 / 409); bookings keep the name as text, so renaming or removing a string doesn't touch them.
+  - Booking locks the slot's rows (`FOR UPDATE`) so a slot never takes more than `SLOT_CAPACITY`; stringing and repairs have **separate** capacity. Sundays, past times and dates more than 60 days ahead are refused; pick-up is a day only (no Sunday, within 30 days of drop-off). Staff can move it (`/pickup`, history status "Pick-up changed").
   - Paid at the counter: `extra_charge` can be added when marking Ready/Collected; Collected sets `payment_status = 'Paid'`.
   - Photos go to `server/uploads/bookings/` with random names.
   - Every change writes `booking_status_history` (who, when, note), an `activity_log` row (type `Booking`, staff changes) and, via `notifyCustomer()`, a `notifications` row plus an email.
@@ -76,7 +79,7 @@ There is no test framework configured.
   - The seed is reference data only: `BRANDS` / `CATEGORIES` from `src/data/catalog.js` and `SUPPLIERS` from `src/admin/adminData.js`.
   - Stock lives in `product_variants.stock`. Every change also inserts a `stock_movements` row in the same transaction.
   - Re-running `schema.sql` drops all tables.
-  - Changes for an existing database go in `database/migrations/` (e.g. `002-bookings.sql`), run once as root; `schema.sql` already includes them for fresh installs.
+  - Changes for an existing database go in `database/migrations/` (e.g. `002-bookings.sql`, `003-profile-photo.sql`, `004-repair-quotes.sql`, `005-string-options.sql`, `006-password-resets.sql`), run once as root; `schema.sql` already includes them for fresh installs.
 - **Docker (default database setup):**
   - `docker-compose.yml` runs `mysql:8.0` as container `vse-mysql` on `127.0.0.1:3307`, with data in the `vse-mysql-data` volume. The npm scripts pass `--env-file server/.env`.
   - On first start, the init scripts run in order: `schema.sql`, `seed.sql`, then `database/docker/03-app-user.sql` (cuts `vse_app` back to SELECT/INSERT/UPDATE/DELETE).
@@ -91,13 +94,15 @@ There is no test framework configured.
   - `NavBar`'s `NAV_ITEMS` list must be updated alongside new routes.
 - **Sign-in** (`src/auth/`):
   - `AuthProvider` keeps `{ token, user }` in `localStorage` (`vse_session`) and re-checks it with `/api/auth/me` on load.
-  - `useAuth()` returns `{ user, token, status, login, register, logout, setUser }`. Helpers `isStaff(user)` and `destinationFor(user, next)` live in `AuthContext.js`.
+  - `useAuth()` returns `{ user, token, status, login, register, logout, setUser }`. `user.avatar` is the profile photo URL or null; `<Avatar user size />` (ui.jsx) shows it or the first letter of the name, and `ProfilePhoto.jsx` changes/removes it (customer profile header, staff My account). Helpers `isStaff(user)` and `destinationFor(user, next)` live in `AuthContext.js`.
   - `/account` is the only sign-in page. After signing in or registering, boss and staff always go to `/admin`; customers go back to `?next=` (any page except `/admin` or `/account`), otherwise the homepage.
   - `/admin` sends signed-out visitors to sign in and customers to the homepage. `/profile` sends staff to `/admin`.
   - Role badges: boss = "Admin 1", worker = "Admin 2 · Staff".
 - **Live catalogue:**
   - `src/data/CatalogProvider.jsx` fetches `/api/catalog`, and pages read it with `useCatalog()`: `{ products, status: loading|live|error, reload }`.
   - There is no offline fallback; `OfflineBanner` shows an error when it fails.
+  - It stays live: while the tab is visible it checks `/api/catalog/version` every 10 s (and on focus / tab shown) and reloads only when the fingerprint changes. `catalogVersion()` in `lib/products.js` covers products (count, ids, `updated_at`), stock per option and brands, so any add / edit / hide / remove / restock / sale / price change reaches every open shop page. Product edits always set `updated_at = NOW()` so spec-only edits count too.
+  - Brands: `BRANDS` in `src/data/catalog.js` is only the seed list (incl. Venson, SKU code `VSE`). Staff can type a new brand in the product form (a text box with suggestions); `POST/PUT /api/admin/products` matches it by slug or name (any case) and otherwise inserts it into `brands` (multi-brand supplier) and logs it. `GET /api/catalog` returns `brands`, `useCatalog().brands` is the live list, and `registerBrands()` lets `brandName(slug)` know new names. `brandSlug(name)` is shared with the server.
   - `src/data/catalog.js` only holds `BRANDS`, `CATEGORIES`, `SPORTS` and helpers. Helpers take the list as a parameter: `getProduct(sku, list)`, `relatedProducts(p, n, list)`, `getRecommendation(answers, products)` (returns null when no rackets have `fit`).
   - `src/api.js` is the fetch wrapper. It throws `ApiError` with `status` 0 when the server is unreachable.
 - **Routes → pages** (`src/pages/`):
@@ -107,10 +112,11 @@ There is no test framework configured.
   | `/` | Home (best sellers / new arrivals from `badge`, else latest products) |
   | `/products` | Shop grid with filters |
   | `/products/:sku` | `ProductDetailPage` |
-  | `/booking` | Stringing/repair booking: saved to MySQL, real slot availability, pay at collection |
+  | `/booking` | Two paths: racket stringing (drop-off slot + pick-up day, booked at once) or a repair request (photos only, priced by staff first). Pay at collection |
   | `/recommendation` | Racket quiz |
-  | `/account` | Sign in / register (everyone) |
-  | `/profile` | Customer account: orders, booking History (`?tab=history&booking=CODE`), recommendations, details |
+  | `/account` | Sign in / register (everyone); "Forgot password?" view (also `?mode=forgot`) |
+  | `/reset-password` | Opened from the reset email (`?token=`, removed from the address bar at once): choose a new password, then back to `/account` |
+  | `/profile` | Customer account: orders, booking History (`?tab=history&booking=CODE`; repair prices to accept with a date or decline), recommendations, details |
   | `/admin` | Staff dashboard |
 
 - **Product images:**
@@ -135,19 +141,20 @@ There is no test framework configured.
   - `ProductsSection.jsx` is the **Products & stock** page: the table (stock per option, price, last restocked, history), `RestockModal`, `StockHistoryDrawer`, `RemoveProductModal`, and the add / duplicate / edit form (options, specs, prices, photo, show/hide, racket-quiz `fit`).
     - The quick-add helpers live in `productHelpers.js`: `makeSku` (brand code + model, unique), `sportForCategory`, `optionPresets`, `specTemplate`, `specsWithFit`, `suggestedPrice` and the remembered markup (`vse_markup_percent` in localStorage).
     - A new product's photo is uploaded right after it is created. A duplicate can reuse the original's photo: `POST /api/admin/products` accepts an `image` path, but only one under `/uploads/products/` or `/products/`. `StaffSection.jsx` holds `MyAccountSection` (own password; for the boss also the staff-account card).
-- **Bookings in the admin:** `BookingsSection.jsx` is the staff workshop board (one column per status, one-click "next step", a detail drawer with photos, timeline, note to the customer, extra charge and collection). `store.bookings` comes from `GET /api/admin/bookings`; each booking has `slot` (a Date) added in `useAdminStore`.
+- **Bookings in the admin:** `BookingsSection.jsx` has tabs Photo review (To review / Waiting for customer), Workshop board (one column per status, one-click "next step"), Finished and Strings (`StringsPanel.jsx`: add, rename, available / out-of-stock switch, remove, per sport; store actions `addString` / `updateString` / `removeString`). The drawer shows photos, timeline, the price form (`QuotePanel`), the pick-up date (`PickupPanel`), note, extra charge and collection. `store.bookings` comes from `GET /api/admin/bookings`; `useAdminStore` adds `slot` (a Date, null before a repair is booked) and `pickup`.
+- **`src/components/SchedulePicker.jsx`** is the shared drop-off calendar + time slots + pick-up day picker, used by `BookingPage` (stringing) and the History tab (accepting a repair price).
 - **Customer notifications:** `NavBar` shows a bell for customers (`NotificationBell.jsx`, data from `useNotifications.js`, refreshed every minute and on focus). Links open `/profile?tab=history&booking=CODE`.
 - **Not yet in MySQL:**
   - Complaints: the admin section shows `NotConnectedYet`.
   - Racket recommendation history is in `localStorage` (`vse_recommendations`).
-- **Pages are large and self-contained.** They own their state with `useState` and define helper components at the bottom of the file. Multi-step flows use a stage/step variable, e.g. `BookingPage`'s `stage`: `"form" → "login" (keeps a draft in sessionStorage `vse_booking_draft`) → "confirmed"`.
+- **Pages are large and self-contained.** They own their state with `useState` and define helper components at the bottom of the file. Multi-step flows use a stage/step variable, e.g. `BookingPage`'s `stage`: `"form" → "login" (keeps a draft in sessionStorage `vse_booking_draft`) → "confirmed"`; the stringing / repair path follows the chosen service.
 - **Recommendation engine** (`src/recommendation.js`, no React):
   - 3-step quiz (`QUIZ_STEPS`). Questions can be conditional via `showIf`.
   - Candidate rackets are badminton rackets with `fit` (the `racket_fit` table).
   - Weighted scoring in `scoreRacket()`: each criterion awards up to `max` points, and the match % is the share of all points.
   - To add a question, add it to `QUIZ_STEPS` and give it a criterion in `scoreRacket()`.
 - **Cross-page URL params:**
-  - `/booking?service=stringing&string=…&tension=…` pre-fills the booking form. Values must match `STRING_TYPES` / `TENSIONS` in `BookingPage`.
+  - `/booking?service=stringing&string=…&tension=…` pre-fills the booking form (`service` can be any `SERVICES` id; repairs open the repair path). The string must be an available one in `string_options` (otherwise the page shows a warning); the tension must match `TENSIONS` in `BookingPage`. The booking page loads `/bookings/strings` on open and again on focus / tab shown.
   - `/products?search=…&sport=…&category=…&brand=…` pre-fills the shop filters.
   - `/account?mode=register&next=/path` opens registration and returns afterwards (only same-site paths, never `/admin` for customers).
 - **Use-case references:** comments such as `UC-1 Normal Flow` / `Exception E.1` tie code to the project's use-case specification. Keep them when editing those flows.
@@ -163,7 +170,7 @@ There is no test framework configured.
 - **Icons:** `src/components/Icon.jsx` is an SVG icon component. Add new icons to `ICON_PATHS`; don't use emoji.
 - **Shared UI kit:** `src/components/ui.jsx` provides `Button` (renders a router `Link` when given `to`), `Stepper`, `Field`, `Chip`, `Tabs`, `Logo`, `PageHeader`, `Card`, `IconBadge`, `Badge`, `Callout`, `EmptyState`, `Modal` and `Drawer`. Build pages from these rather than re-styling primitives.
 - All pages use the new theme. The old `COLORS` tokens in `src/constants.js` are unused legacy.
-- `SERVICES` (booking services and fees), `BOOKING_SLOTS`, `SLOT_CAPACITY` and `BOOKING_FLOW` live in `src/constants.js` and are shared by the homepage, the booking page, the admin and the API.
+- `SERVICES` (booking services; stringing's fixed fee, repairs' "from" price), `BOOKING_SLOTS`, `SLOT_CAPACITY`, `BOOKING_FLOW`, `REPAIR_FLOW`, `BOOKING_ENDED`, `QUOTE_VALID_DAYS`, `MAX_REPAIR_PHOTOS`, `isRepairService()`, `STRING_SPORTS` and `DEFAULT_STRINGS` (seed only) live in `src/constants.js` and are shared by the homepage, the booking page, the admin and the API.
 - **CSS that can't be inline** (hover/focus states, animations, `prefers-reduced-motion`, `@media`):
   - Site-wide `ui-*` rules live in `src/components/GlobalStyles.jsx`. `shop-*` rules live in `ShopUI.jsx` / `ShopProvider.jsx`.
   - Page-specific rules live in a `<style>` block at the bottom of the page (`BOOKING_CSS`, `HOME_CSS`, `ACCOUNT_CSS`, `RECOMMENDATION_CSS`, `PRODUCTS_CSS`, `DETAIL_CSS`, `ADMIN_CSS`) with page-prefixed classes (`bk-*`, `hm-*`, `acc-*`, `rc-*`, `pr-*`, `pd-*`, `ad-*`, `pf-*`).

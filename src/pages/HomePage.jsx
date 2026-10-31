@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { SERVICES } from "../constants";
+import { SERVICES, isRepairService } from "../constants";
 import { T, cardStyle, eyebrowStyle, primaryButton, secondaryButton } from "../theme";
 import Icon from "../components/Icon";
 import { IconBadge } from "../components/ui";
@@ -161,7 +161,7 @@ export default function HomePage() {
               {SERVICES.map((s) => (
                 <Link
                   key={s.id}
-                  to="/booking"
+                  to={`/booking?service=${s.id}`}
                   className="hm-service-row"
                   style={{
                     display: "flex",
@@ -179,7 +179,7 @@ export default function HomePage() {
                     <p style={{ margin: "2px 0 0", fontSize: 12, color: T.muted }}>{s.desc}</p>
                   </div>
                   <span style={{ fontSize: 14, fontWeight: 700, color: T.ink, whiteSpace: "nowrap" }}>
-                    RM {s.fee.toFixed(2)}
+                    {isRepairService(s.id) && <span style={{ fontWeight: 500, color: T.muted }}>from </span>}RM {s.fee.toFixed(2)}
                   </span>
                   <Icon name="chevronRight" size={16} style={{ color: T.faint }} />
                 </Link>
@@ -192,7 +192,7 @@ export default function HomePage() {
                 <Icon name="arrowRight" size={18} />
               </Link>
               <p style={{ fontSize: 12, color: T.muted, textAlign: "center", margin: "10px 0 0" }}>
-                Pay when you collect · Max 2 items per hour
+                Pay when you collect · Repairs are priced from your photos
               </p>
             </div>
           </div>
@@ -282,49 +282,6 @@ export default function HomePage() {
         </section>
       )}
 
-      {/* ── Closing CTA ── */}
-      <section style={{ ...sectionStyle, paddingTop: 0, paddingBottom: 0 }}>
-        <div
-          className="hm-cta"
-          style={{
-            borderRadius: 24,
-            padding: "3.5rem 2rem",
-            textAlign: "center",
-            color: "#fff",
-            background: `radial-gradient(600px 240px at 50% 0%, rgba(255,255,255,0.12) 0%, transparent 70%), linear-gradient(135deg, ${T.brand} 0%, ${T.ink} 100%)`,
-          }}
-        >
-          <h2 style={{ fontSize: "clamp(24px, 3.5vw, 32px)", fontWeight: 800, letterSpacing: "-0.02em", margin: "0 0 10px" }}>
-            Ready to book your racket stringing?
-          </h2>
-          <p style={{ fontSize: 16, color: "rgba(255,255,255,0.75)", margin: "0 auto 1.75rem", maxWidth: 460 }}>
-            Choose your string and tension, pick a slot, and drop your racket off at the counter.
-          </p>
-          <Link
-            to="/booking"
-            className="hm-btn-light"
-            style={{ ...primaryButton(false), width: "auto", padding: "14px 28px", background: "#fff", color: T.brand, boxShadow: "none" }}
-          >
-            Book a service
-            <Icon name="arrowRight" size={18} />
-          </Link>
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "center",
-              gap: "1.5rem",
-              flexWrap: "wrap",
-              marginTop: "1.75rem",
-              fontSize: 13,
-              color: "rgba(255,255,255,0.75)",
-            }}
-          >
-            <HeroFact icon="clock" light>Mon – Sat · 11 AM – 7 PM</HeroFact>
-            <HeroFact icon="pin" light>Parit Raja, Batu Pahat</HeroFact>
-          </div>
-        </div>
-      </section>
-
       <style>{HOME_CSS}</style>
     </div>
   );
@@ -400,10 +357,10 @@ function SectionHeader({ eyebrow, title, subtitle }) {
   );
 }
 
-function HeroFact({ icon, light, children }) {
+function HeroFact({ icon, children }) {
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-      <Icon name={icon} size={16} style={{ color: light ? "#fff" : T.brand }} />
+      <Icon name={icon} size={16} style={{ color: T.brand }} />
       {children}
     </span>
   );
@@ -420,9 +377,8 @@ const HOME_CSS = `
   .hm-root a:focus-visible { outline: 2px solid ${T.brand}; outline-offset: 2px; }
 
   .hm-btn-primary:hover { background: ${T.brandHover} !important; }
-  .hm-btn-primary:active, .hm-btn-light:active { transform: translateY(1px); }
+  .hm-btn-primary:active { transform: translateY(1px); }
   .hm-btn-secondary:hover { background: ${T.subtle} !important; border-color: ${T.lineStrong} !important; color: ${T.ink} !important; }
-  .hm-btn-light:hover { background: ${T.brandSoft} !important; }
 
   .hm-service-row:hover { background: ${T.subtle}; }
   .hm-card:hover {
@@ -445,8 +401,5 @@ const HOME_CSS = `
   @media (max-width: 860px) {
     .hm-hero-grid { grid-template-columns: 1fr !important; padding-top: 3rem !important; }
     .hm-products { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
-  }
-  @media (max-width: 640px) {
-    .hm-cta { padding: 2.5rem 1.25rem !important; border-radius: 18px !important; }
   }
 `;

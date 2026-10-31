@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { T } from "../theme";
 import { Badge, Button, Callout, Field } from "../components/ui";
+import ProfilePhoto from "../components/ProfilePhoto";
 import { api } from "../api";
 import { SectionHeader, TableWrap } from "./AdminUI";
 import { fmtDate, relativeDay } from "./format";
@@ -39,7 +40,7 @@ export function MyAccountSection({ user, token, store }) {
 
   return (
     <>
-      <SectionHeader title="My account" subtitle={`${user.name} · ${user.email}`} />
+      <SectionHeader title="My account" subtitle={`${user.name} · ${user.email}`} actions={<ProfilePhoto size={56} color={user.role === "boss" ? T.brand : T.chart} />} />
       <div className="ad-split" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 460px))", gap: "1.5rem", alignItems: "start" }}>
         <TableWrap>
           <form onSubmit={submit} style={{ padding: "1.5rem", display: "flex", flexDirection: "column", gap: 14 }}>

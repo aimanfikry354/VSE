@@ -4,6 +4,7 @@ import "./env.js";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { pool } from "./db.js";
+import { MAX_REPAIR_PHOTOS } from "../src/constants.js";
 import { HttpError } from "./lib/http.js";
 import adminRoutes from "./routes/admin.js";
 import authRoutes from "./routes/auth.js";
@@ -41,8 +42,8 @@ app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
-  if (err.code === "LIMIT_FILE_SIZE") return res.status(400).json({ error: "That photo is too large (product photos up to 2 MB, booking photos up to 5 MB)." });
-  if (err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE") return res.status(400).json({ error: "Too many photos — up to 3 per booking." });
+  if (err.code === "LIMIT_FILE_SIZE") return res.status(400).json({ error: "That photo is too large (product and profile photos up to 2 MB, booking photos up to 5 MB)." });
+  if (err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE") return res.status(400).json({ error: `Too many photos — up to ${MAX_REPAIR_PHOTOS} per repair request.` });
   if (err.type === "entity.parse.failed") return res.status(400).json({ error: "Invalid JSON in request." });
   const hint = databaseHint(err);
   if (hint) console.warn(`⚠  ${hint}`);

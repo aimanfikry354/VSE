@@ -1,7 +1,9 @@
 // One sign-in page for everyone. Customers register here; boss and worker accounts are created by
 // the boss in the admin. After signing in, the account's role decides where you go.
+// "Forgot password?" (also ?mode=forgot) emails a reset link to any account; the link opens /reset-password.
 import { useState } from "react";
-import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { api } from "../api";
 import { destinationFor, useAuth } from "../auth/AuthContext";
 import { T, cardStyle } from "../theme";
 import Icon from "../components/Icon";
@@ -23,9 +25,11 @@ export default function AccountPage() {
   const next = safeNext(searchParams.get("next"));
   const { user, login, register } = useAuth();
   const [isRegister, setIsRegister] = useState(searchParams.get("mode") === "register");
+  const [forgot, setForgot] = useState(searchParams.get("mode") === "forgot");
+  const resetEmail = useLocation().state?.resetEmail; // back here after choosing a new password
   const [form, setForm] = useState({
     name: "",
-    email: "",
+    email: resetEmail || "",
     password: "",
     password_confirmation: "",
     contact_number: "",
@@ -36,6 +40,7 @@ export default function AccountPage() {
 
   function switchMode(register) {
     setIsRegister(register);
+    setForgot(false);
     setError("");
   }
 
@@ -143,114 +148,137 @@ export default function AccountPage() {
 
         {/* Form panel */}
         <div style={{ padding: "2.5rem" }} className="acc-form">
-          <Tabs
-            full
-            tabs={[
-              { id: "signin", label: "Sign In" },
-              { id: "register", label: "Create Account" },
-            ]}
-            active={isRegister ? "register" : "signin"}
-            onChange={(id) => switchMode(id === "register")}
-          />
-
-          <h1 style={{ fontSize: 24, fontWeight: 700, color: T.ink, letterSpacing: "-0.01em", margin: "1.75rem 0 4px" }}>
-            {isRegister ? "Create your account" : "Welcome back"}
-          </h1>
-          <p style={{ fontSize: 14, color: T.muted, margin: "0 0 1.5rem" }}>
-            {isRegister ? "It takes less than a minute." : "Sign in to manage your orders and bookings."}
-          </p>
-
-          {error && (
-            <div style={{ marginBottom: "1rem" }}>
-              <Callout tone="danger" icon="alert">{error}</Callout>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            {isRegister && (
-              <Field
-                label="Full name"
-                icon="user"
-                required
-                placeholder="Enter your name"
-                autoComplete="name"
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
+          {forgot ? (
+            <ForgotPassword initialEmail={form.email} onBack={() => switchMode(false)} />
+          ) : (
+            <>
+              <Tabs
+                full
+                tabs={[
+                  { id: "signin", label: "Sign In" },
+                  { id: "register", label: "Create Account" },
+                ]}
+                active={isRegister ? "register" : "signin"}
+                onChange={(id) => switchMode(id === "register")}
               />
-            )}
 
-            <Field
-              label="Email"
-              icon="mail"
-              required
-              type="email"
-              placeholder="email@example.com"
-              autoComplete="email"
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
-            />
+              <h1 style={{ fontSize: 24, fontWeight: 700, color: T.ink, letterSpacing: "-0.01em", margin: "1.75rem 0 4px" }}>
+                {isRegister ? "Create your account" : "Welcome back"}
+              </h1>
+              <p style={{ fontSize: 14, color: T.muted, margin: "0 0 1.5rem" }}>
+                {isRegister ? "It takes less than a minute." : "Sign in to manage your orders and bookings."}
+              </p>
 
-            {isRegister && (
-              <Field
-                label="Phone number (optional)"
-                icon="phone"
-                type="tel"
-                placeholder="+60 12-345 6789"
-                autoComplete="tel"
-                value={form.contact_number}
-                onChange={(e) => setForm({ ...form, contact_number: e.target.value })}
-              />
-            )}
+              {resetEmail && !isRegister && !error && (
+                <div style={{ marginBottom: "1rem" }}>
+                  <Callout tone="success" icon="check" title="Password changed">
+                    Sign in with your new password.
+                  </Callout>
+                </div>
+              )}
 
-            <Field
-              label="Password"
-              icon="lock"
-              required
-              type="password"
-              placeholder="••••••••"
-              minLength={isRegister ? 8 : undefined}
-              autoComplete={isRegister ? "new-password" : "current-password"}
-              hint={isRegister ? "At least 8 characters, with a letter and a number." : undefined}
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
-            />
+              {error && (
+                <div style={{ marginBottom: "1rem" }}>
+                  <Callout tone="danger" icon="alert">{error}</Callout>
+                </div>
+              )}
 
-            {isRegister && (
-              <Field
-                label="Confirm password"
-                icon="lock"
-                required
-                type="password"
-                placeholder="••••••••"
-                minLength={8}
-                autoComplete="new-password"
-                value={form.password_confirmation}
-                onChange={(e) => setForm({ ...form, password_confirmation: e.target.value })}
-              />
-            )}
+              <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                {isRegister && (
+                  <Field
+                    label="Full name"
+                    icon="user"
+                    required
+                    placeholder="Enter your name"
+                    autoComplete="name"
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  />
+                )}
 
-            <Button type="submit" size="lg" full disabled={loading} iconRight={loading ? undefined : "arrowRight"} style={{ marginTop: 6 }}>
-              {loading ? "Please wait..." : isRegister ? "Create Account" : "Sign In"}
-            </Button>
-          </form>
+                <Field
+                  label="Email"
+                  icon="mail"
+                  required
+                  type="email"
+                  placeholder="email@example.com"
+                  autoComplete="email"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                />
 
-          {/* Sign in / Sign up toggle */}
-          <p style={{ textAlign: "center", fontSize: 14, color: T.muted, margin: "1.25rem 0 0" }}>
-            {isRegister ? "Already have an account?" : "Don't have an account?"}{" "}
-            <button
-              type="button"
-              onClick={() => switchMode(!isRegister)}
-              style={{ background: "none", border: "none", padding: 0, color: T.brand, cursor: "pointer", fontWeight: 600, fontSize: 14 }}
-            >
-              {isRegister ? "Sign In" : "Sign Up"}
-            </button>
-          </p>
+                {isRegister && (
+                  <Field
+                    label="Phone number (optional)"
+                    icon="phone"
+                    type="tel"
+                    placeholder="+60 12-345 6789"
+                    autoComplete="tel"
+                    value={form.contact_number}
+                    onChange={(e) => setForm({ ...form, contact_number: e.target.value })}
+                  />
+                )}
 
-          {!isRegister && (
-            <p style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12, color: T.muted, margin: "1.5rem 0 0", paddingTop: "1rem", borderTop: `1px solid ${T.line}` }}>
-              <Icon name="info" size={15} style={{ marginTop: 1 }} />
-              Staff sign in here too, with the account the shop owner created for you.
-            </p>
+                <Field
+                  label="Password"
+                  icon="lock"
+                  required
+                  type="password"
+                  placeholder="••••••••"
+                  minLength={isRegister ? 8 : undefined}
+                  autoComplete={isRegister ? "new-password" : "current-password"}
+                  hint={isRegister ? "At least 8 characters, with a letter and a number." : undefined}
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                />
+
+                {!isRegister && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgot(true);
+                      setError("");
+                    }}
+                    style={{ ...linkButton, alignSelf: "flex-end", marginTop: -6, fontSize: 13 }}
+                  >
+                    Forgot password?
+                  </button>
+                )}
+
+                {isRegister && (
+                  <Field
+                    label="Confirm password"
+                    icon="lock"
+                    required
+                    type="password"
+                    placeholder="••••••••"
+                    minLength={8}
+                    autoComplete="new-password"
+                    value={form.password_confirmation}
+                    onChange={(e) => setForm({ ...form, password_confirmation: e.target.value })}
+                  />
+                )}
+
+                <Button type="submit" size="lg" full disabled={loading} iconRight={loading ? undefined : "arrowRight"} style={{ marginTop: 6 }}>
+                  {loading ? "Please wait..." : isRegister ? "Create Account" : "Sign In"}
+                </Button>
+              </form>
+
+              {/* Sign in / Sign up toggle */}
+              <p style={{ textAlign: "center", fontSize: 14, color: T.muted, margin: "1.25rem 0 0" }}>
+                {isRegister ? "Already have an account?" : "Don't have an account?"}{" "}
+                <button type="button" onClick={() => switchMode(!isRegister)} style={linkButton}>
+                  {isRegister ? "Sign In" : "Sign Up"}
+                </button>
+              </p>
+
+              {!isRegister && (
+                <p style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12, color: T.muted, margin: "1.5rem 0 0", paddingTop: "1rem", borderTop: `1px solid ${T.line}` }}>
+                  <Icon name="info" size={15} style={{ marginTop: 1 }} />
+                  Staff sign in here too, with the account the shop owner created for you.
+                </p>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -259,6 +287,94 @@ export default function AccountPage() {
     </div>
   );
 }
+
+// UC-1 Alternative Flow: Forgot password — emails a one-time link that works for 30 minutes.
+// Works for every account (customers, staff and the boss). The answer is the same whether or not the email
+// has an account, so the form can't be used to find out who is registered.
+function ForgotPassword({ initialEmail, onBack }) {
+  const [mail, setMail] = useState(initialEmail);
+  const [sent, setSent] = useState(null); // { email, minutes }
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function send(e) {
+    e?.preventDefault();
+    setError("");
+    setLoading(true);
+    try {
+      const res = await api.post("/auth/forgot", { email: mail });
+      setSent({ email: mail.trim(), minutes: res.minutes });
+    } catch (err) {
+      setError(err.status === 0 ? "Can't reach the shop's server right now. Please try again in a moment." : err.message);
+    }
+    setLoading(false);
+  }
+
+  return (
+    <div className="ui-fade">
+      <span style={{ width: 52, height: 52, borderRadius: 14, background: T.brandSoft, color: T.brand, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <Icon name={sent ? "mail" : "lock"} size={24} />
+      </span>
+      <h1 style={{ fontSize: 24, fontWeight: 700, color: T.ink, letterSpacing: "-0.01em", margin: "1.25rem 0 4px" }}>
+        {sent ? "Check your email" : "Forgot your password?"}
+      </h1>
+
+      {sent ? (
+        <>
+          <p style={{ fontSize: 14, color: T.muted, margin: "0 0 1.25rem", lineHeight: 1.6 }}>
+            If <strong style={{ color: T.ink }}>{sent.email}</strong> has an account, we've sent it a link to choose a new password. The link works once, for{" "}
+            {sent.minutes} minutes.
+          </p>
+          <Callout icon="info">Can't find it? Check your spam or junk folder, or send the link again.</Callout>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: "1.5rem" }}>
+            <Button size="lg" full icon="arrowLeft" onClick={onBack}>
+              Back to sign in
+            </Button>
+            <Button variant="secondary" full disabled={loading} onClick={send}>
+              {loading ? "Sending…" : "Send the link again"}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p style={{ fontSize: 14, color: T.muted, margin: "0 0 1.5rem", lineHeight: 1.6 }}>
+            Enter the email you sign in with. We'll email you a link to confirm it's you and choose a new password. This works for customer, staff and admin
+            accounts.
+          </p>
+          {error && (
+            <div style={{ marginBottom: "1rem" }}>
+              <Callout tone="danger" icon="alert">{error}</Callout>
+            </div>
+          )}
+          <form onSubmit={send} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <Field
+              label="Email"
+              icon="mail"
+              required
+              type="email"
+              placeholder="email@example.com"
+              autoComplete="email"
+              autoFocus
+              value={mail}
+              onChange={(e) => setMail(e.target.value)}
+            />
+            <Button type="submit" size="lg" full disabled={loading} iconRight={loading ? undefined : "arrowRight"}>
+              {loading ? "Sending…" : "Send reset link"}
+            </Button>
+          </form>
+          <p style={{ textAlign: "center", fontSize: 14, color: T.muted, margin: "1.25rem 0 0" }}>
+            Remembered it?{" "}
+            <button type="button" onClick={onBack} style={linkButton}>
+              Sign in
+            </button>
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+const linkButton = { background: "none", border: "none", padding: 0, color: T.brand, cursor: "pointer", fontWeight: 600, fontSize: 14 };
 
 // Responsive rules (inline styles can't express these)
 const ACCOUNT_CSS = `

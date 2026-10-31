@@ -297,6 +297,11 @@ export function PriorityBadge({ priority }) {
 }
 
 const BOOKING_TONE = {
+  "Awaiting review": ["warning", "camera"],
+  Quoted: ["info", "tag"],
+  "Not repairable": ["danger", "x"],
+  Declined: ["neutral", "x"],
+  "Price expired": ["warning", "clock"],
   Booked: ["neutral", "calendar"],
   Received: ["info", "package"],
   "In progress": ["warning", "refresh"],
