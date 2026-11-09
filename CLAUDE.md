@@ -39,11 +39,12 @@ There is no test framework configured.
   | File | Endpoints |
   |---|---|
   | `routes/catalog.js` | `GET /api/catalog` (active products + brands + `version`, public), `GET /api/catalog/version` (change fingerprint) |
-  | `routes/auth.js` | `POST /api/auth/register` (customers), `POST /api/auth/login` (any role), `GET/PUT /api/auth/me`, `POST /api/auth/password`, `POST/DELETE /api/auth/me/photo` (profile photo, 2 MB, saved to `server/uploads/avatars/` under a random name; the old file is deleted), `POST /api/auth/forgot`, `GET/POST /api/auth/reset` (forgot password, any role) |
+  | `routes/auth.js` | `POST /api/auth/register` (customers), `POST /api/auth/login` (any role), `GET/PUT /api/auth/me` (name, phone), `POST /api/auth/password`, `POST/DELETE /api/auth/me/photo` (profile photo, 2 MB, saved to `server/uploads/avatars/` under a random name; the old file is deleted), `POST /api/auth/forgot`, `GET/POST /api/auth/reset` (forgot password, any role) |
   | `routes/orders.js` | `POST /api/orders` (customers only), `GET /api/orders/mine` |
   | `routes/bookings.js` | `GET /api/bookings/slots?date=&kind=stringing\|repair` (public), `GET /api/bookings/strings` (public), `POST /api/bookings` (customers; stringing with drop-off + `pickupDate`, or a repair as multipart with 1–5 `photos` and no date), `GET /api/bookings/mine`, `POST /api/bookings/:code/accept` (accept a repair price + book drop-off/pick-up), `POST /api/bookings/:code/decline`, `POST /api/bookings/:code/cancel` (Awaiting review / Quoted / Booked) |
+  | `routes/addresses.js` | Customers only: the address book in `user_addresses`. `GET/POST /api/addresses`, `PUT/DELETE /api/addresses/:id`, `POST /api/addresses/:id/default`. Up to `MAX_ADDRESSES` (5); fields `label`, `line1`, `line2` (optional), `postcode` (5 digits in Malaysia, `postcodeOk()`), `city`, `state`, `country`. The first one is the default; removing the default promotes the oldest other one. Every change copies the default, joined by `formatAddress()`, into `users.address` (what checkout pre-fills) and answers `{ addresses, address }` |
   | `routes/notifications.js` | `GET /api/notifications` (latest 30 + unread), `POST /api/notifications/read` (`{ ids }` or `{ all: true }`) |
-  | `routes/admin.js` | Every route needs a worker or boss token: staff, orders, bookings (`GET /bookings`, `POST /bookings/:code/quote` (price or not repairable), `POST /bookings/:code/status`, `POST /bookings/:code/pickup`), strings (`GET/POST /strings`, `PUT/DELETE /strings/:id`), products (add / edit / `DELETE`), restock, history, activity |
+  | `routes/admin.js` | Every route needs a worker or boss token: staff, orders, bookings (`GET /bookings`, `POST /bookings/:code/quote` (price or not repairable), `POST /bookings/:code/status`, `POST /bookings/:code/pickup`), strings (`GET/POST /strings`, `PUT/DELETE /strings/:id`), products (add / edit / `DELETE`), product photos (`POST /products/:sku/image` replaces the main photo, `POST /products/:sku/images` adds several, `POST /products/:sku/images/:id/main`, `DELETE /products/:sku/images/:id`, `DELETE /products/:sku/image`), restock, history, activity |
 
 - **Auth:**
   - One `users` table for everyone, with `role` customer / worker / boss. One sign-in; the role decides access.
@@ -79,7 +80,7 @@ There is no test framework configured.
   - The seed is reference data only: `BRANDS` / `CATEGORIES` from `src/data/catalog.js` and `SUPPLIERS` from `src/admin/adminData.js`.
   - Stock lives in `product_variants.stock`. Every change also inserts a `stock_movements` row in the same transaction.
   - Re-running `schema.sql` drops all tables.
-  - Changes for an existing database go in `database/migrations/` (e.g. `002-bookings.sql`, `003-profile-photo.sql`, `004-repair-quotes.sql`, `005-string-options.sql`, `006-password-resets.sql`), run once as root; `schema.sql` already includes them for fresh installs.
+  - Changes for an existing database go in `database/migrations/` (e.g. `002-bookings.sql`, `003-profile-photo.sql`, `004-repair-quotes.sql`, `005-string-options.sql`, `006-password-resets.sql`, `007-product-images.sql`, `008-user-addresses.sql`), run once as root; `schema.sql` already includes them for fresh installs.
 - **Docker (default database setup):**
   - `docker-compose.yml` runs `mysql:8.0` as container `vse-mysql` on `127.0.0.1:3307`, with data in the `vse-mysql-data` volume. The npm scripts pass `--env-file server/.env`.
   - On first start, the init scripts run in order: `schema.sql`, `seed.sql`, then `database/docker/03-app-user.sql` (cuts `vse_app` back to SELECT/INSERT/UPDATE/DELETE).
@@ -101,7 +102,7 @@ There is no test framework configured.
 - **Live catalogue:**
   - `src/data/CatalogProvider.jsx` fetches `/api/catalog`, and pages read it with `useCatalog()`: `{ products, status: loading|live|error, reload }`.
   - There is no offline fallback; `OfflineBanner` shows an error when it fails.
-  - It stays live: while the tab is visible it checks `/api/catalog/version` every 10 s (and on focus / tab shown) and reloads only when the fingerprint changes. `catalogVersion()` in `lib/products.js` covers products (count, ids, `updated_at`), stock per option and brands, so any add / edit / hide / remove / restock / sale / price change reaches every open shop page. Product edits always set `updated_at = NOW()` so spec-only edits count too.
+  - It stays live: while the tab is visible it checks `/api/catalog/version` every 10 s (and on focus / tab shown) and reloads only when the fingerprint changes. `catalogVersion()` in `lib/products.js` covers products (count, ids, `updated_at`), stock per option, brands and gallery photos, so any add / edit / hide / remove / restock / sale / price change reaches every open shop page. Product edits always set `updated_at = NOW()` so spec-only edits count too.
   - Brands: `BRANDS` in `src/data/catalog.js` is only the seed list (incl. Venson, SKU code `VSE`). Staff can type a new brand in the product form (a text box with suggestions); `POST/PUT /api/admin/products` matches it by slug or name (any case) and otherwise inserts it into `brands` (multi-brand supplier) and logs it. `GET /api/catalog` returns `brands`, `useCatalog().brands` is the live list, and `registerBrands()` lets `brandName(slug)` know new names. `brandSlug(name)` is shared with the server.
   - `src/data/catalog.js` only holds `BRANDS`, `CATEGORIES`, `SPORTS` and helpers. Helpers take the list as a parameter: `getProduct(sku, list)`, `relatedProducts(p, n, list)`, `getRecommendation(answers, products)` (returns null when no rackets have `fit`).
   - `src/api.js` is the fetch wrapper. It throws `ApiError` with `status` 0 when the server is unreachable.
@@ -116,16 +117,19 @@ There is no test framework configured.
   | `/recommendation` | Racket quiz |
   | `/account` | Sign in / register (everyone); "Forgot password?" view (also `?mode=forgot`) |
   | `/reset-password` | Opened from the reset email (`?token=`, removed from the address bar at once): choose a new password, then back to `/account` |
-  | `/profile` | Customer account: orders, booking History (`?tab=history&booking=CODE`; repair prices to accept with a date or decline), recommendations, details |
+  | `/profile` | Customer account. Tabs: Account details (first and default: details, password, and the address book: cards with Default badge / Edit / Make default / remove, and a step-by-step add/edit modal), Orders (`?tab=orders`), booking History (`?tab=history&booking=CODE`; repair prices to accept with a date or decline), Recommendations |
   | `/admin` | Staff dashboard |
 
 - **Product images:**
   - New products default to `public/products/<SKU>.webp`. Admin uploads go to `server/uploads/products/` and are served at `/uploads/products/…`.
+  - Up to `MAX_PRODUCT_PHOTOS` (8, `src/constants.js`) per product. The main photo stays in `products.image_url` (cards, cart, admin table); the others are rows in `product_images` (`sort_order`). `loadProducts()` returns `images` (main first) and, for admin, `photos` `[{ id, url }]` (the extras). Adding photos makes the first one the main photo when the product has no uploaded one yet. "Make main" swaps the two. Removing a photo deletes its file only when no other product uses it (duplicates share files). Every photo change sets `updated_at = NOW()`.
+  - `ProductDetailPage` shows thumbnails when there is more than one photo, leaves out photos that fail to load, and opens `<Lightbox>` when the photo is clicked: a site-style white card (brand + name, "2 / 5" badge, close button), the photo on a light grey panel with white round arrows, zoom by clicking or − / 100% / + (`ZOOM_STEPS`), ← → keys and thumbnails; Esc or the backdrop closes it. Thumbnails on the page and in the viewer use `thumbStyle(selected)` from `theme.js` (teal border + `brandRing` when selected). The "Click to enlarge" hint is a light badge ("Tap to enlarge" on touch screens).
   - `ProductImage` in `src/shop/ShopUI.jsx` shows a branded placeholder when the file is missing.
 - **Shop state** (`src/shop/`):
   - `ShopProvider.jsx` owns the cart, checkout and toast. It renders the cart drawer, sign-in modal, checkout modal and toast once for the whole app.
   - Only customer accounts can shop: staff get a toast.
   - The sign-in modal calls `login()`. The action that was interrupted (add to cart, buy, open cart) is stored in `sessionStorage` (`vse_pending_action`) and resumed after the account switch remounts the provider.
+  - Checkout loads `/api/addresses` and shows a "Deliver to" list (default picked first, or "Another address" typed for this order only); orders keep the address as text.
   - Checkout posts to `/api/orders` and reloads the catalogue (stock changed).
 - **Shared shop components** (`src/shop/ShopUI.jsx`): `ProductCard`, `ProductImage`, `PriceTag`, `StockBadge`, `VariantPicker`, `QtyStepper`.
 - **Admin area** (`/admin` → `src/pages/AdminPage.jsx`, modules in `src/admin/`):
@@ -140,14 +144,14 @@ There is no test framework configured.
   - `AdminUI.jsx` holds the stat tiles, `ColumnChart` / `BarList` (single series, `T.chart` colour), status badges, table cells and `NotConnectedYet`.
   - `ProductsSection.jsx` is the **Products & stock** page: the table (stock per option, price, last restocked, history), `RestockModal`, `StockHistoryDrawer`, `RemoveProductModal`, and the add / duplicate / edit form (options, specs, prices, photo, show/hide, racket-quiz `fit`).
     - The quick-add helpers live in `productHelpers.js`: `makeSku` (brand code + model, unique), `sportForCategory`, `optionPresets`, `specTemplate`, `specsWithFit`, `suggestedPrice` and the remembered markup (`vse_markup_percent` in localStorage).
-    - A new product's photo is uploaded right after it is created. A duplicate can reuse the original's photo: `POST /api/admin/products` accepts an `image` path, but only one under `/uploads/products/` or `/products/`. `StaffSection.jsx` holds `MyAccountSection` (own password; for the boss also the staff-account card).
+    - The form's Photos section is a grid (Main label, Make main, Remove, "Add photos" with several files). A new product's photos are uploaded right after it is created; an existing product's changes are saved at once (`uploadImages` / `makeMainImage` / `removeImage` in the store). A duplicate can reuse the original's photos: `POST /api/admin/products` accepts an `image` path and an `images` list, but only paths under `/uploads/products/` or `/products/`. `StaffSection.jsx` holds `MyAccountSection` (own password; for the boss also the staff-account card).
 - **Bookings in the admin:** `BookingsSection.jsx` has tabs Photo review (To review / Waiting for customer), Workshop board (one column per status, one-click "next step"), Finished and Strings (`StringsPanel.jsx`: add, rename, available / out-of-stock switch, remove, per sport; store actions `addString` / `updateString` / `removeString`). The drawer shows photos, timeline, the price form (`QuotePanel`), the pick-up date (`PickupPanel`), note, extra charge and collection. `store.bookings` comes from `GET /api/admin/bookings`; `useAdminStore` adds `slot` (a Date, null before a repair is booked) and `pickup`.
 - **`src/components/SchedulePicker.jsx`** is the shared drop-off calendar + time slots + pick-up day picker, used by `BookingPage` (stringing) and the History tab (accepting a repair price).
 - **Customer notifications:** `NavBar` shows a bell for customers (`NotificationBell.jsx`, data from `useNotifications.js`, refreshed every minute and on focus). Links open `/profile?tab=history&booking=CODE`.
 - **Not yet in MySQL:**
   - Complaints: the admin section shows `NotConnectedYet`.
   - Racket recommendation history is in `localStorage` (`vse_recommendations`).
-- **Pages are large and self-contained.** They own their state with `useState` and define helper components at the bottom of the file. Multi-step flows use a stage/step variable, e.g. `BookingPage`'s `stage`: `"form" → "login" (keeps a draft in sessionStorage `vse_booking_draft`) → "confirmed"`; the stringing / repair path follows the chosen service.
+- **Pages are large and self-contained.** They own their state with `useState` and define helper components at the bottom of the file. Multi-step flows use a stage/step variable, e.g. `BookingPage`'s `stage`: `"form" → "login" → "confirmed"`. Before sending a signed-out customer to sign in, `src/bookingDraft.js` keeps everything they entered: the choices (incl. the stringing drop-off time) in sessionStorage `vse_booking_draft`, and repair photos as files in IndexedDB (`vse_booking`). It is read without removing (StrictMode runs initialisers twice), kept for 3 hours, and cleared when the booking is sent or the form reset; the page then shows a "Welcome back" callout; the stringing / repair path follows the chosen service.
 - **Recommendation engine** (`src/recommendation.js`, no React):
   - 3-step quiz (`QUIZ_STEPS`). Questions can be conditional via `showIf`.
   - Candidate rackets are badminton rackets with `fit` (the `racket_fit` table).
@@ -168,9 +172,9 @@ There is no test framework configured.
   - `cardStyle`, `eyebrowStyle`, `primaryButton()` and `secondaryButton`.
   - Use these tokens instead of new hex values.
 - **Icons:** `src/components/Icon.jsx` is an SVG icon component. Add new icons to `ICON_PATHS`; don't use emoji.
-- **Shared UI kit:** `src/components/ui.jsx` provides `Button` (renders a router `Link` when given `to`), `Stepper`, `Field`, `Chip`, `Tabs`, `Logo`, `PageHeader`, `Card`, `IconBadge`, `Badge`, `Callout`, `EmptyState`, `Modal` and `Drawer`. Build pages from these rather than re-styling primitives.
+- **Shared UI kit:** `src/components/ui.jsx` provides `Button` (renders a router `Link` when given `to`), `Stepper`, `Field`, `Chip`, `Tabs`, `Logo`, `PageHeader`, `Card`, `IconBadge`, `Badge`, `Callout`, `EmptyState`, `Modal`, `Drawer` and `Lightbox` (full-screen photo viewer). Build pages from these rather than re-styling primitives.
 - All pages use the new theme. The old `COLORS` tokens in `src/constants.js` are unused legacy.
-- `SERVICES` (booking services; stringing's fixed fee, repairs' "from" price), `BOOKING_SLOTS`, `SLOT_CAPACITY`, `BOOKING_FLOW`, `REPAIR_FLOW`, `BOOKING_ENDED`, `QUOTE_VALID_DAYS`, `MAX_REPAIR_PHOTOS`, `isRepairService()`, `STRING_SPORTS` and `DEFAULT_STRINGS` (seed only) live in `src/constants.js` and are shared by the homepage, the booking page, the admin and the API.
+- `SERVICES` (booking services; stringing's fixed fee, repairs' "from" price), `BOOKING_SLOTS`, `SLOT_CAPACITY`, `BOOKING_FLOW`, `REPAIR_FLOW`, `BOOKING_ENDED`, `QUOTE_VALID_DAYS`, `MAX_REPAIR_PHOTOS`, `isRepairService()`, `STRING_SPORTS`, `DEFAULT_STRINGS` (seed only) and the address helpers (`MAX_ADDRESSES`, `ADDRESS_LABELS`, `MALAYSIA_STATES`, `DEFAULT_COUNTRY`, `formatAddress()`, `postcodeOk()`) live in `src/constants.js` and are shared by the homepage, the booking page, the admin and the API.
 - **CSS that can't be inline** (hover/focus states, animations, `prefers-reduced-motion`, `@media`):
   - Site-wide `ui-*` rules live in `src/components/GlobalStyles.jsx`. `shop-*` rules live in `ShopUI.jsx` / `ShopProvider.jsx`.
   - Page-specific rules live in a `<style>` block at the bottom of the page (`BOOKING_CSS`, `HOME_CSS`, `ACCOUNT_CSS`, `RECOMMENDATION_CSS`, `PRODUCTS_CSS`, `DETAIL_CSS`, `ADMIN_CSS`) with page-prefixed classes (`bk-*`, `hm-*`, `acc-*`, `rc-*`, `pr-*`, `pd-*`, `ad-*`, `pf-*`).

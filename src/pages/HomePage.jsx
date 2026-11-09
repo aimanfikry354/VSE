@@ -27,7 +27,7 @@ const FEATURES = [
     icon: "shield",
     title: "Order Tracking",
     desc: "Pay at checkout and follow every order's status from your account.",
-    link: "/profile",
+    link: "/profile?tab=orders",
   },
   {
     icon: "bag",

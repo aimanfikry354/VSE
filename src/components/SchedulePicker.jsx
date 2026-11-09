@@ -2,7 +2,7 @@
 // a customer accepts a repair price. Full drop-off times come from GET /api/bookings/slots (stringing and repairs
 // are counted separately). Pick-up is a day only: collect any time in opening hours, at least `minDays` after
 // drop-off. The value is { date: Date|null, time: string|null, pickup: Date|null }.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { BOOKING_SLOTS, SLOT_CAPACITY } from "../constants";
 import { T, eyebrowStyle } from "../theme";
@@ -61,6 +61,20 @@ export default function SchedulePicker({ kind = "stringing", minDays = 0, value,
       .catch(() => setFullSlots([]))
       .finally(() => setSlotsLoading(false));
   }
+
+  // A day already chosen when the picker opens (e.g. restored after signing in): show its full times too
+  const [initialDate] = useState(value.date);
+  useEffect(() => {
+    if (!initialDate) return;
+    let cancelled = false;
+    api.get(`/bookings/slots?date=${isoDay(initialDate)}&kind=${kind}`).then(
+      (d) => !cancelled && setFullSlots(d.full),
+      () => {}
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [initialDate, kind]);
 
   function pickDate(date) {
     onChange({ date, time: null, pickup: pickupOptions(date, minDays)[0] });

@@ -70,14 +70,16 @@ Open a terminal in the project folder (in VS Code: **Terminal → New Terminal**
    - **Products & stock → Add product** to add products and their opening stock (for badminton rackets, fill in the racket-quiz details too).
    - Customers create their own accounts with **Sign In → Create Account**.
 
-### Already set up before service bookings, repair quotes, strings or password resets were added?
-A database created before then is missing the booking tables, the profile photo column, the repair-quote columns, the strings table or the password-reset table. Run the ones you are missing once, in order (your data stays):
+### Already set up before service bookings, repair quotes, strings, password resets or product photo galleries were added?
+A database created before then is missing the booking tables, the profile photo column, the repair-quote columns, the strings table, the password-reset table or the product photos table. Run the ones you are missing once, in order (your data stays):
 ```bash
 docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/002-bookings.sql
 docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/003-profile-photo.sql
 docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/004-repair-quotes.sql
 docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/005-string-options.sql
 docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/006-password-resets.sql
+docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/007-product-images.sql
+docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/008-user-addresses.sql
 ```
 or open each file in Workbench (as root) and run it.
 

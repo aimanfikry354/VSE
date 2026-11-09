@@ -395,6 +395,7 @@ const ADMIN_CSS = `
   .ad-job:hover, .ad-job:focus-visible { box-shadow: 0 6px 18px rgba(15, 23, 42, 0.10) !important; transform: translateY(-1px); }
   .ad-job:focus-visible { outline: 2px solid ${T.brand} !important; outline-offset: 2px; }
   .ad-icon-btn:not(:disabled):hover { background: ${T.subtle} !important; border-color: ${T.lineStrong} !important; }
+  .ad-add-photo:not(:has(input:disabled)):hover { border-color: ${T.brand} !important; color: ${T.brand} !important; background: ${T.brandSoft} !important; }
   .ad-mobile-only { display: none !important; }
 
   @media (max-width: 1000px) {

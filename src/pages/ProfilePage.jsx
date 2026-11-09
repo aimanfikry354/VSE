@@ -1,17 +1,30 @@
-// "My account" for customers: orders, service booking history (with a live status tracker, and repair prices
-// to accept or decline), saved racket recommendations, and account details/password. The tab comes from the
-// URL (?tab=history&booking=CODE), so notification links open the right booking. Staff are sent to the admin.
+// "My account" for customers: account details/password and saved delivery addresses (the first tab; each address
+// is asked for part by part), orders, service booking history (with a live status tracker, and repair prices to accept or
+// decline) and saved racket recommendations. The tab comes from the URL (?tab=history&booking=CODE), so
+// notification links open the right booking. Staff are sent to the admin.
 import { useEffect, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { T, cardStyle, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
-import { Button, Callout, EmptyState, Field, PageHeader, Tabs } from "../components/ui";
+import { Badge, Button, Callout, Chip, EmptyState, Field, Modal, PageHeader, Tabs } from "../components/ui";
 import { api } from "../api";
 import ProfilePhoto from "../components/ProfilePhoto";
 import { isStaff, useAuth } from "../auth/AuthContext";
 import { BookingStatus, OrderStatus } from "../admin/AdminUI";
 import { ORDER_FLOWS } from "../admin/adminData";
-import { BOOKING_ENDED, BOOKING_FLOW, QUOTE_VALID_DAYS, REPAIR_FLOW, SERVICES } from "../constants";
+import {
+  ADDRESS_LABELS,
+  BOOKING_ENDED,
+  BOOKING_FLOW,
+  DEFAULT_COUNTRY,
+  MALAYSIA_STATES,
+  MAX_ADDRESSES,
+  QUOTE_VALID_DAYS,
+  REPAIR_FLOW,
+  SERVICES,
+  formatAddress,
+  postcodeOk,
+} from "../constants";
 import SchedulePicker from "../components/SchedulePicker";
 import { loadSavedRecommendations } from "../recommendation";
 import { money } from "../shop/ShopContext";
@@ -23,9 +36,9 @@ function fmtDate(d) {
 export default function ProfilePage() {
   const { user, token, status } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const TABS = ["orders", "history", "recommendations", "details"];
-  const tab = TABS.includes(searchParams.get("tab")) ? searchParams.get("tab") : "orders";
-  const setTab = (id) => setSearchParams(id === "orders" ? {} : { tab: id }, { replace: true });
+  const TABS = ["details", "orders", "history", "recommendations"];
+  const tab = TABS.includes(searchParams.get("tab")) ? searchParams.get("tab") : "details";
+  const setTab = (id) => setSearchParams(id === "details" ? {} : { tab: id }, { replace: true });
 
   if (status === "checking") return <p style={{ maxWidth: 1100, margin: "3rem auto", padding: "0 1.5rem", color: T.muted }}>Loading…</p>;
   if (!user) return <Navigate to="/account?next=/profile" replace />;
@@ -38,10 +51,10 @@ export default function ProfilePage() {
       <div style={{ marginBottom: "1.5rem" }}>
         <Tabs
           tabs={[
+            { id: "details", label: "Account details", icon: "user" },
             { id: "orders", label: "Orders", icon: "package" },
             { id: "history", label: "History", icon: "calendar" },
             { id: "recommendations", label: "Recommendations", icon: "sparkles" },
-            { id: "details", label: "Account details", icon: "user" },
           ]}
           active={tab}
           onChange={setTab}
@@ -49,10 +62,10 @@ export default function ProfilePage() {
       </div>
 
       <div key={tab} className="ui-fade">
+        {tab === "details" && <DetailsTab />}
         {tab === "orders" && <OrdersTab token={token} />}
         {tab === "history" && <HistoryTab token={token} highlight={searchParams.get("booking")} />}
         {tab === "recommendations" && <RecommendationsTab />}
-        {tab === "details" && <DetailsTab />}
       </div>
     </div>
   );
@@ -603,7 +616,7 @@ function RecommendationsTab() {
 
 function DetailsTab() {
   const { user, token, setUser } = useAuth();
-  const [form, setForm] = useState({ name: user.name, phone: user.phone || "", address: user.address || "" });
+  const [form, setForm] = useState({ name: user.name, phone: user.phone || "" });
   const [msg, setMsg] = useState(null);
   const [saving, setSaving] = useState(false);
   const [pw, setPw] = useState({ current: "", next: "", confirm: "" });
@@ -650,7 +663,6 @@ function DetailsTab() {
         <Field label="Full name" icon="user" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
         <Field label="Email" icon="mail" value={user.email} disabled hint="Contact the shop to change your email." />
         <Field label="Phone number" icon="phone" type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-        <Field multiline rows={3} label="Default delivery address" placeholder="Used to pre-fill checkout" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
         <Button type="submit" icon="check" disabled={saving}>
           {saving ? "Saving…" : "Save details"}
         </Button>
@@ -670,7 +682,349 @@ function DetailsTab() {
         </p>
       </form>
 
-      <style>{`@media (max-width: 760px) { .pf-grid { grid-template-columns: 1fr !important; } }`}</style>
+      <AddressBook />
+
+      <style>{`@media (max-width: 760px) { .pf-grid { grid-template-columns: 1fr !important; } }
+@media (max-width: 420px) { .pf-address-row { grid-template-columns: 1fr !important; } }
+.pf-address-card { transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+.pf-address-card:hover { border-color: ${T.lineStrong} !important; }`}</style>
     </div>
+  );
+}
+
+// ===================================================================
+// Address book: several delivery addresses (up to MAX_ADDRESSES), one default. The default is what
+// checkout fills in first; the others can be picked there too.
+// ===================================================================
+
+function AddressBook() {
+  const { user, token, setUser } = useAuth();
+  const [addresses, setAddresses] = useState(null); // null while loading
+  const [loadError, setLoadError] = useState("");
+  const [editing, setEditing] = useState(null); // null, "new" or an address
+  const [removing, setRemoving] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+  const [msg, setMsg] = useState(null);
+
+  useEffect(() => {
+    api
+      .get("/addresses", { token })
+      .then((d) => setAddresses(d.addresses))
+      .catch((err) => setLoadError(err.message));
+  }, [token]);
+
+  // Every address route answers with the whole list and the default address line
+  function apply(d, text) {
+    setAddresses(d.addresses);
+    if (d.address !== user.address) setUser({ ...user, address: d.address });
+    setMsg(text ? { tone: "success", text } : null);
+  }
+
+  async function makeDefault(a) {
+    setBusyId(a.id);
+    try {
+      apply(await api.post(`/addresses/${a.id}/default`, {}, { token }), `“${a.label}” is now your default address.`);
+    } catch (err) {
+      setMsg({ tone: "danger", text: err.message });
+    }
+    setBusyId(null);
+  }
+
+  async function remove(a) {
+    setBusyId(a.id);
+    try {
+      apply(await api.del(`/addresses/${a.id}`, { token }), `“${a.label}” was removed.`);
+      setRemoving(null);
+    } catch (err) {
+      setMsg({ tone: "danger", text: err.message });
+    }
+    setBusyId(null);
+  }
+
+  const full = addresses && addresses.length >= MAX_ADDRESSES;
+  // Saved before the address book existed, as one line: offer to enter it again in parts
+  const oldAddress = addresses && addresses.length === 0 && user.address ? user.address : null;
+
+  return (
+    <section style={{ ...cardStyle, padding: "1.5rem", gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <div>
+          <p style={eyebrowStyle}>Delivery addresses</p>
+          <p style={{ fontSize: 13, color: T.muted, margin: "4px 0 0" }}>
+            Save up to {MAX_ADDRESSES} addresses, like home and office. Your default is filled in at checkout, and you can pick another there.
+          </p>
+        </div>
+        <Button size="sm" icon="plus" disabled={!addresses || full} onClick={() => setEditing("new")} title={full ? `You can save up to ${MAX_ADDRESSES} addresses` : undefined}>
+          Add address
+        </Button>
+      </div>
+
+      {msg && <Callout tone={msg.tone} icon={msg.tone === "success" ? "check" : "alert"}>{msg.text}</Callout>}
+      {loadError && <Callout tone="danger" icon="alert">{loadError}</Callout>}
+      {oldAddress && (
+        <Callout tone="info" icon="info">
+          Your saved address is “{oldAddress}”. Add it again with <strong>Add address</strong>, one part at a time, so it is complete.
+        </Callout>
+      )}
+
+      {addresses === null && !loadError && <p style={{ color: T.muted, fontSize: 14, margin: 0 }}>Loading your addresses…</p>}
+      {addresses?.length === 0 && !oldAddress && (
+        <EmptyState icon="pin" title="No addresses yet" text="Add your delivery address so checkout is quicker." />
+      )}
+      {addresses?.length > 0 && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12 }}>
+          {addresses.map((a) => (
+            <AddressCard
+              key={a.id}
+              address={a}
+              busy={busyId === a.id}
+              onEdit={() => setEditing(a)}
+              onDefault={() => makeDefault(a)}
+              onRemove={() => setRemoving(a)}
+            />
+          ))}
+        </div>
+      )}
+      {full && <p style={{ fontSize: 12, color: T.muted, margin: 0 }}>You have saved {MAX_ADDRESSES} addresses, the most allowed. Remove one to add another.</p>}
+
+      {editing && (
+        <AddressForm
+          address={editing === "new" ? null : editing}
+          first={addresses?.length === 0}
+          prefill={editing === "new" ? oldAddress : null}
+          onClose={() => setEditing(null)}
+          onSaved={(d, text) => {
+            apply(d, text);
+            setEditing(null);
+          }}
+        />
+      )}
+
+      {removing && (
+        <Modal onClose={() => busyId === null && setRemoving(null)} maxWidth={420}>
+          <h2 style={{ fontSize: 18, fontWeight: 700, color: T.ink, margin: "0 0 8px" }}>Remove “{removing.label}”?</h2>
+          <p style={{ fontSize: 14, color: T.muted, margin: "0 0 6px", lineHeight: 1.5 }}>{removing.full}</p>
+          {removing.isDefault && addresses.length > 1 && (
+            <p style={{ fontSize: 13, color: T.muted, margin: "0 0 6px" }}>This is your default. Your next saved address will become the default.</p>
+          )}
+          <p style={{ fontSize: 13, color: T.muted, margin: "0 0 1.25rem" }}>Orders already sent to this address are not affected.</p>
+          <div style={{ display: "flex", gap: 8 }}>
+            <Button variant="secondary" onClick={() => setRemoving(null)} disabled={busyId !== null} style={{ flex: 1 }}>
+              Keep it
+            </Button>
+            <Button variant="danger" icon="trash" onClick={() => remove(removing)} disabled={busyId !== null} style={{ flex: 1 }}>
+              {busyId !== null ? "Removing…" : "Remove"}
+            </Button>
+          </div>
+        </Modal>
+      )}
+    </section>
+  );
+}
+
+function AddressCard({ address: a, busy, onEdit, onDefault, onRemove }) {
+  return (
+    <div
+      className="pf-address-card"
+      style={{
+        border: `1.5px solid ${a.isDefault ? T.brand : T.line}`,
+        borderRadius: 14,
+        padding: "14px 16px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 10,
+        background: T.surface,
+        opacity: busy ? 0.6 : 1,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <Icon name="pin" size={16} style={{ color: T.brand }} />
+        <strong style={{ fontSize: 15, color: T.ink }}>{a.label}</strong>
+        {a.isDefault && <Badge tone="brand" icon="check">Default</Badge>}
+      </div>
+      <p style={{ margin: 0, fontSize: 14, color: T.text, lineHeight: 1.55, flex: 1 }}>
+        {a.line1}
+        {a.line2 && <><br />{a.line2}</>}
+        <br />
+        {a.postcode} {a.city}, {a.state}
+        <br />
+        {a.country}
+      </p>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <Button size="sm" variant="secondary" icon="pencil" onClick={onEdit} disabled={busy}>
+          Edit
+        </Button>
+        {!a.isDefault && (
+          <Button size="sm" variant="ghost" icon="check" onClick={onDefault} disabled={busy}>
+            Make default
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" icon="trash" onClick={onRemove} disabled={busy} aria-label={`Remove ${a.label}`} title="Remove" style={{ marginLeft: "auto", color: T.danger }} />
+      </div>
+    </div>
+  );
+}
+
+// Add or edit one address, part by part (numbered steps)
+function AddressForm({ address, first, prefill, onClose, onSaved }) {
+  const { token } = useAuth();
+  const [addr, setAddr] = useState(() => ({
+    label: address?.label ?? (first ? "Home" : ""),
+    line1: address?.line1 ?? "",
+    line2: address?.line2 ?? "",
+    postcode: address?.postcode ?? "",
+    city: address?.city ?? "",
+    state: address?.state ?? "",
+    country: address?.country ?? DEFAULT_COUNTRY,
+    isDefault: address?.isDefault ?? first,
+  }));
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const setPart = (key) => (e) => setAddr({ ...addr, [key]: key === "postcode" ? e.target.value.toUpperCase() : e.target.value });
+  const inMalaysia = addr.country.trim().toLowerCase() === DEFAULT_COUNTRY.toLowerCase();
+  const preview = addr.line1.trim() ? formatAddress(addr) : "";
+  const customLabel = !ADDRESS_LABELS.includes(addr.label);
+
+  async function save(e) {
+    e.preventDefault();
+    setError("");
+    if (!addr.label.trim()) return setError("Give this address a name, e.g. Home or Office.");
+    if (!addr.line1.trim() || !addr.postcode.trim() || !addr.city.trim() || !addr.state.trim() || !addr.country.trim()) {
+      return setError("Please fill in every step except the area, which is optional.");
+    }
+    if (!postcodeOk(addr.postcode, addr.country)) return setError(inMalaysia ? "A Malaysian postcode has 5 digits, e.g. 86400." : "Enter a valid postcode.");
+    setSaving(true);
+    try {
+      const d = address ? await api.put(`/addresses/${address.id}`, addr, { token }) : await api.post("/addresses", addr, { token });
+      onSaved(d, address ? `“${addr.label.trim()}” was updated.` : `“${addr.label.trim()}” was added to your addresses.`);
+    } catch (err) {
+      setError(err.message);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal onClose={() => !saving && onClose()} maxWidth={560}>
+      <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <div style={{ paddingRight: 36 }}>
+          <h2 style={{ fontSize: 19, fontWeight: 700, color: T.ink, margin: 0 }}>{address ? "Edit address" : "Add a delivery address"}</h2>
+          <p style={{ fontSize: 13, color: T.muted, margin: "4px 0 0" }}>Fill it in step by step so your parcel reaches you.</p>
+        </div>
+        {prefill && (
+          <Callout tone="info" icon="info">
+            Your old saved address: “{prefill}”
+          </Callout>
+        )}
+        {error && <Callout tone="danger" icon="alert">{error}</Callout>}
+
+        <div>
+          <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: T.ink, marginBottom: 8 }}>
+            <AddressStep n={1}>Name this address</AddressStep>
+          </span>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {ADDRESS_LABELS.map((l) => (
+              <Chip key={l} selected={addr.label === l} onClick={() => setAddr({ ...addr, label: l })}>
+                {l}
+              </Chip>
+            ))}
+            <Chip selected={customLabel} onClick={() => !customLabel && setAddr({ ...addr, label: "" })}>
+              Other
+            </Chip>
+          </div>
+          {customLabel && (
+            <Field
+              placeholder="e.g. Hostel, Mum's house"
+              maxLength={40}
+              value={addr.label}
+              onChange={(e) => setAddr({ ...addr, label: e.target.value })}
+              style={{ marginTop: 10 }}
+              aria-label="Address name"
+            />
+          )}
+        </div>
+        <Field
+          label={<AddressStep n={2}>House / unit number and street</AddressStep>}
+          placeholder="e.g. No. 48, Jalan SR 1/1C"
+          autoComplete="address-line1"
+          value={addr.line1}
+          onChange={setPart("line1")}
+        />
+        <Field
+          label={<AddressStep n={3} optional>Area, taman or building</AddressStep>}
+          placeholder="e.g. Taman Saujana Rawang"
+          autoComplete="address-line2"
+          value={addr.line2}
+          onChange={setPart("line2")}
+        />
+        <div className="pf-address-row" style={{ display: "grid", gridTemplateColumns: "minmax(0, 0.8fr) minmax(0, 1.2fr)", gap: 12 }}>
+          <Field
+            label={<AddressStep n={4}>Postcode</AddressStep>}
+            placeholder={inMalaysia ? "e.g. 48000" : "Postcode"}
+            autoComplete="postal-code"
+            inputMode={inMalaysia ? "numeric" : "text"}
+            maxLength={inMalaysia ? 5 : 10}
+            hint={inMalaysia ? "5 digits" : undefined}
+            value={addr.postcode}
+            onChange={setPart("postcode")}
+          />
+          <Field label={<AddressStep n={5}>City / town</AddressStep>} placeholder="e.g. Rawang" autoComplete="address-level2" value={addr.city} onChange={setPart("city")} />
+        </div>
+        <div className="pf-address-row" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
+          <Field
+            label={<AddressStep n={6}>State</AddressStep>}
+            placeholder={inMalaysia ? "Choose or type" : "State / region"}
+            autoComplete="address-level1"
+            list={inMalaysia ? "pf-states" : undefined}
+            value={addr.state}
+            onChange={setPart("state")}
+          />
+          <Field label={<AddressStep n={7}>Country</AddressStep>} autoComplete="country-name" value={addr.country} onChange={setPart("country")} />
+        </div>
+        <datalist id="pf-states">
+          {MALAYSIA_STATES.map((s) => (
+            <option key={s} value={s} />
+          ))}
+        </datalist>
+
+        {preview && (
+          <div style={{ background: T.subtle, border: `1px solid ${T.line}`, borderRadius: 12, padding: "10px 14px", fontSize: 13, color: T.text, lineHeight: 1.5 }}>
+            <span style={{ display: "block", fontSize: 12, fontWeight: 600, color: T.muted, marginBottom: 2 }}>Shown at checkout as</span>
+            {preview}
+          </div>
+        )}
+
+        {!(address?.isDefault || first) && (
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: T.text, cursor: "pointer" }}>
+            <input type="checkbox" checked={addr.isDefault} onChange={(e) => setAddr({ ...addr, isDefault: e.target.checked })} style={{ width: 16, height: 16, accentColor: T.brand }} />
+            Make this my default address
+          </label>
+        )}
+
+        <div style={{ display: "flex", gap: 8 }}>
+          <Button variant="secondary" onClick={onClose} disabled={saving} style={{ flex: 1 }}>
+            Cancel
+          </Button>
+          <Button type="submit" icon="check" disabled={saving} style={{ flex: 1 }}>
+            {saving ? "Saving…" : address ? "Save changes" : "Save address"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+// A numbered label for one part of the address
+function AddressStep({ n, optional, children }) {
+  return (
+    <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <span
+        aria-hidden="true"
+        style={{ width: 20, height: 20, borderRadius: "50%", background: T.brandSoft, color: T.brand, fontSize: 11, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}
+      >
+        {n}
+      </span>
+      {children}
+      {optional && <span style={{ fontWeight: 400, color: T.muted }}>(optional)</span>}
+    </span>
   );
 }

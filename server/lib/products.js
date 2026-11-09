@@ -26,6 +26,7 @@ export async function loadProducts(db, { admin = false, sku = null } = {}) {
   const [variants] = await db.query("SELECT id, product_id, label, stock FROM product_variants WHERE product_id IN (?) ORDER BY sort_order, id", [ids]);
   const [specs] = await db.query("SELECT product_id, label, value FROM product_specs WHERE product_id IN (?) ORDER BY sort_order, id", [ids]);
   const [fits] = await db.query("SELECT * FROM racket_fit WHERE product_id IN (?)", [ids]);
+  const [photos] = await db.query("SELECT id, product_id, url FROM product_images WHERE product_id IN (?) ORDER BY sort_order, id", [ids]);
 
   let lastRestocked = {};
   if (admin) {
@@ -42,6 +43,7 @@ export async function loadProducts(db, { admin = false, sku = null } = {}) {
   const group = (list) => list.reduce((acc, x) => ((acc[x.product_id] ||= []).push(x), acc), {});
   const variantsBy = group(variants);
   const specsBy = group(specs);
+  const photosBy = group(photos);
   const fitBy = Object.fromEntries(fits.map((f) => [f.product_id, f]));
 
   return rows.map((r) => {
@@ -57,6 +59,8 @@ export async function loadProducts(db, { admin = false, sku = null } = {}) {
       badge: r.badge,
       description: r.description,
       image: r.image_url,
+      // Every photo for the gallery, main photo first
+      images: [r.image_url, ...(photosBy[r.id] || []).map((x) => x.url)].filter(Boolean),
       specs: (specsBy[r.id] || []).map((s) => [s.label, s.value]),
       variants: (variantsBy[r.id] || []).map((v) => (admin ? { id: v.id, label: v.label, stock: v.stock } : { label: v.label, stock: v.stock })),
       fit: fit
@@ -75,6 +79,7 @@ export async function loadProducts(db, { admin = false, sku = null } = {}) {
         costPrice: r.cost_price,
         isActive: Boolean(r.is_active),
         supplierId: r.supplier_id,
+        photos: (photosBy[r.id] || []).map((x) => ({ id: x.id, url: x.url })), // extra photos, with ids to remove / make main
         lastRestocked: lastRestocked[r.id] || null,
       });
     }
@@ -88,5 +93,6 @@ export async function catalogVersion(db) {
   const [[p]] = await db.query("SELECT COUNT(*) AS n, COALESCE(SUM(id), 0) AS ids, COALESCE(MAX(updated_at), 0) AS changed FROM products");
   const [[v]] = await db.query("SELECT COUNT(*) AS n, COALESCE(SUM(stock), 0) AS stock FROM product_variants");
   const [[b]] = await db.query("SELECT COUNT(*) AS n FROM brands");
-  return [p.n, p.ids, new Date(p.changed).getTime() || 0, v.n, v.stock, b.n].join("-");
+  const [[i]] = await db.query("SELECT COUNT(*) AS n, COALESCE(SUM(id), 0) AS ids FROM product_images");
+  return [p.n, p.ids, new Date(p.changed).getTime() || 0, v.n, v.stock, b.n, i.n, i.ids].join("-");
 }

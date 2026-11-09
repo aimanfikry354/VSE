@@ -195,6 +195,26 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     await afterChange({ catalog: true });
   }
 
+  // Gallery photos: add several at once (the first becomes the main photo if there is none yet),
+  // make one the main photo, or remove one. photoId null = the main photo.
+  async function uploadImages(sku, files) {
+    const form = new FormData();
+    for (const f of files) form.append("images", f);
+    await api.upload(`/admin/products/${encodeURIComponent(sku)}/images`, form, opts);
+    await afterChange({ catalog: true });
+  }
+
+  async function makeMainImage(sku, photoId) {
+    await api.post(`/admin/products/${encodeURIComponent(sku)}/images/${photoId}/main`, {}, opts);
+    await afterChange({ catalog: true });
+  }
+
+  async function removeImage(sku, photoId) {
+    const path = photoId == null ? "image" : `images/${photoId}`;
+    await api.del(`/admin/products/${encodeURIComponent(sku)}/${path}`, opts);
+    await afterChange({ catalog: true });
+  }
+
   // --- Staff account (boss) ---
   async function updateStaff(id, patch) {
     await api.put(`/admin/staff/${id}`, patch, opts);
@@ -260,6 +280,9 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     updateString,
     removeString,
     uploadImage,
+    uploadImages,
+    makeMainImage,
+    removeImage,
     updateStaff,
     markRead,
     markAllRead,

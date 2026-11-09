@@ -31,9 +31,9 @@ CREATE DATABASE IF NOT EXISTS vse_sport_centre
 USE vse_sport_centre;
 
 SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS password_resets, string_options, notifications, booking_status_history, booking_photos, bookings,
+DROP TABLE IF EXISTS user_addresses, password_resets, string_options, notifications, booking_status_history, booking_photos, bookings,
   activity_log, price_history, price_change_requests, stock_movements, order_items, orders,
-  racket_fit, product_specs, product_variants, products, categories, brands, suppliers, users, admin_users;
+  racket_fit, product_images, product_specs, product_variants, products, categories, brands, suppliers, users, admin_users;
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- =========================================================================
@@ -51,7 +51,7 @@ CREATE TABLE users (
   password_hash  VARCHAR(255) NOT NULL,
   role           ENUM('customer', 'worker', 'boss') NOT NULL DEFAULT 'customer',
   title          VARCHAR(60),                 -- staff job title, e.g. "Stringer"
-  address        VARCHAR(500),                -- default delivery address (customers)
+  address        VARCHAR(500),                -- default delivery address (customers), from user_addresses, in one line
   avatar_url     VARCHAR(255) NULL,           -- profile photo, /uploads/avatars/<random>.jpg
   is_active      TINYINT(1) NOT NULL DEFAULT 1,
   created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -126,6 +126,17 @@ CREATE TABLE product_specs (
   value       VARCHAR(150) NOT NULL,
   sort_order  INT NOT NULL DEFAULT 0,
   CONSTRAINT fk_specs_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+);
+
+-- Extra product photos shown in the product page gallery. The main photo stays in products.image_url.
+CREATE TABLE product_images (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  product_id  INT NOT NULL,
+  url         VARCHAR(255) NOT NULL,
+  sort_order  INT NOT NULL DEFAULT 0,
+  created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_product_images (product_id, sort_order),
+  CONSTRAINT fk_images_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
 );
 
 -- Attributes used by the racket recommendation engine (badminton rackets only)
@@ -290,6 +301,24 @@ CREATE TABLE password_resets (
   used_at     DATETIME     NULL,
   created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_preset_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- Customers' saved delivery addresses (up to MAX_ADDRESSES each), asked for part by part. One is the default;
+-- it is also kept in users.address as one line, which checkout pre-fills.
+CREATE TABLE user_addresses (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  user_id     INT NOT NULL,
+  label       VARCHAR(40)  NOT NULL,          -- "Home", "Office", ...
+  line1       VARCHAR(150) NOT NULL,          -- house / unit number and street
+  line2       VARCHAR(150) NULL,              -- area / taman / building
+  postcode    VARCHAR(10)  NOT NULL,
+  city        VARCHAR(80)  NOT NULL,
+  state       VARCHAR(60)  NOT NULL,
+  country     VARCHAR(60)  NOT NULL,
+  is_default  TINYINT(1) NOT NULL DEFAULT 0,
+  created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_user_addresses (user_id),
+  CONSTRAINT fk_addresses_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 -- Strings offered for the stringing service. Staff add them and switch them available / out of stock;

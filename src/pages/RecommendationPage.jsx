@@ -501,7 +501,7 @@ function Results({ result, answers, onRetake, onEdit }) {
         <p style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: T.muted, margin: "1rem 0 0" }}>
           <Icon name="check" size={15} style={{ color: T.success }} />
           Saved to your{" "}
-          <Link to="/profile" style={{ color: T.brand, fontWeight: 600 }}>
+          <Link to="/profile?tab=recommendations" style={{ color: T.brand, fontWeight: 600 }}>
             profile
           </Link>{" "}
           recommendation history.

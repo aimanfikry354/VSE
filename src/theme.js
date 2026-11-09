@@ -43,6 +43,23 @@ export const cardStyle = {
   boxShadow: "0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.04)",
 };
 
+// Photo thumbnail button: grey border; teal border + soft ring when selected (like the site's selected chips)
+export function thumbStyle(selected, size = 64) {
+  return {
+    flexShrink: 0,
+    width: size,
+    height: size,
+    padding: 0,
+    borderRadius: 10,
+    overflow: "hidden",
+    background: T.surface,
+    border: `1.5px solid ${selected ? T.brand : T.line}`,
+    boxShadow: selected ? `0 0 0 3px ${T.brandRing}` : "none",
+    cursor: "pointer",
+    transition: "border-color .15s ease, box-shadow .15s ease",
+  };
+}
+
 export const eyebrowStyle = {
   margin: 0,
   fontSize: 11,

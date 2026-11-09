@@ -7,9 +7,9 @@ Customers can browse and buy equipment, book stringing or repair services, and t
 ## Features
 
 **Customers**
-- Browse the shop with filters for sport, category, brand and search, and view product details with options (size, grip, colour), specifications and live stock. Open shop pages update by themselves (within about 10 seconds) when staff add, restock, re-price, hide or remove products.
+- Browse the shop with filters for sport, category, brand and search, and view product details with options (size, grip, colour), specifications, live stock and a photo gallery: click a photo to see it full screen and zoom in. Open shop pages update by themselves (within about 10 seconds) when staff add, restock, re-price, hide or remove products.
 - Add to cart and check out with delivery or in-store pickup. Payment is **simulated**: no real money is taken.
-- Create an account (with a show/hide button on every password box), add a profile photo, track orders and edit account details.
+- Create an account (with a show/hide button on every password box), add a profile photo, track orders, edit account details and keep up to 5 delivery addresses (entered step by step: street, area, postcode, city, state, country), then pick one at checkout.
 - **Forgot password?** on the sign-in page emails a one-time link (valid 30 minutes) to choose a new password. It works for customers, staff and the boss.
 - Take the racket recommendation quiz: a 3-step questionnaire with weighted scoring that suggests matching badminton rackets.
 - **Racket stringing** (badminton or tennis): choose a string (only the ones the shop has in stock) and tension, a drop-off time slot (2 jobs per slot) and a pick-up day. Pay at the counter when you collect.
@@ -21,7 +21,7 @@ Customers can browse and buy equipment, book stringing or repair services, and t
 | Role | Shown as | Can do |
 |---|---|---|
 | Boss | Admin 1 | Overview dashboard, sales report (revenue, profit, best sellers), activity log (including every price change and who made it), control the staff account (set its password, lock or unlock it). **Do staff work** switches to the staff menu without signing out. |
-| Staff | Admin 2 · Staff | Daily tasks, pack and ship orders, a **Service bookings** page (price repairs from their photos or mark them not repairable, a workshop board to move jobs along in one click, change the pick-up date, add a note or extra charge, mark collected and paid, and a **Strings** list per sport to add strings and switch them available / out of stock), and one **Products & stock** page: stock per option, restock, stock and price history, add (quick-add form; pick a brand or type a new one), duplicate, edit (including prices) and remove products. Staff **cannot** see sales figures. |
+| Staff | Admin 2 · Staff | Daily tasks, pack and ship orders, a **Service bookings** page (price repairs from their photos or mark them not repairable, a workshop board to move jobs along in one click, change the pick-up date, add a note or extra charge, mark collected and paid, and a **Strings** list per sport to add strings and switch them available / out of stock), and one **Products & stock** page: stock per option, restock, stock and price history, add (quick-add form; pick a brand or type a new one; up to 8 photos per product), duplicate, edit (including prices and photos) and remove products. Staff **cannot** see sales figures. |
 
 ## Tech stack
 
@@ -99,7 +99,7 @@ server/
 database/
   schema.sql     all tables (generated, don't edit by hand)
   seed.sql       brands, categories and suppliers
-  migrations/    SQL to bring an older database up to date (002-bookings.sql … 006-password-resets.sql)
+  migrations/    SQL to bring an older database up to date (002-bookings.sql … 008-user-addresses.sql)
   SETUP.md       database setup guide
 scripts/         create-env, create-boss (also creates the staff account), export-catalog
 docker-compose.yml   the MySQL 8 container
@@ -107,10 +107,10 @@ docker-compose.yml   the MySQL 8 container
 
 ## Database
 
-There are 19 tables in five groups:
+There are 21 tables in five groups:
 
-- **Users:** `users`, for customers, staff and the boss, with a `role` column; `password_resets` (forgot-password links: only a hash of each link, when it expires and whether it was used).
-- **Catalogue:** `products`, `product_variants` (stock per option), `product_specs`, `brands`, `categories`, `suppliers`, `racket_fit` (quiz data).
+- **Users:** `users`, for customers, staff and the boss, with a `role` column; `user_addresses` (each customer's saved delivery addresses, up to 5, one of them the default); `password_resets` (forgot-password links: only a hash of each link, when it expires and whether it was used).
+- **Catalogue:** `products`, `product_variants` (stock per option), `product_specs`, `product_images` (extra photos for the gallery), `brands`, `categories`, `suppliers`, `racket_fit` (quiz data).
 - **Sales:** `orders`, `order_items` (price and cost copied at the time of sale), `stock_movements` (every stock change).
 - **Services:** `bookings` (stringing and repairs: drop-off slot, pick-up day, the repair price and its status), `booking_photos`, `booking_status_history` (every step, who and when), `string_options` (strings for stringing and whether they're in stock), `notifications` (the customer's bell).
 - **Admin:** `price_history` (every price change and who made it), `activity_log`.

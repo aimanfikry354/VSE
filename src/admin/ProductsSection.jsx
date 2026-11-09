@@ -2,8 +2,10 @@
 // add / duplicate / edit products (including prices) and remove them. Every price change is kept in the
 // price history and the activity log. Stock changes go through Restock so each one is recorded.
 // The add form fills in what it can: SKU from brand + name, sport from category, option presets,
-// spec names per category, a suggested price from cost + markup, and the photo in the same step.
-import { useEffect, useState } from "react";
+// spec names per category, a suggested price from cost + markup, and the photos in the same step
+// (up to MAX_PRODUCT_PHOTOS; the first is the main photo, the rest show in the product page gallery).
+import { useEffect, useRef, useState } from "react";
+import { MAX_PRODUCT_PHOTOS } from "../constants";
 import { T, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
 import { Badge, Button, Callout, Chip, Drawer, EmptyState, Field, Modal, Tabs } from "../components/ui";
@@ -240,15 +242,19 @@ function ProductFormModal({ product, template, store, onClose }) {
     source?.fit ? { ...source.fit, ...source.fit.strengths } : { balance: "", weight: "4U", flex: "", levels: [], power: 3, control: 3, speed: 3 }
   );
   const [moreOpen, setMoreOpen] = useState(!isNew || Boolean(template));
-  const [photo, setPhoto] = useState(null); // { file, url } chosen before saving a new product
+  const [newPhotos, setNewPhotos] = useState([]); // [{ file, url }] chosen before saving a new product; the first is the main photo
   const [reusePhoto, setReusePhoto] = useState(Boolean(template?.image?.startsWith("/uploads/")));
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [uploadMsg, setUploadMsg] = useState("");
+  const [uploadMsg, setUploadMsg] = useState({ text: "", error: false });
 
-  // Free the photo preview when it changes or the form closes
-  useEffect(() => () => photo && URL.revokeObjectURL(photo.url), [photo]);
+  // Free the photo previews when the form closes
+  const previewUrls = useRef(new Set());
+  useEffect(() => {
+    const urls = previewUrls.current;
+    return () => urls.forEach((u) => URL.revokeObjectURL(u));
+  }, []);
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   // Brand: pick a known one or type a new one (added to MySQL when the product is saved)
@@ -288,10 +294,23 @@ function ProductFormModal({ product, template, store, onClose }) {
     });
   }
 
-  function choosePhoto(file) {
-    if (!file) return;
-    setPhoto({ file, url: URL.createObjectURL(file) });
+  function choosePhotos(fileList) {
+    const files = [...(fileList || [])];
+    if (!files.length) return;
+    const room = MAX_PRODUCT_PHOTOS - newPhotos.length;
+    const added = files.slice(0, room).map((file) => ({ file, url: URL.createObjectURL(file) }));
+    added.forEach((p) => previewUrls.current.add(p.url));
+    setNewPhotos((prev) => [...prev, ...added]);
     setReusePhoto(false);
+    setUploadMsg(files.length > room ? { text: `Only ${MAX_PRODUCT_PHOTOS} photos per product — the extra ones were left out.`, error: true } : { text: "", error: false });
+  }
+
+  // New product, before saving: reorder or drop chosen photos
+  function makeNewMain(i) {
+    setNewPhotos((prev) => [prev[i], ...prev.filter((_, j) => j !== i)]);
+  }
+  function dropNewPhoto(i) {
+    setNewPhotos((prev) => prev.filter((_, j) => j !== i));
   }
 
   async function submit(e) {
@@ -321,7 +340,10 @@ function ProductFormModal({ product, template, store, onClose }) {
       payload.price = form.price;
       payload.salePrice = form.salePrice === "" ? null : form.salePrice;
       payload.variants = variants.filter((v) => v.label.trim()).map((v) => ({ label: v.label.trim(), stock: Number(v.stock) || 0 }));
-      if (template && reusePhoto) payload.image = template.image;
+      if (template && reusePhoto) {
+        payload.image = template.image;
+        payload.images = (template.photos || []).map((p) => p.url);
+      }
     } else {
       payload.isActive = form.isActive;
       payload.newVariants = newOptions.map((o) => o.trim()).filter(Boolean);
@@ -337,28 +359,40 @@ function ProductFormModal({ product, template, store, onClose }) {
       setSaving(false);
       return;
     }
-    // The product exists now; upload the photo chosen in the form
-    if (isNew && photo) {
+    // The product exists now; upload the photos chosen in the form (the first one becomes the main photo)
+    if (isNew && newPhotos.length) {
       try {
-        await store.uploadImage(payload.sku, photo.file);
+        await store.uploadImages(payload.sku, newPhotos.map((p) => p.file));
       } catch (err) {
-        window.alert(`${form.name} was saved, but the photo couldn't be uploaded: ${err.message}\nYou can add it with Edit → Upload photo.`);
+        window.alert(`${form.name} was saved, but the photos couldn't be uploaded: ${err.message}\nYou can add them with Edit → Add photos.`);
       }
     }
     onClose();
   }
 
-  async function upload(file) {
-    if (!file) return;
+  // Existing product: every photo change is saved straight away
+  async function photoAction(action, done) {
     setUploading(true);
-    setUploadMsg("");
+    setUploadMsg({ text: "", error: false });
     try {
-      await store.uploadImage(product.sku, file);
-      setUploadMsg("Photo uploaded.");
+      await action();
+      setUploadMsg({ text: done, error: false });
     } catch (err) {
-      setUploadMsg(err.message);
+      setUploadMsg({ text: err.message, error: true });
     }
     setUploading(false);
+  }
+
+  function addPhotos(fileList) {
+    const files = [...(fileList || [])];
+    if (!files.length) return;
+    const n = files.length;
+    photoAction(() => store.uploadImages(product.sku, files), `${n} photo${n === 1 ? "" : "s"} added.`);
+  }
+
+  function removePhoto(photoId) {
+    if (!window.confirm(photoId == null ? "Remove the main photo? The next photo becomes the main one." : "Remove this photo?")) return;
+    photoAction(() => store.removeImage(product.sku, photoId), "Photo removed.");
   }
 
   const title = template ? `Duplicate ${template.name}` : isNew ? "Add a product" : `Edit ${product.name}`;
@@ -509,46 +543,62 @@ function ProductFormModal({ product, template, store, onClose }) {
         </FormSection>
 
         {/* ── Photo ── */}
-        <FormSection title="Photo">
+        <FormSection title="Photos">
           {isNew ? (
-            <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
-              <span style={{ width: 88, height: 88, borderRadius: 12, overflow: "hidden", border: `1px solid ${T.line}`, background: T.subtle }}>
-                {photo ? (
-                  <img src={photo.url} alt="New product" style={{ width: "100%", height: "100%", objectFit: "contain", background: "#fff" }} />
-                ) : (
-                  <ProductImage product={reusePhoto ? template : { name: form.name, brand: brandId, category: form.category, sport: form.sport, image: null }} />
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                {newPhotos.length === 0 && (
+                  <PhotoTile main>
+                    <ProductImage product={reusePhoto ? template : { name: form.name, brand: brandId, category: form.category, sport: form.sport, image: null }} size="sm" />
+                  </PhotoTile>
                 )}
-              </span>
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <label className="ui-btn ui-btn-secondary" style={uploadLabel}>
-                  <Icon name="upload" size={16} />
-                  {photo ? "Choose another photo" : "Choose photo"}
-                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => choosePhoto(e.target.files?.[0])} style={{ display: "none" }} />
-                </label>
-                {template?.image?.startsWith("/uploads/") && !photo && (
-                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: T.text, cursor: "pointer" }}>
-                    <input type="checkbox" checked={reusePhoto} onChange={(e) => setReusePhoto(e.target.checked)} style={{ accentColor: T.brand }} />
-                    Use the same photo as {template.name}
-                  </label>
-                )}
-                <span style={{ fontSize: 12, color: T.muted }}>Optional · square JPG, PNG or WebP, up to 2 MB. Uploaded when you save.</span>
+                {newPhotos.length === 0 &&
+                  reusePhoto &&
+                  (template.photos || []).map((p) => (
+                    <PhotoTile key={p.id}>
+                      <img src={p.url} alt="" style={tileImg} />
+                    </PhotoTile>
+                  ))}
+                {newPhotos.map((p, i) => (
+                  <PhotoTile key={p.url} main={i === 0} onMakeMain={i > 0 ? () => makeNewMain(i) : null} onRemove={() => dropNewPhoto(i)}>
+                    <img src={p.url} alt={`New photo ${i + 1}`} style={tileImg} />
+                  </PhotoTile>
+                ))}
+                {newPhotos.length < MAX_PRODUCT_PHOTOS && <AddPhotosTile onFiles={choosePhotos} />}
               </div>
+              {template?.image?.startsWith("/uploads/") && !newPhotos.length && (
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: T.text, cursor: "pointer" }}>
+                  <input type="checkbox" checked={reusePhoto} onChange={(e) => setReusePhoto(e.target.checked)} style={{ accentColor: T.brand }} />
+                  Use the same photos as {template.name}
+                </label>
+              )}
+              <span style={{ fontSize: 12, color: uploadMsg.error ? T.danger : T.muted }}>
+                {uploadMsg.text ||
+                  `Optional · up to ${MAX_PRODUCT_PHOTOS} photos, square JPG, PNG or WebP, up to 2 MB each. The first is the main photo. Uploaded when you save.`}
+              </span>
             </div>
           ) : (
-            <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
-              <span style={{ width: 88, height: 88, borderRadius: 12, overflow: "hidden", border: `1px solid ${T.line}` }}>
-                <ProductImage product={current} />
-              </span>
-              <div>
-                <label className="ui-btn ui-btn-secondary" style={uploadLabel}>
-                  <Icon name="upload" size={16} />
-                  {uploading ? "Uploading…" : "Upload photo"}
-                  <input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading} onChange={(e) => upload(e.target.files?.[0])} style={{ display: "none" }} />
-                </label>
-                <p style={{ fontSize: 12, color: uploadMsg && uploadMsg !== "Photo uploaded." ? T.danger : T.muted, margin: "6px 0 0" }}>
-                  {uploadMsg || "Square JPG, PNG or WebP, up to 2 MB."}
-                </p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", opacity: uploading ? 0.6 : 1 }}>
+                <PhotoTile main onRemove={current.image && !uploading ? () => removePhoto(null) : null}>
+                  <ProductImage product={current} size="sm" />
+                </PhotoTile>
+                {(current.photos || []).map((p) => (
+                  <PhotoTile
+                    key={p.id}
+                    onMakeMain={uploading ? null : () => photoAction(() => store.makeMainImage(product.sku, p.id), "Main photo changed.")}
+                    onRemove={uploading ? null : () => removePhoto(p.id)}
+                  >
+                    <img src={p.url} alt={`${current.name} photo`} style={tileImg} />
+                  </PhotoTile>
+                ))}
+                {(current.images?.length || 0) < MAX_PRODUCT_PHOTOS && <AddPhotosTile onFiles={addPhotos} disabled={uploading} />}
               </div>
+              <span style={{ fontSize: 12, color: uploadMsg.error ? T.danger : T.muted }}>
+                {uploading
+                  ? "Saving…"
+                  : uploadMsg.text || `Up to ${MAX_PRODUCT_PHOTOS} photos, square JPG, PNG or WebP, up to 2 MB each. Changes are saved straight away.`}
+              </span>
             </div>
           )}
         </FormSection>
@@ -721,19 +771,101 @@ function RemoveButton({ onClick, disabled }) {
   );
 }
 
-const uploadLabel = {
-  display: "inline-flex",
+// One photo in the form's photo grid: a "Main" label on the main photo, and small buttons to make another
+// photo the main one or to remove it
+function PhotoTile({ main = false, onMakeMain, onRemove, children }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 4, width: 96 }}>
+      <span
+        style={{
+          position: "relative",
+          width: 96,
+          height: 96,
+          borderRadius: 12,
+          overflow: "hidden",
+          border: `${main ? 2 : 1}px solid ${main ? T.brand : T.line}`,
+          background: "#fff",
+          boxSizing: "border-box",
+        }}
+      >
+        {children}
+        {main && (
+          <span style={{ position: "absolute", left: 4, top: 4 }}>
+            <Badge tone="brand">Main</Badge>
+          </span>
+        )}
+        {onRemove && (
+          <button type="button" onClick={onRemove} aria-label="Remove photo" title="Remove photo" className="ad-icon-btn" style={tileButton}>
+            <Icon name="trash" size={13} />
+          </button>
+        )}
+      </span>
+      {onMakeMain && (
+        <button type="button" onClick={onMakeMain} style={{ ...linkButton, marginTop: 0, textAlign: "center" }}>
+          Make main
+        </button>
+      )}
+    </div>
+  );
+}
+
+// The "+ Add photos" tile: opens the file picker, several photos at once
+function AddPhotosTile({ onFiles, disabled = false }) {
+  return (
+    <label
+      className="ad-add-photo"
+      style={{
+        width: 96,
+        height: 96,
+        borderRadius: 12,
+        border: `1.5px dashed ${T.lineStrong}`,
+        background: T.subtle,
+        color: T.muted,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 4,
+        fontSize: 12,
+        fontWeight: 600,
+        cursor: disabled ? "not-allowed" : "pointer",
+        boxSizing: "border-box",
+      }}
+    >
+      <Icon name="upload" size={18} />
+      Add photos
+      <input
+        type="file"
+        multiple
+        accept="image/jpeg,image/png,image/webp"
+        disabled={disabled}
+        onChange={(e) => {
+          onFiles(e.target.files);
+          e.target.value = ""; // so the same file can be picked again
+        }}
+        style={{ display: "none" }}
+      />
+    </label>
+  );
+}
+
+const tileImg = { width: "100%", height: "100%", objectFit: "contain", display: "block" };
+
+const tileButton = {
+  position: "absolute",
+  right: 4,
+  top: 4,
+  width: 24,
+  height: 24,
+  display: "flex",
   alignItems: "center",
-  gap: 8,
-  padding: "8px 14px",
-  borderRadius: 10,
+  justifyContent: "center",
   border: `1px solid ${T.line}`,
-  background: T.surface,
-  color: T.text,
-  fontSize: 13,
-  fontWeight: 500,
+  borderRadius: 6,
+  background: "rgba(255, 255, 255, 0.92)",
+  color: T.danger,
   cursor: "pointer",
-  width: "fit-content",
+  padding: 0,
 };
 
 const suggestLink = {

@@ -17,7 +17,8 @@ import { ProductImage, QtyStepper, ShopStyles } from "./ShopUI";
 
 const SST_RATE = 0.06;
 
-const EMPTY_PAYMENT = { delivery: "Delivery", address: "", cardNumber: "", expiry: "", cvv: "", cardName: "" };
+// addressId: the saved address picked for delivery ("other" = typed in here)
+const EMPTY_PAYMENT = { delivery: "Delivery", address: "", addressId: "other", cardNumber: "", expiry: "", cvv: "", cardName: "" };
 
 // What the customer was doing when asked to sign in: { type: "cart" | "buy" | "openCart", sku?, variant?, qty? }
 const PENDING_KEY = "vse_pending_action";
@@ -97,6 +98,7 @@ export default function ShopProvider({ children }) {
   // Checkout (shared by "Buy now" and the cart): { items, source: "buy" | "cart" }
   const [checkout, setCheckout] = useState(null);
   const [paymentForm, setPaymentForm] = useState(EMPTY_PAYMENT);
+  const [savedAddresses, setSavedAddresses] = useState([]); // the customer's address book, offered at checkout
   const [paymentError, setPaymentError] = useState("");
   const [paymentSuccess, setPaymentSuccess] = useState(false);
   const [paymentProcessing, setPaymentProcessing] = useState(false);
@@ -205,6 +207,15 @@ export default function ShopProvider({ children }) {
     setShowCart(false);
     setCheckout({ items, source });
     setPaymentForm({ ...EMPTY_PAYMENT, address: user?.address || "", cardName: user?.name || "" });
+    // Offer the saved addresses and start on the default one (unless they have typed one meanwhile)
+    api
+      .get("/addresses", { token })
+      .then(({ addresses }) => {
+        setSavedAddresses(addresses);
+        const def = addresses.find((a) => a.isDefault);
+        if (def) setPaymentForm((f) => (f.addressId === "other" && f.address === (user?.address || "") ? { ...f, addressId: def.id, address: def.full } : f));
+      })
+      .catch(() => setSavedAddresses([]));
     setPaymentError("");
     setPaymentSuccess(false);
     setPlacedOrder(null);
@@ -443,6 +454,7 @@ export default function ShopProvider({ children }) {
               items={checkout.items}
               form={paymentForm}
               setForm={setPaymentForm}
+              addresses={savedAddresses}
               error={paymentError}
               processing={paymentProcessing}
               onPay={handlePay}
@@ -552,7 +564,7 @@ function OrderItems({ items }) {
   );
 }
 
-function CheckoutForm({ items, form, setForm, error, processing, onPay, onCancel }) {
+function CheckoutForm({ items, form, setForm, addresses, error, processing, onPay, onCancel }) {
   const totals = totalsFor(items);
   return (
     <>
@@ -590,15 +602,36 @@ function CheckoutForm({ items, form, setForm, error, processing, onPay, onCancel
         </div>
 
         {form.delivery === "Delivery" ? (
-          <Field
-            multiline
-            label="Delivery address *"
-            rows={2}
-            placeholder="Enter your full delivery address..."
-            autoComplete="street-address"
-            value={form.address}
-            onChange={(e) => setForm({ ...form, address: e.target.value })}
-          />
+          <div>
+            {addresses.length > 0 && (
+              <div role="radiogroup" aria-label="Deliver to" style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: form.addressId === "other" ? 12 : 0 }}>
+                <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: T.ink }}>Deliver to *</span>
+                {addresses.map((a) => (
+                  <AddressChoice key={a.id} selected={form.addressId === a.id} onSelect={() => setForm({ ...form, addressId: a.id, address: a.full })}>
+                    <strong style={{ color: T.ink }}>{a.label}</strong>
+                    {a.isDefault && <span style={{ fontSize: 12, color: T.muted }}> · Default</span>}
+                    <span style={{ display: "block", fontSize: 13, color: T.muted, marginTop: 2, lineHeight: 1.45 }}>{a.full}</span>
+                  </AddressChoice>
+                ))}
+                <AddressChoice selected={form.addressId === "other"} onSelect={() => setForm({ ...form, addressId: "other", address: "" })}>
+                  <strong style={{ color: T.ink }}>Another address</strong>
+                  <span style={{ display: "block", fontSize: 13, color: T.muted, marginTop: 2 }}>Type it in for this order only</span>
+                </AddressChoice>
+              </div>
+            )}
+            {form.addressId === "other" && (
+              <Field
+                multiline
+                label={addresses.length > 0 ? "Address for this order *" : "Delivery address *"}
+                rows={2}
+                placeholder="House number, street, area, postcode, city, state"
+                autoComplete="street-address"
+                value={form.address}
+                onChange={(e) => setForm({ ...form, address: e.target.value })}
+                hint="Deliver here often? Save it under My account → Account details → Delivery addresses."
+              />
+            )}
+          </div>
         ) : (
           <Callout icon="pin">Collect from VSE Sport Centre, Parit Raja. We'll have it ready once it's packed.</Callout>
         )}
@@ -684,6 +717,47 @@ function CheckoutForm({ items, form, setForm, error, processing, onPay, onCancel
 }
 
 // Shows the order as saved by the server (its totals, not the browser's)
+// One saved address (or "Another address") in the checkout's "Deliver to" list
+function AddressChoice({ selected, onSelect, children }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      style={{
+        display: "flex",
+        alignItems: "flex-start",
+        gap: 10,
+        width: "100%",
+        textAlign: "left",
+        padding: "10px 12px",
+        borderRadius: 12,
+        border: `1.5px solid ${selected ? T.brand : T.line}`,
+        background: selected ? T.brandSoft : T.surface,
+        font: "inherit",
+        fontSize: 14,
+        cursor: "pointer",
+      }}
+    >
+      <span
+        aria-hidden="true"
+        style={{
+          width: 16,
+          height: 16,
+          marginTop: 2,
+          borderRadius: "50%",
+          flexShrink: 0,
+          border: `1.5px solid ${selected ? T.brand : T.lineStrong}`,
+          boxShadow: selected ? `inset 0 0 0 3px ${T.surface}` : "none",
+          background: selected ? T.brand : T.surface,
+        }}
+      />
+      <span style={{ minWidth: 0 }}>{children}</span>
+    </button>
+  );
+}
+
 function CheckoutSuccess({ order, onDone }) {
   const count = order.items.reduce((s, i) => s + i.qty, 0);
   return (
@@ -723,7 +797,7 @@ function CheckoutSuccess({ order, onDone }) {
       </div>
 
       <div style={{ display: "flex", gap: 8 }}>
-        <Button variant="secondary" to="/profile" onClick={onDone} style={{ flex: 1 }}>
+        <Button variant="secondary" to="/profile?tab=orders" onClick={onDone} style={{ flex: 1 }}>
           View my orders
         </Button>
         <Button onClick={onDone} style={{ flex: 1 }}>

@@ -30,6 +30,12 @@ const GLOBAL_CSS = `
   .ui-fade { animation: ui-fade 0.3s ease both; }
   .ui-backdrop { animation: ui-backdrop 0.2s ease both; }
   .ui-pop-in { animation: ui-pop-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.1) both; }
+  .ui-thumb:hover { border-color: ${T.brand} !important; }
+  .ui-lightbox-arrow:hover { background: ${T.subtle} !important; border-color: ${T.lineStrong} !important; color: ${T.ink} !important; }
+  @media (max-width: 640px) {
+    .ui-lightbox { padding: 0.9rem !important; gap: 10px !important; }
+    .ui-lightbox-arrow { width: 36px !important; height: 36px !important; }
+  }
   .ui-drawer { animation: ui-drawer 0.28s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
   .ui-pop { animation: ui-pop 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25) both; }
   @keyframes ui-fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

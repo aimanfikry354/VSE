@@ -1,9 +1,9 @@
 // Shared UI building blocks for the "clean & minimal" theme.
 // Hover/focus/animation rules for the ui-* classes live in GlobalStyles.jsx.
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { T, TONES, cardStyle, eyebrowStyle } from "../theme";
+import { T, TONES, cardStyle, eyebrowStyle, thumbStyle } from "../theme";
 import Icon from "./Icon";
 
 // ---------------------------------------------------------------------------
@@ -649,3 +649,235 @@ export function Drawer({ onClose, title, subtitle, footer, children }) {
     </Overlay>
   );
 }
+
+// Photo viewer in the site's pop-up style: a large white card over the dimmed page, with the product name,
+// a "2 / 5" badge and the usual close button. Arrows / ← → keys / thumbnails switch photo; click the photo
+// (or + / −) to zoom in, move the mouse to look around; Esc, × or the backdrop closes it.
+// `index` / `onIndex` are controlled so the page keeps showing the same photo afterwards.
+const ZOOM_STEPS = [1, 1.5, 2, 3];
+
+export function Lightbox({ images, index, onIndex, alt = "", eyebrow, onClose }) {
+  const [zoom, setZoom] = useState(1);
+  const [origin, setOrigin] = useState({ x: 50, y: 50 }); // % of the photo the zoom centres on
+  const [failed, setFailed] = useState(null);
+  const count = images.length;
+  const src = images[index];
+  const broken = failed === src;
+  useEscape(onClose);
+
+  const show = useCallback(
+    (i) => {
+      setZoom(1);
+      setOrigin({ x: 50, y: 50 });
+      onIndex(i);
+    },
+    [onIndex]
+  );
+
+  useEffect(() => {
+    function onKey(e) {
+      if (count < 2) return;
+      if (e.key === "ArrowLeft") show((index - 1 + count) % count);
+      if (e.key === "ArrowRight") show((index + 1) % count);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [count, index, show]);
+
+  // The page behind doesn't scroll while the viewer is open
+  useEffect(() => {
+    const before = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = before;
+    };
+  }, []);
+
+  function pointer(e) {
+    const r = e.currentTarget.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * 100, y: ((e.clientY - r.top) / r.height) * 100 };
+  }
+
+  function step(dir) {
+    const i = ZOOM_STEPS.indexOf(zoom);
+    setZoom(ZOOM_STEPS[Math.min(Math.max(i + dir, 0), ZOOM_STEPS.length - 1)]);
+  }
+
+  const maxZoom = ZOOM_STEPS[ZOOM_STEPS.length - 1];
+
+  return (
+    <Overlay>
+      <div className="ui-backdrop" onClick={onClose} style={{ ...backdropStyle, display: "flex", alignItems: "center", justifyContent: "center", padding: "1.5rem 1rem" }}>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${alt} photos`}
+          className="ui-pop-in ui-lightbox"
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            ...cardStyle,
+            width: "100%",
+            maxWidth: 1000,
+            height: "100%",
+            maxHeight: 820,
+            padding: "1.25rem",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+            boxShadow: "0 24px 64px rgba(15, 23, 42, 0.24)",
+          }}
+        >
+          {/* Header: brand + name, photo count, close */}
+          <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+            <div style={{ minWidth: 0 }}>
+              {eyebrow && <p style={{ ...eyebrowStyle, color: T.brand }}>{eyebrow}</p>}
+              <h2 style={{ margin: "2px 0 0", fontSize: 18, fontWeight: 700, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{alt}</h2>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+              {count > 1 && (
+                <Badge>
+                  {index + 1} / {count}
+                </Badge>
+              )}
+              <CloseButton onClick={onClose} />
+            </div>
+          </div>
+
+          {/* Photo on the light grey panel */}
+          <div style={{ position: "relative", flex: 1, minHeight: 0, background: T.subtle, border: `1px solid ${T.line}`, borderRadius: 12, overflow: "hidden" }}>
+            <div
+              onClick={(e) => {
+                if (broken) return;
+                if (zoom > 1) setZoom(1);
+                else {
+                  setOrigin(pointer(e));
+                  setZoom(2);
+                }
+              }}
+              onMouseMove={(e) => zoom > 1 && setOrigin(pointer(e))}
+              style={{
+                width: "100%",
+                height: "100%",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: broken ? "default" : zoom > 1 ? "zoom-out" : "zoom-in",
+              }}
+            >
+              {broken ? (
+                <span style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, color: T.muted, fontSize: 14 }}>
+                  <Icon name="camera" size={28} />
+                  This photo isn&apos;t available.
+                </span>
+              ) : (
+                <img
+                  key={src}
+                  src={src}
+                  alt={`${alt} — photo ${index + 1}`}
+                  onError={() => setFailed(src)}
+                  draggable={false}
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "contain",
+                    padding: "4%",
+                    boxSizing: "border-box",
+                    mixBlendMode: "multiply", // white photo backgrounds blend into the grey panel
+                    transform: `scale(${zoom})`,
+                    transformOrigin: `${origin.x}% ${origin.y}%`,
+                    transition: "transform .2s ease",
+                    userSelect: "none",
+                  }}
+                />
+              )}
+            </div>
+            {count > 1 && (
+              <>
+                <LightboxArrow dir="left" onClick={() => show((index - 1 + count) % count)} />
+                <LightboxArrow dir="right" onClick={() => show((index + 1) % count)} />
+              </>
+            )}
+          </div>
+
+          {/* Zoom controls */}
+          {!broken && (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+              <button type="button" className="ui-btn ui-btn-secondary" onClick={() => step(-1)} disabled={zoom === 1} aria-label="Zoom out" style={zoomButton(zoom === 1)}>
+                <Icon name="minus" size={16} />
+              </button>
+              <button
+                type="button"
+                className="ui-btn ui-btn-secondary"
+                onClick={() => setZoom(1)}
+                aria-label="Reset zoom"
+                style={{ ...zoomButton(false), width: "auto", minWidth: 64, padding: "0 12px", fontSize: 13, fontWeight: 600 }}
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button type="button" className="ui-btn ui-btn-secondary" onClick={() => step(1)} disabled={zoom === maxZoom} aria-label="Zoom in" style={zoomButton(zoom === maxZoom)}>
+                <Icon name="plus" size={16} />
+              </button>
+            </div>
+          )}
+
+          {/* Thumbnails */}
+          {count > 1 && (
+            <div style={{ display: "flex", gap: 8, overflowX: "auto", padding: 4, margin: -4, justifyContent: "safe center" }}>
+              {images.map((img, i) => (
+                <button key={img + i} type="button" onClick={() => show(i)} aria-label={`Photo ${i + 1}`} aria-current={i === index} className="ui-thumb" style={thumbStyle(i === index, 60)}>
+                  <img src={img} alt="" style={{ width: "100%", height: "100%", objectFit: "contain", padding: 4, boxSizing: "border-box", display: "block" }} />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </Overlay>
+  );
+}
+
+function LightboxArrow({ dir, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={dir === "left" ? "Previous photo" : "Next photo"}
+      className="ui-lightbox-arrow"
+      style={{
+        position: "absolute",
+        top: "50%",
+        [dir === "left" ? "left" : "right"]: 12,
+        transform: "translateY(-50%)",
+        width: 42,
+        height: 42,
+        borderRadius: 999,
+        border: `1px solid ${T.line}`,
+        background: T.surface,
+        color: T.text,
+        boxShadow: "0 2px 8px rgba(15, 23, 42, 0.12)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        cursor: "pointer",
+        padding: 0,
+      }}
+    >
+      <Icon name={dir === "left" ? "chevronLeft" : "chevronRight"} size={20} />
+    </button>
+  );
+}
+
+const zoomButton = (disabled) => ({
+  width: 36,
+  height: 36,
+  borderRadius: 10,
+  border: `1px solid ${T.line}`,
+  background: T.surface,
+  color: disabled ? T.faint : T.text,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  cursor: disabled ? "not-allowed" : "pointer",
+  padding: 0,
+});

@@ -6,28 +6,44 @@
 //     check them in Admin → Service bookings and send a price; the customer accepts it and picks the drop-off
 //     time and pick-up date in My Profile → History (POST /api/bookings/:code/accept).
 // Staff then move the job along and the customer is notified at every step.
+// Not signed in yet? Everything entered (repair photos too) is kept while they sign in, and the form comes back
+// filled in, ready to send.
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth/AuthContext";
+import { clearDraft, loadDraftPhotos, readDraft, saveDraft, saveDraftPhotos } from "../bookingDraft";
 import { MAX_REPAIR_PHOTOS, SERVICES, isRepairService } from "../constants";
 import { T, cardStyle, eyebrowStyle, primaryButton, secondaryButton } from "../theme";
 import Icon from "../components/Icon";
 import SchedulePicker from "../components/SchedulePicker";
 import { Callout, Chip, Field, IconBadge, Stepper } from "../components/ui";
 
-// Choices kept while the customer signs in (photos can't be kept and are added again)
-const DRAFT_KEY = "vse_booking_draft";
+// Everything the customer entered (repair photos too) is kept while they sign in — see bookingDraft.js
+const loadDraft = () => readDraft((d) => SERVICES.some((s) => s.id === d.serviceId));
 
-function loadDraft() {
-  try {
-    const d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "null");
-    sessionStorage.removeItem(DRAFT_KEY);
-    return d && SERVICES.some((s) => s.id === d.serviceId) ? d : null;
-  } catch {
-    return null;
-  }
+// "2026-11-08" → a local Date, or null when missing or already past (the slot check on the server does the rest)
+function draftDay(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const today = new Date();
+  return d >= new Date(today.getFullYear(), today.getMonth(), today.getDate()) ? d : null;
 }
+
+function restoredSchedule(saved) {
+  const date = draftDay(saved?.date);
+  const pickup = date && draftDay(saved?.pickup);
+  return date ? { date, time: saved.time || null, pickup: pickup && pickup >= date ? pickup : null } : { date: null, time: null, pickup: null };
+}
+
+// A chosen photo: the file plus a preview URL (the file itself is uploaded when the request is sent)
+const photoFrom = (file) => ({
+  id: `${file.name}-${file.size}-${Date.now()}-${Math.random()}`,
+  name: file.name || "photo",
+  url: URL.createObjectURL(file),
+  file,
+});
 
 const MAX_PHOTO_MB = 5;
 const STRINGING = SERVICES.find((s) => s.id === "stringing");
@@ -84,9 +100,11 @@ export default function BookingPage() {
   const [notes, setNotes] = useState(draft?.notes ?? "");
   const [item, setItem] = useState(draft?.item ?? "");
   const [photos, setPhotos] = useState([]); // [{ id, name, url, file }]
+  const [restoringPhotos, setRestoringPhotos] = useState(Boolean(draft?.hasPhotos));
+  const [restored, setRestored] = useState(Boolean(draft)); // show "welcome back, it's all still here"
   const [photoError, setPhotoError] = useState("");
   const [dragOver, setDragOver] = useState(false);
-  const [schedule, setSchedule] = useState({ date: null, time: null, pickup: null });
+  const [schedule, setSchedule] = useState(() => restoredSchedule(draft?.schedule));
   const [strings, setStrings] = useState(null); // [{ id, sport, name, available }] from the API
   const [stringsError, setStringsError] = useState("");
   const [stringsVersion, setStringsVersion] = useState(0); // bump to load the list again
@@ -96,6 +114,21 @@ export default function BookingPage() {
   const [booking, setBooking] = useState(null); // the saved booking from the API
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [savingDraft, setSavingDraft] = useState(false);
+
+  // Repair photos saved before signing in come back from the browser's storage
+  useEffect(() => {
+    if (!draft?.hasPhotos) return;
+    let cancelled = false;
+    loadDraftPhotos().then((files) => {
+      if (cancelled) return;
+      setPhotos(files.slice(0, MAX_REPAIR_PHOTOS).map(photoFrom));
+      setRestoringPhotos(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [draft]);
 
   // The strings on offer, loaded again whenever the customer comes back to the tab (staff may have changed them)
   useEffect(() => {
@@ -185,12 +218,7 @@ export default function BookingPage() {
         error = `Each photo must be under ${MAX_PHOTO_MB} MB.`;
         continue;
       }
-      accepted.push({
-        id: `${file.name}-${file.size}-${Date.now()}-${Math.random()}`,
-        name: file.name,
-        url: URL.createObjectURL(file), // preview; the file itself is uploaded when the request is sent
-        file,
-      });
+      accepted.push(photoFrom(file));
     }
     if (files.length > remaining && !error) error = `Only ${MAX_REPAIR_PHOTOS} photos allowed — extra files were skipped.`;
     setPhotoError(error);
@@ -263,6 +291,8 @@ export default function BookingPage() {
     }
     try {
       const res = await api.upload("/bookings", form, { token });
+      clearDraft();
+      setRestored(false);
       setBooking(res.booking);
       setStage("confirmed");
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -276,17 +306,27 @@ export default function BookingPage() {
     setSubmitting(false);
   }
 
-  // Keep the choices while the customer signs in, then come back here
-  function handleLoginContinue() {
-    try {
-      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ serviceId, sport, stringType, tension, issue, notes, item }));
-    } catch {
-      // storage unavailable: they just choose again
-    }
+  // Keep everything (photos too) while the customer signs in, then come back here and carry on
+  async function handleLoginContinue() {
+    setSavingDraft(true);
+    const hasPhotos = isRepair && photos.length > 0 && (await saveDraftPhotos(photos.map((p) => p.file)));
+    saveDraft({
+      serviceId,
+      sport,
+      stringType,
+      tension,
+      issue,
+      notes,
+      item,
+      hasPhotos,
+      schedule: isRepair || !schedule.date ? null : { date: isoDay(schedule.date), time: schedule.time, pickup: schedule.pickup ? isoDay(schedule.pickup) : null },
+    });
     navigate(`/account?next=${encodeURIComponent("/booking")}`);
   }
 
   function reset() {
+    clearDraft();
+    setRestored(false);
     setStringType("");
     setTension("");
     setIssue("");
@@ -416,10 +456,11 @@ export default function BookingPage() {
           <h2 style={{ ...headingStyle, marginTop: "1rem" }}>Sign in to continue</h2>
           <p style={{ color: T.muted, fontSize: 14, margin: "6px 0 1.5rem", lineHeight: 1.6 }}>
             Sign in or create a customer account so we can save your {isRepair ? "repair request" : "booking"} and notify you.
-            We'll bring you back here with your choices{isRepair ? " (add your photos again)" : " (pick your time again)"}.
+            We&apos;ll bring you straight back here with everything you entered{isRepair ? ", photos included" : ""}, ready to{" "}
+            {isRepair ? "send" : "confirm"}.
           </p>
-          <button className="bk-btn-primary" onClick={handleLoginContinue} style={primaryButton(false)}>
-            Sign in or create an account
+          <button className="bk-btn-primary" onClick={handleLoginContinue} disabled={savingDraft} style={primaryButton(savingDraft)}>
+            {savingDraft ? "One moment…" : "Sign in or create an account"}
             <Icon name="arrowRight" size={18} />
           </button>
           <button className="bk-btn-secondary" onClick={() => setStage("form")} style={{ ...secondaryButton, marginTop: 10 }}>
@@ -438,6 +479,21 @@ export default function BookingPage() {
   function renderForm() {
     return (
       <>
+        {/* Back from signing in: say the form is as they left it */}
+        {restored && isLoggedIn && (
+          <div className="bk-fade" style={{ marginBottom: "1.25rem" }}>
+            <Callout tone="success" icon="check" title={`Welcome back, ${user.name.split(" ")[0]}`}>
+              {isRepair
+                ? restoringPhotos
+                  ? "Bringing back your photos…"
+                  : `Your repair request is just as you left it${photos.length ? `, with your ${photos.length} photo${photos.length === 1 ? "" : "s"}` : ""}. Check it and press Send for review.`
+                : schedule.time
+                  ? "Your booking is just as you left it. Check it and press Confirm booking."
+                  : "Your choices are just as you left them. Pick a drop-off time, then press Confirm booking."}
+            </Callout>
+          </div>
+        )}
+
         {/* Which kind of job: they're booked differently */}
         <div className="bk-paths" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: "1.25rem" }}>
           <PathCard
@@ -481,7 +537,7 @@ export default function BookingPage() {
               {ctaLabel}
               <Icon name="arrowRight" size={18} />
             </button>
-            {isRepair && photos.length === 0 && (
+            {isRepair && photos.length === 0 && !restoringPhotos && (
               <div style={{ marginTop: 12 }}>
                 <Callout tone="warning" icon="camera">
                   Add at least 1 photo so we can check the damage.

@@ -6,14 +6,16 @@
 //                 flow, change the pick-up date, cancel them; the strings offered for stringing (add,
 //                 rename, available / out of stock, remove)
 //   boss        — the staff account (password, lock), the activity log, full order money figures
-import { mkdirSync } from "node:fs";
-import { extname, join } from "node:path";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, unlink } from "node:fs";
+import { basename, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Router } from "express";
 import multer from "multer";
 import { logActivity, pool, withTransaction } from "../db.js";
 import { HttpError, email, isoDate, money, newPassword, positiveInt, requireAuth, requireRole, route, text } from "../lib/http.js";
 import { brandSlug } from "../../src/data/catalog.js";
+import { MAX_PRODUCT_PHOTOS } from "../../src/constants.js";
 import { STRING_SPORTS, isFinished, isRepairService, loadBookings, loadStrings, nextStatus, notifyCustomer } from "../lib/bookings.js";
 import { loadOrders } from "../lib/orders.js";
 import { hashPassword } from "../lib/password.js";
@@ -22,6 +24,8 @@ import { loadProducts } from "../lib/products.js";
 const router = Router();
 
 const SKU_PATTERN = /^[A-Z0-9][A-Z0-9-]{2,39}$/;
+// A photo path that points at a plain file in our own image folders (used when duplicating a product)
+const ownImagePath = (url) => typeof url === "string" && /^\/(uploads\/products|products)\/[A-Za-z0-9._-]+$/.test(url) && !url.includes("..");
 const SPORTS = ["Badminton", "Tennis"];
 const BADGES = ["bestseller", "new"];
 
@@ -532,11 +536,9 @@ router.post(
       stock: Number.isInteger(Number(v.stock)) && Number(v.stock) >= 0 ? Number(v.stock) : 0,
     }));
     if (new Set(variants.map((v) => v.label.toLowerCase())).size !== variants.length) throw new HttpError(400, "Option names must be different.");
-    // A duplicated product may reuse the original's photo; only a plain file in our own image folders is accepted
-    const image =
-      typeof req.body.image === "string" && /^\/(uploads\/products|products)\/[A-Za-z0-9._-]+$/.test(req.body.image) && !req.body.image.includes("..")
-        ? req.body.image
-        : `/products/${sku}.webp`;
+    // A duplicated product may reuse the original's photos; only plain files in our own image folders are accepted
+    const image = ownImagePath(req.body.image) ? req.body.image : `/products/${sku}.webp`;
+    const extraImages = (Array.isArray(req.body.images) ? req.body.images : []).filter(ownImagePath).slice(0, MAX_PRODUCT_PHOTOS - 1);
 
     await withTransaction(async (db) => {
       const [[exists]] = await db.query("SELECT id FROM products WHERE sku = ?", [sku]);
@@ -560,6 +562,9 @@ router.post(
       }
       await writeSpecs(db, productId, f.specs);
       await writeFit(db, productId, f.fit);
+      for (const [i, url] of extraImages.entries()) {
+        await db.query("INSERT INTO product_images (product_id, url, sort_order) VALUES (?, ?, ?)", [productId, url, i + 1]);
+      }
       await logActivity(db, req.user.id, "Product", `Added new product ${f.name} (${sku})`);
     });
     res.status(201).json({ ok: true, sku });
@@ -640,22 +645,148 @@ const ALLOWED_IMAGES = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp"
 const upload = multer({
   storage: multer.diskStorage({
     destination: uploadDir,
-    filename: (req, file, cb) => cb(null, `${req.params.sku.replace(/[^A-Z0-9-]/gi, "")}-${Date.now()}${ALLOWED_IMAGES[file.mimetype] || extname(file.originalname)}`),
+    // SKU + time + a random part, so several photos uploaded together never share a name
+    filename: (req, file, cb) =>
+      cb(null, `${req.params.sku.replace(/[^A-Z0-9-]/gi, "")}-${Date.now()}-${randomBytes(3).toString("hex")}${ALLOWED_IMAGES[file.mimetype] || extname(file.originalname)}`),
   }),
-  limits: { fileSize: 2 * 1024 * 1024 },
+  limits: { fileSize: 2 * 1024 * 1024, files: MAX_PRODUCT_PHOTOS },
   fileFilter: (req, file, cb) => (ALLOWED_IMAGES[file.mimetype] ? cb(null, true) : cb(new HttpError(400, "Upload a JPG, PNG or WebP image."))),
 });
 
+// Deletes uploaded files that no product uses any more (a duplicated product can share its original's photos)
+async function removeUnusedFiles(urls) {
+  for (const url of urls) {
+    if (!url?.startsWith("/uploads/products/")) continue;
+    const [[used]] = await pool.query(
+      "SELECT (SELECT COUNT(*) FROM products WHERE image_url = ?) + (SELECT COUNT(*) FROM product_images WHERE url = ?) AS n",
+      [url, url]
+    );
+    if (!used.n) unlink(join(uploadDir, basename(url)), () => {});
+  }
+}
+
+// The files multer saved for a request that then failed are of no use
+function discardUploads(req) {
+  for (const f of req.files || (req.file ? [req.file] : [])) unlink(f.path, () => {});
+}
+
+// Replace the main photo
 router.post(
   "/products/:sku/image",
   upload.single("image"),
   route(async (req, res) => {
     if (!req.file) throw new HttpError(400, "Choose an image to upload.");
-    const product = await productIdBySku(pool, req.params.sku);
+    const product = await productIdBySku(pool, req.params.sku).catch((err) => {
+      discardUploads(req);
+      throw err;
+    });
     const url = `/uploads/products/${req.file.filename}`;
-    await pool.query("UPDATE products SET image_url = ? WHERE id = ?", [url, product.id]);
+    const [[old]] = await pool.query("SELECT image_url FROM products WHERE id = ?", [product.id]);
+    await pool.query("UPDATE products SET image_url = ?, updated_at = NOW() WHERE id = ?", [url, product.id]);
+    await removeUnusedFiles([old?.image_url]);
     await logActivity(pool, req.user.id, "Product", `Uploaded a new image for ${product.name}`);
     res.json({ ok: true, image: url, file: join("uploads", "products", req.file.filename) });
+  })
+);
+
+// Add photos to the gallery: multipart field "images" (several files). If the product has no uploaded main
+// photo yet, the first one becomes the main photo.
+router.post(
+  "/products/:sku/images",
+  upload.array("images", MAX_PRODUCT_PHOTOS),
+  route(async (req, res) => {
+    const files = req.files || [];
+    if (!files.length) throw new HttpError(400, "Choose at least one photo to upload.");
+    try {
+      await withTransaction(async (db) => {
+        const [[product]] = await db.query("SELECT id, name, image_url FROM products WHERE sku = ? FOR UPDATE", [req.params.sku]);
+        if (!product) throw new HttpError(404, `Product ${req.params.sku} not found.`);
+        const [[{ n, last }]] = await db.query("SELECT COUNT(*) AS n, COALESCE(MAX(sort_order), 0) AS last FROM product_images WHERE product_id = ?", [product.id]);
+        // A main photo that is only the default /products/<SKU>.webp guess may not exist, so it can be replaced
+        const hasMain = product.image_url?.startsWith("/uploads/");
+        const room = MAX_PRODUCT_PHOTOS - n - (hasMain ? 1 : 0);
+        if (files.length > room) {
+          throw new HttpError(400, room > 0 ? `A product can have ${MAX_PRODUCT_PHOTOS} photos. You can add ${room} more.` : `A product can have ${MAX_PRODUCT_PHOTOS} photos. Remove one first.`);
+        }
+        const urls = files.map((f) => `/uploads/products/${f.filename}`);
+        if (!hasMain) await db.query("UPDATE products SET image_url = ? WHERE id = ?", [urls.shift(), product.id]);
+        for (const [i, url] of urls.entries()) {
+          await db.query("INSERT INTO product_images (product_id, url, sort_order) VALUES (?, ?, ?)", [product.id, url, last + i + 1]);
+        }
+        await db.query("UPDATE products SET updated_at = NOW() WHERE id = ?", [product.id]);
+        await logActivity(db, req.user.id, "Product", `Added ${files.length} photo${files.length === 1 ? "" : "s"} to ${product.name}`);
+      });
+    } catch (err) {
+      discardUploads(req);
+      throw err;
+    }
+    res.status(201).json({ ok: true });
+  })
+);
+
+// Make a gallery photo the main photo (the old main photo takes its place in the gallery)
+router.post(
+  "/products/:sku/images/:id/main",
+  route(async (req, res) => {
+    await withTransaction(async (db) => {
+      const [[photo]] = await db.query(
+        `SELECT i.id, i.url, p.id AS product_id, p.name, p.image_url
+           FROM product_images i JOIN products p ON p.id = i.product_id
+          WHERE i.id = ? AND p.sku = ? FOR UPDATE`,
+        [positiveInt(req.params.id, "Photo"), req.params.sku]
+      );
+      if (!photo) throw new HttpError(404, "That photo was not found. Refresh and try again.");
+      if (photo.image_url?.startsWith("/uploads/")) {
+        await db.query("UPDATE product_images SET url = ? WHERE id = ?", [photo.image_url, photo.id]);
+      } else {
+        await db.query("DELETE FROM product_images WHERE id = ?", [photo.id]);
+      }
+      await db.query("UPDATE products SET image_url = ?, updated_at = NOW() WHERE id = ?", [photo.url, photo.product_id]);
+      await logActivity(db, req.user.id, "Product", `Changed the main photo of ${photo.name}`);
+    });
+    res.json({ ok: true });
+  })
+);
+
+// Remove a gallery photo
+router.delete(
+  "/products/:sku/images/:id",
+  route(async (req, res) => {
+    let url;
+    await withTransaction(async (db) => {
+      const [[photo]] = await db.query(
+        `SELECT i.id, i.url, p.id AS product_id, p.name
+           FROM product_images i JOIN products p ON p.id = i.product_id
+          WHERE i.id = ? AND p.sku = ? FOR UPDATE`,
+        [positiveInt(req.params.id, "Photo"), req.params.sku]
+      );
+      if (!photo) throw new HttpError(404, "That photo was not found. Refresh and try again.");
+      await db.query("DELETE FROM product_images WHERE id = ?", [photo.id]);
+      await db.query("UPDATE products SET updated_at = NOW() WHERE id = ?", [photo.product_id]);
+      await logActivity(db, req.user.id, "Product", `Removed a photo from ${photo.name}`);
+      url = photo.url;
+    });
+    await removeUnusedFiles([url]);
+    res.json({ ok: true });
+  })
+);
+
+// Remove the main photo: the first gallery photo takes its place (or the shop shows its placeholder)
+router.delete(
+  "/products/:sku/image",
+  route(async (req, res) => {
+    let old;
+    await withTransaction(async (db) => {
+      const [[product]] = await db.query("SELECT id, name, image_url FROM products WHERE sku = ? FOR UPDATE", [req.params.sku]);
+      if (!product) throw new HttpError(404, `Product ${req.params.sku} not found.`);
+      const [[next]] = await db.query("SELECT id, url FROM product_images WHERE product_id = ? ORDER BY sort_order, id LIMIT 1", [product.id]);
+      if (next) await db.query("DELETE FROM product_images WHERE id = ?", [next.id]);
+      await db.query("UPDATE products SET image_url = ?, updated_at = NOW() WHERE id = ?", [next?.url ?? null, product.id]);
+      await logActivity(db, req.user.id, "Product", `Removed the main photo of ${product.name}`);
+      old = product.image_url;
+    });
+    await removeUnusedFiles([old]);
+    res.json({ ok: true });
   })
 );
 

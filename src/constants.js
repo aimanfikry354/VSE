@@ -42,6 +42,9 @@ export const REPAIR_FLOW = ["Awaiting review", "Quoted", ...BOOKING_FLOW];
 export const QUOTE_VALID_DAYS = 7;
 export const MAX_REPAIR_PHOTOS = 5;
 
+// Photos per product (the main photo + extras in product_images), shown as a gallery on the product page
+export const MAX_PRODUCT_PHOTOS = 8;
+
 // Statuses that end a booking ("Not repairable" is the staff's answer to the photos, "Declined" the customer's to the quote)
 export const BOOKING_ENDED = ["Collected", "Cancelled", "Not repairable", "Declined"];
 
@@ -54,3 +57,26 @@ export const DEFAULT_STRINGS = {
   Badminton: ["Yonex BG65 Titanium", "Yonex BG80", "Ashaway Zymax 69", "Victor VBS-70", "Yonex BG 66 Ultimax"],
   Tennis: ["Luxilon ALU Power", "Babolat RPM Blast", "Yonex Poly Tour Pro", "Wilson Sensation", "Head Lynx Tour"],
 };
+
+// Delivery addresses, asked for part by part in the profile address book (table user_addresses). The default
+// one is also joined into users.address, the one-line text checkout pre-fills; orders keep their own copy.
+export const DEFAULT_COUNTRY = "Malaysia";
+export const MALAYSIA_STATES = [
+  "Johor", "Kedah", "Kelantan", "Melaka", "Negeri Sembilan", "Pahang", "Perak", "Perlis", "Pulau Pinang",
+  "Sabah", "Sarawak", "Selangor", "Terengganu", "W.P. Kuala Lumpur", "W.P. Labuan", "W.P. Putrajaya",
+];
+// Saved delivery addresses per customer (table user_addresses), and the quick labels offered for them
+export const MAX_ADDRESSES = 5;
+export const ADDRESS_LABELS = ["Home", "Office", "Family"];
+
+// "No. 48, Jalan SR 1/1C, Taman Saujana Rawang, 48000 Rawang, Selangor, Malaysia"
+export function formatAddress(a) {
+  const place = [a.postcode, a.city].map((s) => (s || "").trim()).filter(Boolean).join(" ");
+  return [a.line1, a.line2, place, a.state, a.country].map((s) => (s || "").trim()).filter(Boolean).join(", ");
+}
+
+// Malaysian postcodes are 5 digits; other countries get a looser check
+export function postcodeOk(postcode, country) {
+  const p = (postcode || "").trim();
+  return (country || "").trim().toLowerCase() === DEFAULT_COUNTRY.toLowerCase() ? /^\d{5}$/.test(p) : /^[A-Za-z0-9 -]{3,10}$/.test(p);
+}

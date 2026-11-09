@@ -3,7 +3,7 @@
 //   POST /api/auth/register   new customer account
 //   POST /api/auth/login      any role
 //   GET  /api/auth/me         current account
-//   PUT  /api/auth/me         update name / phone / address
+//   PUT  /api/auth/me         update name / phone (delivery addresses: routes/addresses.js)
 //   POST /api/auth/password   change own password
 //   POST /api/auth/me/photo   upload a profile photo (multipart field "photo", JPG/PNG/WebP up to 2 MB)
 //   DELETE /api/auth/me/photo remove it
@@ -200,8 +200,7 @@ router.put(
   route(async (req, res) => {
     const name = text(req.body.name, "Name", { max: 100 });
     const phone = text(req.body.phone, "Phone number", { max: 30, optional: true });
-    const address = text(req.body.address, "Address", { max: 500, optional: true });
-    await pool.query("UPDATE users SET name = ?, phone = ?, address = ? WHERE id = ?", [name, phone, address, req.user.id]);
+    await pool.query("UPDATE users SET name = ?, phone = ? WHERE id = ?", [name, phone, req.user.id]);
     const [[user]] = await pool.query(`SELECT ${PROFILE_COLUMNS} FROM users WHERE id = ?`, [req.user.id]);
     res.json({ user });
   })

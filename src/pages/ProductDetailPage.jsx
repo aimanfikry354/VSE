@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { T, cardStyle, eyebrowStyle } from "../theme";
+import { T, cardStyle, eyebrowStyle, thumbStyle } from "../theme";
 import Icon from "../components/Icon";
-import { Badge, Button, Callout, EmptyState } from "../components/ui";
+import { Badge, Button, Callout, EmptyState, Lightbox } from "../components/ui";
 import { brandName, categoryName, discountPercent, finalPrice, getProduct, hasOptions, relatedProducts } from "../data/catalog";
 import { useCatalog } from "../data/CatalogContext";
 import { cartKey, money, useShop } from "../shop/ShopContext";
@@ -47,6 +47,23 @@ function ProductDetail({ product, products }) {
   const available = selected.stock - inCart;
   const discount = discountPercent(product);
   const isBadmintonRacket = product.category === "racket" && product.sport === "Badminton";
+  // All photos, main photo first (older API responses only have `image`). Photos that don't load (e.g. the default
+  // /products/<SKU>.webp of a product nobody uploaded a photo for) are left out, so there's nothing broken to enlarge.
+  const allImages = product.images?.length ? product.images : product.image ? [product.image] : [];
+  const [broken, setBroken] = useState(() => new Set());
+  const imagesKey = allImages.join("\n"); // re-check only when the list of photos changes
+  useEffect(() => {
+    for (const src of imagesKey ? imagesKey.split("\n") : []) {
+      const probe = new Image();
+      probe.onerror = () => setBroken((prev) => new Set(prev).add(src));
+      probe.src = src;
+    }
+  }, [imagesKey]);
+  const images = allImages.filter((src) => !broken.has(src));
+  const [picked, setShown] = useState(0);
+  const shown = Math.min(picked, Math.max(images.length - 1, 0)); // stays valid if photos are removed meanwhile
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const closeViewer = useCallback(() => setViewerOpen(false), []);
 
   function pickVariant(label) {
     setVariant(label);
@@ -71,14 +88,50 @@ function ProductDetail({ product, products }) {
       </nav>
 
       <div className="pd-grid ui-fade" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: "2.5rem", alignItems: "start" }}>
-        {/* Image */}
-        <div className="pd-image" style={{ ...cardStyle, position: "sticky", top: 84, aspectRatio: "1 / 1", overflow: "hidden", padding: 0 }}>
-          <ProductImage product={product} size="lg" />
-          <span style={{ position: "absolute", top: 16, left: 16, display: "flex", gap: 6 }}>
-            {discount > 0 && <Badge tone="danger">-{discount}%</Badge>}
-            {product.badge === "bestseller" && <Badge tone="brand" icon="trophy">Best seller</Badge>}
-            {product.badge === "new" && <Badge tone="info" icon="sparkles">New</Badge>}
-          </span>
+        {/* Photos: click to enlarge; thumbnails when there is more than one */}
+        <div className="pd-image" style={{ position: "sticky", top: 84, display: "flex", flexDirection: "column", gap: 10 }}>
+          <div
+            role={images.length ? "button" : undefined}
+            tabIndex={images.length ? 0 : undefined}
+            aria-label={images.length ? `Enlarge photo of ${product.name}` : undefined}
+            onClick={() => images.length && setViewerOpen(true)}
+            onKeyDown={(e) => images.length && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setViewerOpen(true))}
+            className={images.length ? "pd-photo" : undefined}
+            style={{ ...cardStyle, position: "relative", aspectRatio: "1 / 1", overflow: "hidden", padding: 0, cursor: images.length ? "zoom-in" : "default" }}
+          >
+            <ProductImage product={{ ...product, image: images[shown] ?? null }} size="lg" />
+            <span style={{ position: "absolute", top: 16, left: 16, display: "flex", gap: 6 }}>
+              {discount > 0 && <Badge tone="danger">-{discount}%</Badge>}
+              {product.badge === "bestseller" && <Badge tone="brand" icon="trophy">Best seller</Badge>}
+              {product.badge === "new" && <Badge tone="info" icon="sparkles">New</Badge>}
+            </span>
+            {images.length > 0 && (
+              <span className="pd-zoom-hint" style={zoomHint}>
+                <Icon name="zoomIn" size={14} strokeWidth={2.25} />
+                <span className="pd-zoom-click">Click to enlarge</span>
+                <span className="pd-zoom-tap">Tap to enlarge</span>
+              </span>
+            )}
+          </div>
+          {images.length > 1 && (
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", padding: "2px 0 0 2px" }} role="group" aria-label="Product photos">
+              {images.map((img, i) => (
+                <button
+                  key={img + i}
+                  type="button"
+                  className="pd-thumb"
+                  onClick={() => setShown(i)}
+                  onMouseEnter={() => setShown(i)}
+                  aria-label={`Show photo ${i + 1}`}
+                  aria-current={i === shown}
+                  style={thumbStyle(i === shown)}
+                >
+                  <img src={img} alt="" style={{ width: "100%", height: "100%", objectFit: "contain", padding: 4, boxSizing: "border-box", display: "block" }} />
+                </button>
+              ))}
+            </div>
+          )}
+          {viewerOpen && <Lightbox images={images} index={shown} onIndex={setShown} alt={product.name} eyebrow={brandName(product.brand)} onClose={closeViewer} />}
         </div>
 
         {/* Buy box */}
@@ -204,10 +257,37 @@ function InfoRow({ icon, children }) {
 const crumbStyle = { color: T.muted, textDecoration: "none" };
 const linkStyle = { color: T.brand, fontWeight: 600 };
 const sectionTitle = { fontSize: 20, fontWeight: 700, color: T.ink, margin: "0 0 1rem", letterSpacing: "-0.01em" };
+const zoomHint = {
+  position: "absolute",
+  right: 14,
+  bottom: 14,
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 6,
+  padding: "5px 11px",
+  borderRadius: 999,
+  background: T.surface,
+  border: `1px solid ${T.line}`,
+  boxShadow: "0 1px 2px rgba(15, 23, 42, 0.06)",
+  color: T.text,
+  fontSize: 12,
+  fontWeight: 600,
+  pointerEvents: "none",
+  transition: "border-color .15s ease, color .15s ease",
+};
 
 // Hover and responsive rules (inline styles can't express these)
 const DETAIL_CSS = `
   .pd-crumb:hover { color: ${T.brand} !important; }
+  .pd-photo:hover .pd-zoom-hint, .pd-photo:focus-visible .pd-zoom-hint { border-color: ${T.brand} !important; color: ${T.brand} !important; }
+  .pd-zoom-tap { display: none; }
+  .pd-photo:hover .shop-img { transform: scale(1.03); }
+  .pd-photo:focus-visible { outline: 2px solid ${T.brand}; outline-offset: 3px; }
+  .pd-thumb:hover { border-color: ${T.brand} !important; }
+  @media (hover: none) {
+    .pd-zoom-click { display: none; }
+    .pd-zoom-tap { display: inline; }
+  }
   @media (max-width: 860px) {
     .pd-grid { grid-template-columns: 1fr !important; gap: 1.5rem !important; }
     .pd-image { position: relative !important; top: 0 !important; }
