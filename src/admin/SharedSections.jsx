@@ -6,6 +6,7 @@ import { Badge, Button, Drawer, EmptyState, Field, Tabs } from "../components/ui
 import { COMPLAINT_STATUSES, nextOrderStatus, userName } from "./adminData";
 import { ComplaintStatus, ExportButton, OrderStatus, PriorityBadge, SearchBox, SectionHeader, Select, Table, TableWrap, Td, Th } from "./AdminUI";
 import { downloadCSV, fmtDate, fmtDateTime, relativeDay } from "./format";
+import { paidWith } from "../payments/paymentText";
 
 // ===================================================================
 // Orders — workers pack, ship and complete orders. Sales figures (prices, totals) are boss-only:
@@ -149,7 +150,7 @@ function OrderDetail({ order, onCancel }) {
         <span>{order.customer} · <span style={{ color: T.muted }}>{order.email}</span></span>
         <span style={{ color: T.muted }}>{order.address}</span>
         <span>
-          Payment: <Badge tone={order.payment === "Paid" ? "success" : "warning"}>{order.payment === "Paid" ? `Paid (test card ending ${order.cardLast4})` : "Refunded"}</Badge>
+          Payment: <Badge tone={order.payment === "Paid" ? "success" : "warning"}>{order.payment === "Paid" ? `Paid · ${paidWith(order)}` : `Refunded · ${paidWith(order)}`}</Badge>
         </span>
         <span style={{ color: T.muted }}>Placed {fmtDateTime(order.date)}</span>
         {canCancel && (

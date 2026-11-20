@@ -1,24 +1,18 @@
-// Shop state shared across pages: cart (per product option), checkout and toast. Sign-in comes from
-// AuthProvider; only customer accounts can shop. Orders are saved through POST /api/orders (the server
-// re-checks prices and stock and takes a simulated card payment).
-// Also renders the shop overlays (cart drawer, sign-in modal, checkout modal, toast) once for the whole app.
+// Shop state shared across pages: cart (per product option), the order being checked out, and toast.
+// Sign-in comes from AuthProvider; only customer accounts can shop. "Buy now" and the cart open the /checkout
+// page (pages/CheckoutPage.jsx), which takes the payment with Stripe and calls finishCheckout().
+// Also renders the shop overlays (cart drawer, sign-in modal, toast) once for the whole app.
 // App.jsx remounts this provider when the signed-in account changes, so each account gets its own cart.
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
-import { api } from "../api";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { useCatalog } from "../data/CatalogContext";
 import { T } from "../theme";
 import Icon from "../components/Icon";
-import { Button, Callout, Drawer, EmptyState, Field, IconBadge, Modal, Tabs } from "../components/ui";
+import { Button, Callout, Drawer, EmptyState, Field, IconBadge, Modal } from "../components/ui";
 import { brandName, finalPrice, hasOptions } from "../data/catalog";
-import { ShopContext, cartKey, money } from "./ShopContext";
+import { ShopContext, cartKey, loadCheckout, money, saveCheckout, totalsFor } from "./ShopContext";
 import { ProductImage, QtyStepper, ShopStyles } from "./ShopUI";
-
-const SST_RATE = 0.06;
-
-// addressId: the saved address picked for delivery ("other" = typed in here)
-const EMPTY_PAYMENT = { delivery: "Delivery", address: "", addressId: "other", cardNumber: "", expiry: "", cvv: "", cardName: "" };
 
 // What the customer was doing when asked to sign in: { type: "cart" | "buy" | "openCart", sku?, variant?, qty? }
 const PENDING_KEY = "vse_pending_action";
@@ -46,12 +40,6 @@ function takePendingAction() {
   }
 }
 
-function totalsFor(items) {
-  const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
-  const sst = subtotal * SST_RATE;
-  return { subtotal, sst, total: subtotal + sst };
-}
-
 // Cart/checkout line for one product option
 function makeLine(product, variantLabel, qty) {
   const variant = product.variants.find((v) => v.label === variantLabel);
@@ -71,10 +59,11 @@ function makeLine(product, variantLabel, qty) {
 }
 
 export default function ShopProvider({ children }) {
-  const { user, token, login } = useAuth();
+  const { user, login } = useAuth();
   const { reload: reloadCatalog, products: catalogProducts } = useCatalog();
   const catalogProduct = (sku) => catalogProducts.find((p) => p.sku === sku);
   const location = useLocation();
+  const navigate = useNavigate();
   const isCustomer = user?.role === "customer";
   const isLoggedIn = isCustomer;
 
@@ -95,14 +84,9 @@ export default function ShopProvider({ children }) {
   const [loginBusy, setLoginBusy] = useState(false);
   const [pendingAction, setPendingAction] = useState(null);
 
-  // Checkout (shared by "Buy now" and the cart): { items, source: "buy" | "cart" }
-  const [checkout, setCheckout] = useState(null);
-  const [paymentForm, setPaymentForm] = useState(EMPTY_PAYMENT);
-  const [savedAddresses, setSavedAddresses] = useState([]); // the customer's address book, offered at checkout
-  const [paymentError, setPaymentError] = useState("");
-  const [paymentSuccess, setPaymentSuccess] = useState(false);
-  const [paymentProcessing, setPaymentProcessing] = useState(false);
-  const [placedOrder, setPlacedOrder] = useState(null);
+  // The order on the /checkout page (shared by "Buy now" and the cart): { id, items, source: "buy" | "cart",
+  // placedOrder? }. Kept in sessionStorage so a refresh on /checkout keeps it.
+  const [checkout, setCheckout] = useState(() => (isCustomer ? loadCheckout() : null));
 
   const cartCount = cart.reduce((s, i) => s + i.qty, 0);
   const cartTotals = totalsFor(cart);
@@ -205,74 +189,18 @@ export default function ShopProvider({ children }) {
 
   function startCheckout(items, source) {
     setShowCart(false);
-    setCheckout({ items, source });
-    setPaymentForm({ ...EMPTY_PAYMENT, address: user?.address || "", cardName: user?.name || "" });
-    // Offer the saved addresses and start on the default one (unless they have typed one meanwhile)
-    api
-      .get("/addresses", { token })
-      .then(({ addresses }) => {
-        setSavedAddresses(addresses);
-        const def = addresses.find((a) => a.isDefault);
-        if (def) setPaymentForm((f) => (f.addressId === "other" && f.address === (user?.address || "") ? { ...f, addressId: def.id, address: def.full } : f));
-      })
-      .catch(() => setSavedAddresses([]));
-    setPaymentError("");
-    setPaymentSuccess(false);
-    setPlacedOrder(null);
+    const next = { id: Date.now(), items, source };
+    setCheckout(next);
+    saveCheckout(next);
+    navigate("/checkout");
   }
 
-  function closeCheckout() {
-    if (paymentProcessing) return;
-    setCheckout(null);
-    setPaymentSuccess(false);
-  }
-
-  async function handlePay() {
-    setPaymentError("");
-
-    // Quick checks here; the server validates everything again
-    if (paymentForm.delivery === "Delivery" && !paymentForm.address.trim()) {
-      setPaymentError("Please enter your delivery address.");
-      return;
-    }
-    if (!paymentForm.cardName.trim()) {
-      setPaymentError("Please enter the card holder name.");
-      return;
-    }
-    if (paymentForm.cardNumber.replace(/\s/g, "").length !== 16) {
-      setPaymentError("Please enter a valid 16-digit card number.");
-      return;
-    }
-    if (!/^\d{2}\/\d{2}$/.test(paymentForm.expiry)) {
-      setPaymentError("Please enter a valid expiry date (MM/YY).");
-      return;
-    }
-    if (paymentForm.cvv.length < 3) {
-      setPaymentError("Please enter a valid CVV.");
-      return;
-    }
-
-    const fromCart = checkout.source === "cart";
-    setPaymentProcessing(true);
-    try {
-      const { order } = await api.post(
-        "/orders",
-        {
-          items: checkout.items.map((i) => ({ sku: i.sku, variant: i.variant ?? "Standard", qty: i.qty })),
-          delivery: paymentForm.delivery,
-          address: paymentForm.address,
-          payment: { cardName: paymentForm.cardName, cardNumber: paymentForm.cardNumber, expiry: paymentForm.expiry, cvv: paymentForm.cvv },
-        },
-        { token }
-      );
-      setPlacedOrder(order);
-      setPaymentSuccess(true);
-      if (fromCart) setCart([]);
-      reloadCatalog(); // stock has changed
-    } catch (err) {
-      setPaymentError(err.status === 401 ? "Your session has expired. Please sign in again." : err.message);
-    }
-    setPaymentProcessing(false);
+  // Stripe took the money and the server wrote the order: show it on the checkout page
+  function finishCheckout(order) {
+    if (checkout?.source === "cart") setCart([]);
+    setCheckout((c) => (c ? { ...c, placedOrder: order } : c));
+    saveCheckout(null);
+    reloadCatalog(); // stock has changed
   }
 
   // After signing in this provider remounts; run the action the customer started before signing in
@@ -301,6 +229,8 @@ export default function ShopProvider({ children }) {
     addToCart,
     buyNow,
     openCart,
+    checkout,
+    finishCheckout,
   };
 
   return (
@@ -444,26 +374,6 @@ export default function ShopProvider({ children }) {
         </Drawer>
       )}
 
-      {/* ── Checkout (Buy now or cart) ── */}
-      {checkout && (
-        <Modal onClose={closeCheckout} maxWidth={520}>
-          {paymentSuccess ? (
-            <CheckoutSuccess order={placedOrder} onDone={closeCheckout} />
-          ) : (
-            <CheckoutForm
-              items={checkout.items}
-              form={paymentForm}
-              setForm={setPaymentForm}
-              addresses={savedAddresses}
-              error={paymentError}
-              processing={paymentProcessing}
-              onPay={handlePay}
-              onCancel={closeCheckout}
-            />
-          )}
-        </Modal>
-      )}
-
       {/* ── Toast ── */}
       {toast && (
         <div
@@ -518,10 +428,7 @@ export default function ShopProvider({ children }) {
   );
 }
 
-// ===================================================================
-// Checkout pieces
-// ===================================================================
-
+// A subtotal / SST / total line in the cart drawer
 function TotalRow({ label, value, strong }) {
   return (
     <div
@@ -538,281 +445,6 @@ function TotalRow({ label, value, strong }) {
     >
       <span>{label}</span>
       <span style={{ color: T.ink, fontWeight: strong ? 700 : 500 }}>{value}</span>
-    </div>
-  );
-}
-
-function OrderItems({ items }) {
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      {items.map((i) => (
-        <div key={i.key} style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div style={{ width: 40, height: 40, borderRadius: 8, overflow: "hidden", flexShrink: 0, border: `1px solid ${T.line}` }}>
-            <ProductImage product={i} size="sm" />
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: T.ink }}>{i.name}</p>
-            <p style={{ margin: 0, fontSize: 12, color: T.muted }}>
-              {i.variant && `${i.variant} · `}
-              {i.qty} × {money(i.price)}
-            </p>
-          </div>
-          <span style={{ fontSize: 13, fontWeight: 600, color: T.ink }}>{money(i.price * i.qty)}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function CheckoutForm({ items, form, setForm, addresses, error, processing, onPay, onCancel }) {
-  const totals = totalsFor(items);
-  return (
-    <>
-      <h2 style={{ fontSize: 20, fontWeight: 700, color: T.ink, margin: "0 0 4px" }}>Checkout</h2>
-      <p style={{ fontSize: 14, color: T.muted, margin: "0 0 1.25rem" }}>Complete your purchase securely.</p>
-
-      {/* Order summary */}
-      <div style={{ background: T.subtle, border: `1px solid ${T.line}`, borderRadius: 12, padding: "1rem", marginBottom: "1.25rem" }}>
-        <OrderItems items={items} />
-        <div style={{ borderTop: `1px dashed ${T.lineStrong}`, marginTop: 12, paddingTop: 8 }}>
-          <TotalRow label="Subtotal" value={money(totals.subtotal)} />
-          <TotalRow label="SST (6%)" value={money(totals.sst)} />
-          <TotalRow label="Total" value={money(totals.total)} strong />
-        </div>
-      </div>
-
-      {error && (
-        <div style={{ marginBottom: "1rem" }}>
-          <Callout tone="danger" icon="alert">{error}</Callout>
-        </div>
-      )}
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        <div>
-          <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: T.ink, marginBottom: 8 }}>How do you want to get it?</span>
-          <Tabs
-            full
-            tabs={[
-              { id: "Delivery", label: "Delivery", icon: "package" },
-              { id: "Pickup", label: "Pick up in store", icon: "pin" },
-            ]}
-            active={form.delivery}
-            onChange={(delivery) => setForm({ ...form, delivery })}
-          />
-        </div>
-
-        {form.delivery === "Delivery" ? (
-          <div>
-            {addresses.length > 0 && (
-              <div role="radiogroup" aria-label="Deliver to" style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: form.addressId === "other" ? 12 : 0 }}>
-                <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: T.ink }}>Deliver to *</span>
-                {addresses.map((a) => (
-                  <AddressChoice key={a.id} selected={form.addressId === a.id} onSelect={() => setForm({ ...form, addressId: a.id, address: a.full })}>
-                    <strong style={{ color: T.ink }}>{a.label}</strong>
-                    {a.isDefault && <span style={{ fontSize: 12, color: T.muted }}> · Default</span>}
-                    <span style={{ display: "block", fontSize: 13, color: T.muted, marginTop: 2, lineHeight: 1.45 }}>{a.full}</span>
-                  </AddressChoice>
-                ))}
-                <AddressChoice selected={form.addressId === "other"} onSelect={() => setForm({ ...form, addressId: "other", address: "" })}>
-                  <strong style={{ color: T.ink }}>Another address</strong>
-                  <span style={{ display: "block", fontSize: 13, color: T.muted, marginTop: 2 }}>Type it in for this order only</span>
-                </AddressChoice>
-              </div>
-            )}
-            {form.addressId === "other" && (
-              <Field
-                multiline
-                label={addresses.length > 0 ? "Address for this order *" : "Delivery address *"}
-                rows={2}
-                placeholder="House number, street, area, postcode, city, state"
-                autoComplete="street-address"
-                value={form.address}
-                onChange={(e) => setForm({ ...form, address: e.target.value })}
-                hint="Deliver here often? Save it under My account → Account details → Delivery addresses."
-              />
-            )}
-          </div>
-        ) : (
-          <Callout icon="pin">Collect from VSE Sport Centre, Parit Raja. We'll have it ready once it's packed.</Callout>
-        )}
-
-        <Callout tone="info" icon="info" title="Test payment">
-          This shop uses a simulated payment: no real money is taken and your card number is never stored (only its last 4 digits).
-          Test card: 4242 4242 4242 4242, any future expiry date, any CVV.
-        </Callout>
-
-        <Field
-          label="Card holder name *"
-          icon="user"
-          placeholder="Name on card"
-          autoComplete="cc-name"
-          value={form.cardName}
-          onChange={(e) => setForm({ ...form, cardName: e.target.value })}
-        />
-        <Field
-          label="Card number *"
-          icon="card"
-          placeholder="1234 5678 9012 3456"
-          inputMode="numeric"
-          autoComplete="cc-number"
-          maxLength={19}
-          value={form.cardNumber}
-          onChange={(e) => {
-            // Auto-format with spaces every 4 digits
-            const val = e.target.value.replace(/\D/g, "").slice(0, 16);
-            const formatted = val.replace(/(.{4})/g, "$1 ").trim();
-            setForm({ ...form, cardNumber: formatted });
-          }}
-          inputStyle={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", letterSpacing: "0.05em" }}
-        />
-        <div style={{ display: "flex", gap: 12 }}>
-          <Field
-            label="Expiry date *"
-            placeholder="MM/YY"
-            inputMode="numeric"
-            autoComplete="cc-exp"
-            maxLength={5}
-            value={form.expiry}
-            onChange={(e) => {
-              let val = e.target.value.replace(/\D/g, "").slice(0, 4);
-              if (val.length >= 3) val = val.slice(0, 2) + "/" + val.slice(2);
-              setForm({ ...form, expiry: val });
-            }}
-            style={{ flex: 1 }}
-          />
-          <Field
-            label="CVV *"
-            type="password"
-            placeholder="•••"
-            inputMode="numeric"
-            autoComplete="cc-csc"
-            maxLength={3}
-            value={form.cvv}
-            onChange={(e) => setForm({ ...form, cvv: e.target.value.replace(/\D/g, "").slice(0, 3) })}
-            style={{ flex: 1 }}
-          />
-        </div>
-      </div>
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: "1.5rem" }}>
-        <Button size="lg" full onClick={onPay} disabled={processing}>
-          {processing ? (
-            <>
-              <Icon name="refresh" size={18} style={{ animation: "shop-spin 0.9s linear infinite" }} />
-              Processing...
-            </>
-          ) : (
-            <>
-              <Icon name="lock" size={17} />
-              Pay {money(totals.total)}
-            </>
-          )}
-        </Button>
-        <Button variant="secondary" full onClick={onCancel} disabled={processing}>
-          Cancel
-        </Button>
-      </div>
-    </>
-  );
-}
-
-// Shows the order as saved by the server (its totals, not the browser's)
-// One saved address (or "Another address") in the checkout's "Deliver to" list
-function AddressChoice({ selected, onSelect, children }) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={selected}
-      onClick={onSelect}
-      style={{
-        display: "flex",
-        alignItems: "flex-start",
-        gap: 10,
-        width: "100%",
-        textAlign: "left",
-        padding: "10px 12px",
-        borderRadius: 12,
-        border: `1.5px solid ${selected ? T.brand : T.line}`,
-        background: selected ? T.brandSoft : T.surface,
-        font: "inherit",
-        fontSize: 14,
-        cursor: "pointer",
-      }}
-    >
-      <span
-        aria-hidden="true"
-        style={{
-          width: 16,
-          height: 16,
-          marginTop: 2,
-          borderRadius: "50%",
-          flexShrink: 0,
-          border: `1.5px solid ${selected ? T.brand : T.lineStrong}`,
-          boxShadow: selected ? `inset 0 0 0 3px ${T.surface}` : "none",
-          background: selected ? T.brand : T.surface,
-        }}
-      />
-      <span style={{ minWidth: 0 }}>{children}</span>
-    </button>
-  );
-}
-
-function CheckoutSuccess({ order, onDone }) {
-  const count = order.items.reduce((s, i) => s + i.qty, 0);
-  return (
-    <div style={{ textAlign: "center" }}>
-      <div
-        className="ui-pop"
-        style={{
-          width: 64,
-          height: 64,
-          borderRadius: "50%",
-          background: T.successSoft,
-          color: T.success,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          margin: "0.5rem auto 1rem",
-        }}
-      >
-        <Icon name="check" size={32} strokeWidth={2.5} />
-      </div>
-      <h2 style={{ fontSize: 22, fontWeight: 700, color: T.ink, margin: "0 0 6px" }}>Order placed</h2>
-      <p style={{ fontSize: 14, color: T.muted, margin: "0 0 1.5rem" }}>
-        Thank you! You can follow its status in <strong style={{ color: T.text }}>My account → Orders</strong>.
-      </p>
-
-      <div style={{ background: T.subtle, border: `1px solid ${T.line}`, borderRadius: 12, padding: "1rem", textAlign: "left", marginBottom: "1.25rem" }}>
-        <SummaryLine label="Order number">
-          <span style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontWeight: 700, color: T.brand }}>{order.id}</span>
-        </SummaryLine>
-        <SummaryLine label="Items">{count === 1 ? order.items[0].name : `${count} items`}</SummaryLine>
-        <SummaryLine label="Amount paid">
-          <strong style={{ color: T.ink }}>{money(order.total)}</strong> (test payment, card ending {order.cardLast4})
-        </SummaryLine>
-        <SummaryLine label={order.delivery === "Pickup" ? "Collect from" : "Deliver to"} last>
-          {order.address}
-        </SummaryLine>
-      </div>
-
-      <div style={{ display: "flex", gap: 8 }}>
-        <Button variant="secondary" to="/profile?tab=orders" onClick={onDone} style={{ flex: 1 }}>
-          View my orders
-        </Button>
-        <Button onClick={onDone} style={{ flex: 1 }}>
-          Continue shopping
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function SummaryLine({ label, last, children }) {
-  return (
-    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "8px 0", borderBottom: last ? "none" : `1px solid ${T.line}`, fontSize: 13 }}>
-      <span style={{ color: T.muted, flexShrink: 0 }}>{label}</span>
-      <span style={{ color: T.text, textAlign: "right", wordBreak: "break-word" }}>{children}</span>
     </div>
   );
 }

@@ -26,7 +26,14 @@ import {
   postcodeOk,
 } from "../constants";
 import SchedulePicker from "../components/SchedulePicker";
-import { loadSavedRecommendations } from "../recommendation";
+import { loadSavedRecommendations, savedQuiz } from "../recommendation";
+import { useCatalog } from "../data/CatalogContext";
+import { finalPrice } from "../data/catalog";
+import { ProductImage } from "../shop/ShopUI";
+import StripePayment from "../payments/StripePayment";
+import { startPayment } from "../payments/stripeClient";
+import { paidWith } from "../payments/paymentText";
+import { usePaymentsEnabled } from "../payments/usePayments";
 import { money } from "../shop/ShopContext";
 
 function fmtDate(d) {
@@ -120,7 +127,7 @@ function HistoryTab({ token, highlight }) {
     <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
       {waitingForYou > 0 && (
         <Callout tone="info" icon="tag" title={`${waitingForYou} repair price${waitingForYou > 1 ? "s" : ""} waiting for you`}>
-          Accept a price to choose your drop-off time and pick-up day.
+          Accept a price to choose your drop-off time and pick-up day, and pay it online.
         </Callout>
       )}
       <section>
@@ -178,10 +185,12 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
 
   async function cancel() {
     const what = b.date ? `booking ${b.code} on ${fmtDay(b.date)} at ${b.time}` : `repair request ${b.code}`;
-    if (!window.confirm(`Cancel ${what}?`)) return;
+    const refund = b.paidOnline > 0 && b.paymentStatus === "Paid" ? `\n\nYour ${money(b.paidOnline)} payment will be refunded to ${paidWith(b)}.` : "";
+    if (!window.confirm(`Cancel ${what}?${refund}`)) return;
     setCancelling(true);
     try {
-      await api.post(`/bookings/${encodeURIComponent(b.code)}/cancel`, {}, { token });
+      const res = await api.post(`/bookings/${encodeURIComponent(b.code)}/cancel`, {}, { token });
+      if (res.refunded) window.alert(`Cancelled. ${money(b.paidOnline)} is on its way back to ${paidWith(b)}; it usually arrives within 5–10 working days.`);
       onChange?.();
     } catch (err) {
       window.alert(err.message);
@@ -243,7 +252,8 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
       {b.status === "Ready" && (
         <div style={{ marginTop: 12 }}>
           <Callout tone="success" icon="check" title="Ready for collection">
-            Collect it Mon – Sat, 11 AM – 7 PM with code <strong>{b.code}</strong>. Pay {money(b.total)} at the counter.
+            Collect it Mon – Sat, 11 AM – 7 PM with code <strong>{b.code}</strong>.{" "}
+            {b.amountDue > 0 ? <>Pay {money(b.amountDue)} at the counter{b.paidOnline > 0 && " (extra work)"}.</> : "Already paid online."}
           </Callout>
         </div>
       )}
@@ -320,7 +330,21 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
 
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 14, paddingTop: 12, borderTop: `1px solid ${T.line}` }}>
             <span style={{ fontSize: 13, color: T.muted }}>
-              {b.paymentStatus === "Paid" ? (
+              {b.paymentStatus === "Refunded" ? (
+                <>
+                  Refunded <strong style={{ color: T.ink }}>{money(b.paidOnline)}</strong> to {paidWith(b)}
+                </>
+              ) : b.paidOnline > 0 ? (
+                <>
+                  Paid online <strong style={{ color: T.ink }}>{money(b.paidOnline)}</strong> · {paidWith(b)}
+                  {b.amountDue > 0 && (
+                    <>
+                      {" "}
+                      · <strong style={{ color: T.ink }}>{money(b.amountDue)}</strong> extra at the counter
+                    </>
+                  )}
+                </>
+              ) : b.paymentStatus === "Paid" ? (
                 <>
                   Paid <strong style={{ color: T.ink }}>{money(b.total)}</strong>
                 </>
@@ -329,7 +353,7 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
               ) : b.status === "Awaiting review" ? (
                 "Price: after we check the photos"
               ) : b.status === "Quoted" ? (
-                "Nothing to pay until you collect"
+                "Pay online when you accept the price"
               ) : (
                 <>
                   Pay at collection: <strong style={{ color: T.ink }}>{money(b.total)}</strong>
@@ -351,7 +375,9 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
 
 // The shop's price for a repair: accept it (then choose drop-off + pick-up) or decline it
 function QuoteOffer({ booking: b, token, onChange }) {
-  const [mode, setMode] = useState(null); // null | "accept" | "decline"
+  const [mode, setMode] = useState(null); // null | "accept" | "pay" | "decline"
+  const [intent, setIntent] = useState(null); // the Stripe payment once the chosen time is checked
+  const paymentsOff = usePaymentsEnabled() === false; // no Stripe keys: the price can't be paid yet
   const [schedule, setSchedule] = useState({ date: null, time: null, pickup: null });
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
@@ -369,17 +395,18 @@ function QuoteOffer({ booking: b, token, onChange }) {
     );
   }
 
+  // The server checks the price and the time slot, then the payment opens; it's booked once paid
   async function accept() {
     setError("");
     setSaving(true);
     try {
-      await api.post(`/bookings/${encodeURIComponent(b.code)}/accept`, { date: isoDay(schedule.date), time: schedule.time, pickupDate: isoDay(schedule.pickup) }, { token });
-      onChange?.();
+      setIntent(await startPayment({ purpose: "repair", code: b.code, date: isoDay(schedule.date), time: schedule.time, pickupDate: isoDay(schedule.pickup) }, token));
+      setMode("pay");
     } catch (err) {
       setError(err.message);
       if (err.status === 409) setSchedule((s) => ({ ...s, time: null }));
-      setSaving(false);
     }
+    setSaving(false);
   }
 
   async function decline() {
@@ -401,7 +428,7 @@ function QuoteOffer({ booking: b, token, onChange }) {
           <p style={{ ...eyebrowStyle, color: T.brand, marginBottom: 4 }}>Price from the shop</p>
           <p style={{ margin: 0, fontSize: 24, fontWeight: 800, color: T.ink, letterSpacing: "-0.01em" }}>{money(q.amount)}</p>
           <p style={{ margin: "2px 0 0", fontSize: 13, color: T.text }}>
-            Takes about {q.days} day{q.days === 1 ? "" : "s"} · pay when you collect
+            Takes about {q.days} day{q.days === 1 ? "" : "s"} · paid online when you accept
           </p>
         </div>
         {mode === null && (
@@ -409,7 +436,7 @@ function QuoteOffer({ booking: b, token, onChange }) {
             <Button variant="secondary" onClick={() => setMode("decline")}>
               Decline
             </Button>
-            <Button icon="calendar" onClick={() => setMode("accept")}>
+            <Button icon="calendar" onClick={() => setMode("accept")} disabled={paymentsOff} title={paymentsOff ? "Online payment isn't set up yet" : undefined}>
               Accept & pick a date
             </Button>
           </div>
@@ -422,6 +449,11 @@ function QuoteOffer({ booking: b, token, onChange }) {
           </p>
         )}
         <p style={{ margin: 0, fontSize: 12, color: T.muted }}>Valid until {fmtShort(q.expiresAt)}</p>
+        {paymentsOff && (
+          <Callout tone="warning" icon="alert">
+            Online payment isn&apos;t set up yet, so this price can&apos;t be accepted right now. Please try again later or call the shop.
+          </Callout>
+        )}
         {error && <Callout tone="danger" icon="alert">{error}</Callout>}
 
         {mode === "accept" && (
@@ -431,10 +463,27 @@ function QuoteOffer({ booking: b, token, onChange }) {
               <Button variant="secondary" onClick={() => setMode(null)}>
                 Back
               </Button>
-              <Button icon="check" disabled={!ready || saving} onClick={accept}>
-                {saving ? "Booking…" : ready ? `Accept ${money(q.amount)} & book` : "Choose drop-off and pick-up"}
+              <Button iconRight="arrowRight" disabled={!ready || saving} onClick={accept}>
+                {saving ? "Checking…" : ready ? `Accept & pay ${money(q.amount)}` : "Choose drop-off and pick-up"}
               </Button>
             </div>
+          </>
+        )}
+
+        {mode === "pay" && intent && (
+          <>
+            <p style={{ margin: 0, fontSize: 14, color: T.text }}>
+              Drop-off <strong>{fmtDay(isoDay(schedule.date))}</strong> at <strong>{schedule.time}</strong> · pick-up from <strong>{fmtDay(isoDay(schedule.pickup))}</strong>
+            </p>
+            <StripePayment
+              intent={intent}
+              onPaid={() => onChange?.()}
+              onBack={() => {
+                setIntent(null);
+                setMode("accept");
+              }}
+              backLabel="Change dates"
+            />
           </>
         )}
 
@@ -563,7 +612,7 @@ function OrderCard({ order: o }) {
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", borderTop: `1px dashed ${T.lineStrong}`, marginTop: 8, paddingTop: 10, fontSize: 13, color: T.muted }}>
         <span>{o.delivery === "Pickup" ? "Collect from VSE Sport Centre, Parit Raja" : `Deliver to ${o.address}`}</span>
         <span>
-          {o.payment === "Refunded" ? "Refunded · " : `Paid with card ending ${o.cardLast4} · `}
+          {o.payment === "Refunded" ? `Refunded to ${paidWith(o)} · ` : `Paid with ${paidWith(o)} · `}
           <strong style={{ color: T.ink, fontSize: 15 }}>{money(o.total)}</strong> <span>(incl. {money(o.sst)} SST)</span>
         </span>
       </div>
@@ -577,6 +626,7 @@ function OrderCard({ order: o }) {
 
 function RecommendationsTab() {
   const [recs] = useState(loadSavedRecommendations);
+  const { products } = useCatalog();
   if (recs.length === 0) {
     return (
       <div style={cardStyle}>
@@ -587,26 +637,71 @@ function RecommendationsTab() {
   return (
     <div style={{ display: "grid", gap: 12 }}>
       {recs.map((r, i) => (
-        <div key={i} style={{ ...cardStyle, padding: "1.1rem 1.25rem", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-          <div>
-            <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: T.ink }}>{r.racket}</p>
-            <p style={{ margin: "2px 0 0", fontSize: 13, color: T.muted }}>
-              {r.skill} · {r.style} · plays {r.freq?.toLowerCase()}
-            </p>
-          </div>
-          <div style={{ textAlign: "right", fontSize: 13, color: T.text }}>
-            <div>
-              {r.balance} · {r.tension}
-              {r.match != null && <strong style={{ color: T.brand }}> · {r.match}% match</strong>}
-            </div>
-            <div style={{ color: T.faint, fontSize: 12 }}>{r.date}</div>
-          </div>
-        </div>
+        <SavedRecommendation key={r.id ?? i} rec={r} products={products} />
       ))}
       <p style={{ fontSize: 12, color: T.muted, margin: 0 }}>
-        Saved on this device. <Link to="/recommendation" style={{ color: T.brand, fontWeight: 600 }}>Take the quiz again</Link>
+        Saved on this device. Open one to see your answers and your match from the shop today.{" "}
+        <Link to="/recommendation" style={{ color: T.brand, fontWeight: 600 }}>Take the quiz again</Link>
       </p>
+      <style>{`.pf-rec-card { transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease; }
+.pf-rec-card:hover { border-color: ${T.lineStrong} !important; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08) !important; }
+.pf-rec-card:focus-visible { outline: 3px solid ${T.brandRing}; outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) { .pf-rec-card:hover { transform: translateY(-1px); } }`}</style>
     </div>
+  );
+}
+
+// One saved quiz. Entries saved with their answers open the result again (/recommendation?saved=ID); older
+// ones only have this summary.
+function SavedRecommendation({ rec: r, products }) {
+  const product = products.find((p) => (r.sku ? p.sku === r.sku : p.name === r.racket));
+  const canOpen = savedQuiz(r.id) !== null;
+  const body = (
+    <>
+      <div style={{ width: 56, height: 56, borderRadius: 12, overflow: "hidden", flexShrink: 0, background: T.subtle, border: `1px solid ${T.line}` }}>
+        {product ? (
+          <ProductImage product={product} size="sm" />
+        ) : (
+          <span style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: T.brand }}>
+            <Icon name="racket" size={24} />
+          </span>
+        )}
+      </div>
+      <div style={{ flex: 1, minWidth: 180 }}>
+        <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: T.ink }}>{r.racket}</p>
+        <p style={{ margin: "2px 0 0", fontSize: 13, color: T.muted }}>
+          {r.skill} · {r.style} · plays {r.freq?.toLowerCase()}
+        </p>
+        {product && (
+          <p style={{ margin: "4px 0 0", fontSize: 13, color: T.text }}>
+            {money(finalPrice(product))} in the shop
+            {!product.variants?.some((v) => v.stock > 0) && <span style={{ color: T.muted }}> · out of stock</span>}
+          </p>
+        )}
+      </div>
+      <div style={{ textAlign: "right", fontSize: 13, color: T.text }}>
+        <div>
+          {r.balance} · {r.tension}
+          {r.match != null && <strong style={{ color: T.brand }}> · {r.match}% match</strong>}
+        </div>
+        <div style={{ color: T.faint, fontSize: 12 }}>{r.date}</div>
+        {canOpen ? (
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 6, fontSize: 13, fontWeight: 600, color: T.brand }}>
+            See answers &amp; match <Icon name="chevronRight" size={15} />
+          </span>
+        ) : (
+          <span style={{ display: "block", marginTop: 6, fontSize: 12, color: T.muted }}>Answers weren&apos;t kept for this older result</span>
+        )}
+      </div>
+    </>
+  );
+  const style = { ...cardStyle, padding: "1rem 1.25rem", display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", textDecoration: "none", color: "inherit" };
+  return canOpen ? (
+    <Link to={`/recommendation?saved=${encodeURIComponent(r.id)}`} className="pf-rec-card" style={style} aria-label={`See your answers and match for ${r.racket}, ${r.date}`}>
+      {body}
+    </Link>
+  ) : (
+    <div style={style}>{body}</div>
   );
 }
 

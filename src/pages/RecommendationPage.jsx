@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { T, cardStyle, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
 import { Badge, Button, Callout, IconBadge, PageHeader, Stepper } from "../components/ui";
@@ -11,6 +11,7 @@ import {
   getRecommendation,
   isVisible,
   saveRecommendation,
+  savedQuiz,
   visibleQuestions,
 } from "../recommendation";
 
@@ -22,12 +23,26 @@ function scrollToTop() {
 }
 
 export default function RecommendationPage() {
-  const [answers, setAnswers] = useState(EMPTY_ANSWERS);
+  // ?saved=<id> (from the profile's Recommendations tab) opens a saved quiz on its result again
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [saved, setSaved] = useState(() => savedQuiz(searchParams.get("saved")));
+  const [answers, setAnswers] = useState(() => saved?.answers ?? EMPTY_ANSWERS);
   // 0..2 = quiz steps, 3 = results
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(() => (saved ? RESULT_STEP : 0));
   const [result, setResult] = useState(null);
   const [noRackets, setNoRackets] = useState(false);
-  const { products } = useCatalog();
+  const { products, status } = useCatalog();
+  // A saved quiz is matched against the shop as it is now (prices, stock and new rackets may have changed)
+  const savedResult = useMemo(() => (saved && status === "live" ? getRecommendation(saved.answers, products) : null), [saved, status, products]);
+  const shown = saved ? savedResult : result;
+  const missingSaved = searchParams.get("saved") && !saved;
+
+  // Leaving a saved result (edit or retake) turns the page back into a normal quiz
+  function leaveSaved() {
+    if (!saved && !searchParams.has("saved")) return;
+    setSaved(null);
+    setSearchParams({}, { replace: true });
+  }
 
   const allVisible = visibleQuestions(ALL_QUESTIONS, answers);
   const answeredCount = allVisible.filter((q) => answers[q.key]).length;
@@ -71,8 +86,14 @@ export default function RecommendationPage() {
   }
 
   function reset() {
+    leaveSaved();
     setAnswers(EMPTY_ANSWERS);
     setResult(null);
+    goToStep(0);
+  }
+
+  function editAnswers() {
+    leaveSaved();
     goToStep(0);
   }
 
@@ -83,7 +104,9 @@ export default function RecommendationPage() {
         title={step === RESULT_STEP ? "Your racket match" : "Find your perfect racket"}
         subtitle={
           step === RESULT_STEP
-            ? "Based on your answers, here's the setup we recommend."
+            ? saved
+              ? `Your answers from ${saved.entry.date}, matched with what the shop has today.`
+              : "Based on your answers, here's the setup we recommend."
             : "Answer a few questions about your game — we'll match you with a racket, string and tension."
         }
       />
@@ -92,7 +115,17 @@ export default function RecommendationPage() {
         <Stepper steps={STEP_LABELS} current={step} />
       </div>
 
-      {noRackets && (
+      {missingSaved && (
+        <div style={{ marginBottom: "1rem" }}>
+          <Callout tone="warning" icon="alert" title="That saved result can't be opened">
+            It was saved before answers were kept, or on another device. Take the quiz again to get a fresh match.
+          </Callout>
+        </div>
+      )}
+
+      {saved && step === RESULT_STEP && status === "loading" && <p style={{ color: T.muted }}>Matching your answers with the shop…</p>}
+
+      {(noRackets || (saved && status === "live" && !savedResult)) && (
         <div style={{ marginBottom: "1rem" }}>
           <Callout tone="warning" icon="alert" title="No rackets to recommend yet">
             The shop doesn't have any badminton rackets with recommendation details yet. Please check back soon.
@@ -101,8 +134,8 @@ export default function RecommendationPage() {
       )}
 
       <div key={step} className="ui-fade">
-        {step === RESULT_STEP && result ? (
-          <Results result={result} answers={answers} onRetake={reset} onEdit={() => goToStep(0)} />
+        {step === RESULT_STEP ? (
+          shown && <Results result={shown} answers={answers} saved={saved?.entry} onRetake={reset} onEdit={editAnswers} />
         ) : (
           <div className="rc-grid" style={twoColumnGrid}>
             <QuizStep
@@ -337,7 +370,8 @@ function AnswersPanel({ answers, progress, answeredCount, total, currentStep, on
 // Results
 // ===================================================================
 
-function Results({ result, answers, onRetake, onEdit }) {
+// saved: the profile history entry when a saved quiz is opened again (null right after taking the quiz)
+function Results({ result, answers, saved, onRetake, onEdit }) {
   const { racket } = result;
   const bookingLink = `/booking?${new URLSearchParams({ service: "stringing", string: result.string, tension: result.tensionValue })}`;
   const shopLink = `/products/${racket.sku}`;
@@ -427,6 +461,13 @@ function Results({ result, answers, onRetake, onEdit }) {
         </div>
       </section>
 
+      {saved && saved.racket !== racket.name && (
+        <Callout tone="info" icon="info" title="Your match has changed">
+          On {saved.date} we matched you with the {saved.racket}
+          {saved.match != null && ` (${saved.match}%)`}. The shop&apos;s rackets, prices or stock have changed since, so this is your best match today.
+        </Callout>
+      )}
+
       {result.overBudget && (
         <Callout tone="warning" icon="alert" title="Slightly above your budget">
           Nothing in your budget matched as well. Check the budget pick below for a cheaper option.
@@ -498,9 +539,9 @@ function Results({ result, answers, onRetake, onEdit }) {
             </span>
           ))}
         </div>
-        <p style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: T.muted, margin: "1rem 0 0" }}>
-          <Icon name="check" size={15} style={{ color: T.success }} />
-          Saved to your{" "}
+        <p style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: T.muted, margin: "1rem 0 0", flexWrap: "wrap" }}>
+          <Icon name={saved ? "calendar" : "check"} size={15} style={{ color: saved ? T.muted : T.success }} />
+          {saved ? `Your answers from ${saved.date}, in your ` : "Saved to your "}
           <Link to="/profile?tab=recommendations" style={{ color: T.brand, fontWeight: 600 }}>
             profile
           </Link>{" "}

@@ -13,10 +13,13 @@ import bookingRoutes from "./routes/bookings.js";
 import catalogRoutes from "./routes/catalog.js";
 import notificationRoutes from "./routes/notifications.js";
 import orderRoutes from "./routes/orders.js";
+import paymentRoutes, { stripeWebhook } from "./routes/payments.js";
 
 const PORT = Number(process.env.PORT || 4000);
 const app = express();
 
+// Stripe signs the raw body, so its webhook is read before the JSON parser
+app.post("/api/payments/webhook", express.raw({ type: "application/json", limit: "1mb" }), (req, res, next) => stripeWebhook(req, res).catch(next));
 app.use(express.json({ limit: "200kb" }));
 app.use("/uploads", express.static(fileURLToPath(new URL("./uploads/", import.meta.url)), { maxAge: "1h" }));
 
@@ -34,6 +37,7 @@ app.use("/api", catalogRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/addresses", addressRoutes);
 app.use("/api/orders", orderRoutes);
+app.use("/api/payments", paymentRoutes);
 app.use("/api/bookings", bookingRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/admin", adminRoutes);

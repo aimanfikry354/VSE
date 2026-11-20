@@ -80,6 +80,7 @@ docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < databas
 docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/006-password-resets.sql
 docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/007-product-images.sql
 docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/008-user-addresses.sql
+docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/009-stripe-payments.sql
 ```
 or open each file in Workbench (as root) and run it.
 
@@ -159,5 +160,7 @@ account decides where they go:
 Passwords are stored as scrypt hashes in the `users` table. Staff change their password under
 **My account** in the admin; customers under **My account → Account details**.
 
-Payments are simulated (test card `4242 4242 4242 4242`, any future expiry, any CVV): orders are saved,
-but no real money is taken and only the card's last 4 digits are stored.
+Payments go through Stripe. Put your Stripe **test** keys in `server/.env` (`STRIPE_PUBLISHABLE_KEY=pk_test_…`,
+`STRIPE_SECRET_KEY=sk_test_…`, from dashboard.stripe.com → Test mode → Developers → API keys) and restart the API.
+Then pay with test card `4242 4242 4242 4242`, any future expiry, any CVC: no real money is taken, and only the
+card's last 4 digits are stored.

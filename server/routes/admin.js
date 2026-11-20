@@ -16,10 +16,11 @@ import { logActivity, pool, withTransaction } from "../db.js";
 import { HttpError, email, isoDate, money, newPassword, positiveInt, requireAuth, requireRole, route, text } from "../lib/http.js";
 import { brandSlug } from "../../src/data/catalog.js";
 import { MAX_PRODUCT_PHOTOS } from "../../src/constants.js";
-import { STRING_SPORTS, isFinished, isRepairService, loadBookings, loadStrings, nextStatus, notifyCustomer } from "../lib/bookings.js";
+import { STRING_SPORTS, isFinished, isRepairService, loadBookings, loadStrings, nextStatus, notifyCustomer, refundBooking } from "../lib/bookings.js";
 import { loadOrders } from "../lib/orders.js";
 import { hashPassword } from "../lib/password.js";
 import { loadProducts } from "../lib/products.js";
+import { refundPayment } from "../lib/stripe.js";
 
 const router = Router();
 
@@ -214,12 +215,15 @@ router.post(
       if (extraCharge !== null && !["Ready", "Collected"].includes(target)) throw new HttpError(400, "Extra charges are added when the job is ready or collected.");
 
       if (extraCharge !== null) b.extra_charge = extraCharge;
+      // Cancelling a booking paid online refunds it through Stripe (rolled back with the rest if Stripe refuses)
+      const refunded = target === "Cancelled" && (await refundBooking(db, b));
       await db.query(
-        `UPDATE bookings SET status = ?, extra_charge = ?${target === "Collected" ? ", payment_status = 'Paid', paid_at = NOW()" : ""} WHERE id = ?`,
+        `UPDATE bookings SET status = ?, extra_charge = ?${target === "Collected" ? ", payment_status = 'Paid', paid_at = COALESCE(paid_at, NOW())" : ""} WHERE id = ?`,
         [target, b.extra_charge, b.id]
       );
-      await db.query("INSERT INTO booking_status_history (booking_id, status, note, changed_by) VALUES (?, ?, ?, ?)", [b.id, target, note, req.user.id]);
-      await logActivity(db, req.user.id, "Booking", `${b.booking_code}: ${b.status} → ${target}${note ? ` — ${note}` : ""}`);
+      const historyNote = refunded ? `${note} · RM ${Number(b.paid_online).toFixed(2)} refunded` : note;
+      await db.query("INSERT INTO booking_status_history (booking_id, status, note, changed_by) VALUES (?, ?, ?, ?)", [b.id, target, historyNote, req.user.id]);
+      await logActivity(db, req.user.id, "Booking", `${b.booking_code}: ${b.status} → ${target}${historyNote ? ` — ${historyNote}` : ""}`);
       sendEmail = await notifyCustomer(db, b, target, note);
     });
     sendEmail();
@@ -313,13 +317,14 @@ router.get(
 );
 
 // body: { status } — must be the next step in the order's flow, or "Cancelled" while Paid/Packed.
-// Cancelling refunds the (simulated) payment and puts the items back into stock.
+// Cancelling refunds the payment through Stripe (older test orders have nothing to refund) and puts the
+// items back into stock. If Stripe refuses the refund, nothing changes.
 router.post(
   "/orders/:orderNo/status",
   route(async (req, res) => {
     const target = text(req.body.status, "Status", { max: 30 });
     await withTransaction(async (db) => {
-      const [[o]] = await db.query("SELECT id, order_no, status, delivery_method FROM orders WHERE order_no = ? FOR UPDATE", [req.params.orderNo]);
+      const [[o]] = await db.query("SELECT id, order_no, status, delivery_method, payment_ref FROM orders WHERE order_no = ? FOR UPDATE", [req.params.orderNo]);
       if (!o) throw new HttpError(404, "Order not found.");
       const flow = ORDER_FLOWS[o.delivery_method];
 
@@ -335,7 +340,8 @@ router.post(
             [i.variant_id, i.qty, i.unit_cost, `Cancelled — ${o.order_no}`, o.id, req.user.id]
           );
         }
-        await db.query("UPDATE orders SET status = 'Cancelled', payment_status = 'Refunded' WHERE id = ?", [o.id]);
+        await refundPayment(o.payment_ref, `refund-order-${o.id}`);
+        await db.query("UPDATE orders SET status = 'Cancelled', payment_status = 'Refunded', refunded_at = NOW() WHERE id = ?", [o.id]);
         await logActivity(db, req.user.id, "Order", `Cancelled ${o.order_no} — payment refunded, stock returned`);
         return;
       }

@@ -13,6 +13,7 @@ import { BOOKING_FLOW, TODAY } from "./adminData";
 import { BookingStatus, SearchBox, SectionHeader, StatTile, Table, TableWrap, Td, Th } from "./AdminUI";
 import { fmtDateTime, relativeDay, rm } from "./format";
 import { StringsPanel } from "./StringsPanel";
+import { paidWith } from "../payments/paymentText";
 
 const REVIEW = ["Awaiting review", "Quoted"];
 const BOARD = ["Booked", "Received", "In progress", "Ready"];
@@ -293,7 +294,13 @@ function FinishedTable({ bookings, onOpen }) {
                 <BookingStatus status={b.status} />
               </Td>
               <Td align="right" num>
-                {b.paymentStatus === "Paid" ? <strong style={{ color: T.ink }}>{rm(b.total)}</strong> : <span style={{ color: T.faint }}>—</span>}
+                {b.paymentStatus === "Paid" ? (
+                  <strong style={{ color: T.ink }}>{rm(b.paidOnline > 0 ? b.paidOnline + (b.status === "Collected" ? b.extraCharge : 0) : b.total)}</strong>
+                ) : b.paymentStatus === "Refunded" ? (
+                  <span style={{ color: T.muted }}>Refunded</span>
+                ) : (
+                  <span style={{ color: T.faint }}>—</span>
+                )}
               </Td>
             </tr>
           ))}
@@ -319,6 +326,9 @@ function BookingDrawer({ booking: b, store, onClose }) {
   const [saving, setSaving] = useState(false);
   const takesCharge = next === "Ready" || next === "Collected";
   const total = b.fee + (Number(extra) > 0 ? Number(extra) : 0);
+  // Paid online when booked / accepted: only an extra charge is taken at the counter
+  const due = Math.max(0, Math.round((total - b.paidOnline) * 100) / 100);
+  const refundOnCancel = b.paidOnline > 0 && b.paymentStatus === "Paid";
 
   async function save(status) {
     setError("");
@@ -366,7 +376,18 @@ function BookingDrawer({ booking: b, store, onClose }) {
                 {b.isRepair ? "Quoted" : "Fee"} {rm(b.fee)}
                 {b.extraCharge > 0 && ` + extra ${rm(b.extraCharge)}`}
               </span>
-              <div style={{ marginTop: 6 }}>{b.paymentStatus === "Paid" ? <Badge tone="success" icon="check">Paid</Badge> : <Badge tone="neutral">Not paid yet</Badge>}</div>
+              <div style={{ marginTop: 6, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
+                {b.paymentStatus === "Refunded" ? (
+                  <Badge tone="warning">Refunded {rm(b.paidOnline)} · {paidWith(b)}</Badge>
+                ) : b.paidOnline > 0 ? (
+                  <Badge tone="success" icon="check">Paid online {rm(b.paidOnline)} · {paidWith(b)}</Badge>
+                ) : b.paymentStatus === "Paid" ? (
+                  <Badge tone="success" icon="check">Paid</Badge>
+                ) : (
+                  <Badge tone="neutral">Not paid yet</Badge>
+                )}
+                {b.amountDue > 0 && b.paidOnline > 0 && <span style={{ fontSize: 12, color: T.muted }}>Take {rm(b.amountDue)} at the counter</span>}
+              </div>
             </>
           )}
         </InfoBlock>
@@ -448,8 +469,17 @@ function BookingDrawer({ booking: b, store, onClose }) {
               placeholder="0.00"
               value={extra}
               onChange={(e) => setExtra(e.target.value)}
-              hint={`Parts or extra work found during the job. Customer pays ${rm(total)} in total.`}
+              hint={
+                b.paidOnline > 0
+                  ? `Parts or extra work found during the job. ${rm(b.paidOnline)} was paid online; the customer pays ${rm(due)} at the counter.`
+                  : `Parts or extra work found during the job. Customer pays ${rm(total)} in total.`
+              }
             />
+          )}
+          {cancelling && refundOnCancel && (
+            <Callout tone="info" icon="wallet">
+              Cancelling refunds the {rm(b.paidOnline)} paid online to the customer&apos;s {paidWith(b)} through Stripe.
+            </Callout>
           )}
           {cancelling ? (
             <div style={{ display: "flex", gap: 8 }}>
@@ -465,7 +495,7 @@ function BookingDrawer({ booking: b, store, onClose }) {
               {next && (
                 <>
                   <Button icon={NEXT_ACTION[next].icon} disabled={saving} onClick={() => save(next)} full>
-                    {saving ? "Saving…" : next === "Collected" ? `Collected · paid ${rm(total)}` : NEXT_ACTION[next].label}
+                    {saving ? "Saving…" : next === "Collected" ? (due > 0 ? `Collected · took ${rm(due)}` : "Collected · paid online") : NEXT_ACTION[next].label}
                   </Button>
                   <p style={{ margin: 0, fontSize: 12, color: T.muted, display: "flex", alignItems: "center", gap: 6 }}>
                     <Icon name="bell" size={14} /> {b.customer.split(" ")[0]} gets a notification and an email when you save.

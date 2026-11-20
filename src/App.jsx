@@ -8,6 +8,8 @@ import BookingPage from "./pages/BookingPage";
 import RecommendationPage from "./pages/RecommendationPage";
 import AccountPage from "./pages/AccountPage";
 import ResetPasswordPage from "./pages/ResetPasswordPage";
+import PaymentCompletePage from "./pages/PaymentCompletePage";
+import CheckoutPage from "./pages/CheckoutPage";
 import ProfilePage from "./pages/ProfilePage";
 import AdminPage from "./pages/AdminPage";
 import ProductDetailPage from "./pages/ProductDetailPage";
@@ -47,6 +49,8 @@ export default function App() {
                   <Route path="/recommendation" element={<RecommendationPage />} />
                   <Route path="/account" element={<AccountPage />} />
                   <Route path="/reset-password" element={<ResetPasswordPage />} />
+                  <Route path="/checkout" element={<CheckoutPage />} />
+                  <Route path="/payment-complete" element={<PaymentCompletePage />} />
                   <Route path="/profile" element={<ProfilePage />} />
                   <Route path="/admin" element={<AdminPage />} />
                 </Routes>

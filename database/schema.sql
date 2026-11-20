@@ -7,7 +7,7 @@ CREATE DATABASE IF NOT EXISTS vse_sport_centre
 USE vse_sport_centre;
 
 SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS user_addresses, password_resets, string_options, notifications, booking_status_history, booking_photos, bookings,
+DROP TABLE IF EXISTS payments, user_addresses, password_resets, string_options, notifications, booking_status_history, booking_photos, bookings,
   activity_log, price_history, price_change_requests, stock_movements, order_items, orders,
   racket_fit, product_images, product_specs, product_variants, products, categories, brands, suppliers, users, admin_users;
 SET FOREIGN_KEY_CHECKS = 1;
@@ -143,8 +143,10 @@ CREATE TABLE orders (
   sst               DECIMAL(10, 2) NOT NULL,          -- 6% sales and service tax
   total             DECIMAL(10, 2) NOT NULL,
   payment_status    ENUM('Paid', 'Refunded') NOT NULL DEFAULT 'Paid',
-  payment_ref       VARCHAR(30) NOT NULL,
+  payment_ref       VARCHAR(64) NOT NULL,             -- Stripe PaymentIntent (pi_…); older test orders PAY-…
   card_last4        CHAR(4),
+  payment_method    VARCHAR(20) NULL,                 -- "card", "fpx", … (from Stripe)
+  refunded_at       TIMESTAMP NULL,
   created_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_orders_user FOREIGN KEY (user_id) REFERENCES users(id)
@@ -240,8 +242,13 @@ CREATE TABLE bookings (
   fee           DECIMAL(10, 2) NOT NULL,       -- stringing fee, or the accepted repair price
   extra_charge  DECIMAL(10, 2) NOT NULL DEFAULT 0, -- e.g. extra grommets, added by staff
   status        ENUM('Awaiting review', 'Quoted', 'Not repairable', 'Declined', 'Booked', 'Received', 'In progress', 'Ready', 'Collected', 'Cancelled') NOT NULL DEFAULT 'Booked',
-  payment_status ENUM('Unpaid', 'Paid') NOT NULL DEFAULT 'Unpaid',
+  payment_status ENUM('Unpaid', 'Paid', 'Refunded') NOT NULL DEFAULT 'Unpaid',
+  paid_online   DECIMAL(10, 2) NOT NULL DEFAULT 0, -- paid with Stripe when booking / accepting the price
+  payment_ref   VARCHAR(64) NULL,              -- Stripe PaymentIntent (pi_…)
+  payment_method VARCHAR(20) NULL,             -- "card", "fpx", …
+  card_last4    CHAR(4) NULL,
   paid_at       TIMESTAMP NULL,
+  refunded_at   TIMESTAMP NULL,
   created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_bookings_user FOREIGN KEY (user_id) REFERENCES users(id),
@@ -295,6 +302,25 @@ CREATE TABLE user_addresses (
   created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_user_addresses (user_id),
   CONSTRAINT fk_addresses_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- Stripe payments in progress: a shop order, a stringing booking or an accepted repair price. The order or
+-- booking is created only once Stripe confirms the money was taken (routes/payments.js). If it can't be
+-- created by then (sold out, slot full, price expired) the payment is refunded and the reason kept in error.
+CREATE TABLE payments (
+  id             INT AUTO_INCREMENT PRIMARY KEY,
+  user_id        INT NOT NULL,
+  purpose        ENUM('order', 'stringing', 'repair') NOT NULL,
+  amount         DECIMAL(10, 2) NOT NULL,          -- RM charged
+  stripe_intent  VARCHAR(64) NULL UNIQUE,          -- pi_…
+  status         ENUM('pending', 'completed', 'refunded') NOT NULL DEFAULT 'pending',
+  payload        JSON NOT NULL,                    -- the checked order / booking, created after payment
+  result_ref     VARCHAR(20) NULL,                 -- order_no or booking_code once completed
+  error          VARCHAR(255) NULL,
+  created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_payments_user (user_id),
+  CONSTRAINT fk_payments_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 -- Strings offered for the stringing service. Staff add them and switch them available / out of stock;

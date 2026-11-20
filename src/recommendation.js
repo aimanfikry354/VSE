@@ -414,8 +414,13 @@ export function loadSavedRecommendations() {
   }
 }
 
+// Each entry keeps every answer (and an id), so the profile can open the result again; older entries only
+// have the summary fields and can't be reopened.
 export function saveRecommendation(result, answers) {
   const entry = {
+    id: Date.now().toString(36),
+    answers,
+    sku: result.racket.sku,
     date: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
     skill: answers.skill,
     style: answers.style,
@@ -431,4 +436,14 @@ export function saveRecommendation(result, answers) {
   } catch {
     // Storage unavailable (private mode etc.) — the result still shows, it just isn't saved
   }
+}
+
+// A saved entry with its answers ready for the quiz, or null when it's missing, old or incomplete
+export function savedQuiz(id) {
+  const entry = id ? loadSavedRecommendations().find((e) => e.id === id) : null;
+  if (!entry?.answers) return null;
+  const answers = { ...EMPTY_ANSWERS };
+  for (const q of ALL_QUESTIONS) answers[q.key] = typeof entry.answers[q.key] === "string" ? entry.answers[q.key] : "";
+  const complete = visibleQuestions(ALL_QUESTIONS, answers).every((q) => q.options.some((o) => o.value === answers[q.key]));
+  return complete ? { entry, answers } : null;
 }

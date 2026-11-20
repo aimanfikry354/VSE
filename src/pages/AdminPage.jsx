@@ -23,6 +23,7 @@ import { ProductsSection } from "../admin/ProductsSection";
 import { OrdersSection } from "../admin/SharedSections";
 import { MyAccountSection } from "../admin/StaffSection";
 import { fmtDateTime } from "../admin/format";
+import { usePaymentsEnabled } from "../payments/usePayments";
 
 const NAV = {
   boss: [
@@ -62,6 +63,7 @@ function AdminDashboard({ user, token, logout }) {
   const [staffMode, setStaffMode] = useState(false); // boss only: working from the staff menu
   const [section, setSection] = useState(NAV[user.role][0].id);
   const catalog = useCatalog();
+  const paymentsEnabled = usePaymentsEnabled();
   const navigate = useNavigate();
   const store = useAdminStore(user, { token, onCatalogChange: catalog.reload });
 
@@ -227,6 +229,15 @@ function AdminDashboard({ user, token, logout }) {
                 <Button size="sm" variant="secondary" icon="arrowLeft" onClick={switchMode} style={{ marginLeft: 4 }}>
                   Back to Admin 1
                 </Button>
+              </Callout>
+            </div>
+          )}
+
+          {paymentsEnabled === false && (
+            <div style={{ marginBottom: "1rem" }}>
+              <Callout tone="warning" icon="alert" title="Online payments aren't set up">
+                Customers can't check out or book stringing until the Stripe keys (STRIPE_PUBLISHABLE_KEY and STRIPE_SECRET_KEY) are in server/.env and the API is
+                restarted. Repair photo requests still work.
               </Callout>
             </div>
           )}

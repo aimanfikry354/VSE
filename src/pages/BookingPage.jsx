@@ -1,10 +1,10 @@
 // Book a service. Two separate paths, as the work and the timing differ:
-//   • Racket stringing — choose sport, string and tension, a drop-off time and a pick-up date, and it's booked
-//     (POST /api/bookings). Pay at the counter on collection. The strings come from GET /api/bookings/strings
+//   • Racket stringing — choose sport, string and tension, a drop-off time and a pick-up date, then pay online
+//     with Stripe (stage "pay"; POST /api/payments/intent + complete) and it's booked. The strings come from GET /api/bookings/strings
 //     (staff switch them available / out of stock in Admin → Service bookings → Strings).
 //   • Repair (badminton racket, tennis racket or shoes) — send photos of the damage first, with no date. Staff
 //     check them in Admin → Service bookings and send a price; the customer accepts it and picks the drop-off
-//     time and pick-up date in My Profile → History (POST /api/bookings/:code/accept).
+//     time and pick-up date in My Profile → History, and pays the price there with Stripe.
 // Staff then move the job along and the customer is notified at every step.
 // Not signed in yet? Everything entered (repair photos too) is kept while they sign in, and the form comes back
 // filled in, ready to send.
@@ -18,6 +18,9 @@ import { T, cardStyle, eyebrowStyle, primaryButton, secondaryButton } from "../t
 import Icon from "../components/Icon";
 import SchedulePicker from "../components/SchedulePicker";
 import { Callout, Chip, Field, IconBadge, Stepper } from "../components/ui";
+import StripePayment from "../payments/StripePayment";
+import { startPayment } from "../payments/stripeClient";
+import { usePaymentsEnabled } from "../payments/usePayments";
 
 // Everything the customer entered (repair photos too) is kept while they sign in — see bookingDraft.js
 const loadDraft = () => readDraft((d) => SERVICES.some((s) => s.id === d.serviceId));
@@ -70,7 +73,7 @@ const TENSIONS = {
 const TENSION_HINT = { Badminton: "Not sure? 24–26 lbs suits most club players.", Tennis: "Not sure? 50–54 lbs suits most club players." };
 
 const STEPS = {
-  stringing: ["Service", "String", "Drop-off & pick-up", "Booked"],
+  stringing: ["Service", "String", "Drop-off & pick-up", "Pay", "Booked"],
   repair: ["Service", "Photos", "Price from the shop", "Book a date"],
 };
 
@@ -109,8 +112,10 @@ export default function BookingPage() {
   const [stringsError, setStringsError] = useState("");
   const [stringsVersion, setStringsVersion] = useState(0); // bump to load the list again
 
-  // --- Flow stage: "form" -> ("login") -> "confirmed" ---
+  // --- Flow stage: "form" -> ("login") -> ("pay", stringing) -> "confirmed" ---
   const [stage, setStage] = useState("form");
+  const [payIntent, setPayIntent] = useState(null); // stringing: the Stripe payment for the checked booking
+  const paymentsEnabled = usePaymentsEnabled(); // false: no Stripe keys, so stringing can't be paid
   const [booking, setBooking] = useState(null); // the saved booking from the API
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
@@ -163,11 +168,13 @@ export default function BookingPage() {
   const stringGone = strings !== null && stringType && !stringOk; // chosen (or pre-filled) but not available now
   const detailsOk = isRepair ? issue && photos.length > 0 : stringOk && tension;
   const scheduleOk = schedule.date && schedule.time && schedule.pickup;
-  const canSubmit = isRepair ? detailsOk : detailsOk && scheduleOk;
+  const paymentsOff = !isRepair && paymentsEnabled === false;
+  const canSubmit = isRepair ? detailsOk : detailsOk && scheduleOk && !paymentsOff;
 
   // Which step of the progress bar is active
   let currentStep;
   if (stage === "confirmed") currentStep = isRepair ? 2 : STEPS.stringing.length;
+  else if (stage === "pay") currentStep = 3;
   else if (!detailsOk) currentStep = 1;
   else currentStep = isRepair ? 1 : 2;
 
@@ -265,13 +272,14 @@ export default function BookingPage() {
     setTension("");
   }
 
-  // UC: Book a service — stringing is booked at once; a repair is sent for review with its photos
+  // UC: Book a service — stringing is paid online, then booked; a repair is sent for review with its photos
   async function submit() {
     if (!canSubmit || submitting) return;
     if (!isLoggedIn) {
       setStage("login");
       return;
     }
+    if (!isRepair) return startStringingPayment();
     setSubmitting(true);
     setSubmitError("");
     const form = new FormData();
@@ -291,19 +299,56 @@ export default function BookingPage() {
     }
     try {
       const res = await api.upload("/bookings", form, { token });
-      clearDraft();
-      setRestored(false);
-      setBooking(res.booking);
-      setStage("confirmed");
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      booked(res.booking);
     } catch (err) {
-      setSubmitError(err.status === 0 ? "Can't reach the shop's server right now. Please try again in a moment." : err.message);
-      // The time filled up meanwhile: pick again (the picker reloads full times for the new day)
-      // A string went out of stock meanwhile: show the current list; otherwise the time filled up
-      if (err.status === 409 && /string/i.test(err.message)) setStringsVersion((n) => n + 1);
-      else if (err.status === 409) setSchedule((s) => ({ ...s, time: null }));
+      showSubmitError(err);
     }
     setSubmitting(false);
+  }
+
+  // Stringing: the server checks the string and the time slot, then the Stripe payment step opens
+  async function startStringingPayment() {
+    setSubmitting(true);
+    setSubmitError("");
+    try {
+      const intent = await startPayment(
+        {
+          purpose: "stringing",
+          sport,
+          stringType,
+          tension,
+          item: item.trim(),
+          notes: notes.trim(),
+          date: isoDay(schedule.date),
+          time: schedule.time,
+          pickupDate: isoDay(schedule.pickup),
+        },
+        token
+      );
+      setPayIntent(intent);
+      setStage("pay");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (err) {
+      showSubmitError(err);
+    }
+    setSubmitting(false);
+  }
+
+  function booked(saved) {
+    clearDraft();
+    setRestored(false);
+    setPayIntent(null);
+    setBooking(saved);
+    setStage("confirmed");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function showSubmitError(err) {
+    setSubmitError(err.status === 0 ? "Can't reach the shop's server right now. Please try again in a moment." : err.message);
+    // A string went out of stock meanwhile: show the current list; otherwise the time filled up, so pick
+    // again (the picker reloads full times for the new day)
+    if (err.status === 409 && /string/i.test(err.message)) setStringsVersion((n) => n + 1);
+    else if (err.status === 409) setSchedule((s) => ({ ...s, time: null }));
   }
 
   // Keep everything (photos too) while the customer signs in, then come back here and carry on
@@ -336,17 +381,55 @@ export default function BookingPage() {
     setSchedule({ date: null, time: null, pickup: null });
     setStage("form");
     setBooking(null);
+    setPayIntent(null);
     setSubmitError("");
   }
 
-  const amountLabel = isRepair ? "Price" : "Pay at collection";
+  const amountLabel = isRepair ? "Price" : stage === "confirmed" ? "Paid online" : "Pay online now";
   const amountValue = isRepair ? "After review" : rm(STRINGING.fee);
   const amountNote = isRepair ? `Usually from ${rm(service.fee)}` : null;
-  const ctaLabel = submitting ? (isRepair ? "Sending…" : "Booking…") : !isLoggedIn ? "Continue" : isRepair ? "Send for review" : "Confirm booking";
+  const ctaLabel = submitting ? (isRepair ? "Sending…" : "Booking…") : !isLoggedIn ? "Continue" : isRepair ? "Send for review" : "Continue to payment";
 
   // ===================================================================
   // STAGE: CONFIRMED
   // ===================================================================
+  // ===================================================================
+  // STAGE: PAY (stringing) — the booking is checked; it is made once Stripe takes the payment
+  // ===================================================================
+  function renderPay() {
+    return (
+      <div className="bk-pay-grid" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.45fr) minmax(0, 1fr)", gap: "1.5rem", alignItems: "start" }}>
+        <div className="bk-pay-summary" style={{ ...cardStyle, padding: "1.5rem 1.75rem", order: 2, position: "sticky", top: 84 }}>
+          <p style={eyebrowStyle}>Your booking</p>
+          <div style={{ marginTop: 10 }}>
+            <TicketRow label="Service" value={service.label} />
+            {detailRows().map(([k, v]) => (
+              <TicketRow key={k} label={k} value={v} />
+            ))}
+            <TicketRow label="To pay" value={rm(Number(payIntent.amount))} bold last />
+          </div>
+          <p style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: T.muted, margin: "14px 0 0" }}>
+            <Icon name="lock" size={14} /> Secure payment by Stripe · we never see your card number
+          </p>
+        </div>
+        <div style={{ ...cardStyle, padding: "1.5rem 1.75rem", order: 1 }}>
+          <p style={{ ...eyebrowStyle, color: T.brand }}>Last step</p>
+          <h2 style={{ fontSize: 22, fontWeight: 700, color: T.ink, margin: "6px 0 4px" }}>Pay for your stringing</h2>
+          <p style={{ fontSize: 14, color: T.muted, margin: "0 0 1.25rem" }}>Your time is checked. It&apos;s booked as soon as the payment goes through.</p>
+          <StripePayment
+            intent={payIntent}
+            onPaid={(result) => booked(result.booking)}
+            onBack={() => {
+              setPayIntent(null);
+              setStage("form");
+            }}
+            backLabel="Change booking"
+          />
+        </div>
+      </div>
+    );
+  }
+
   function renderConfirmed() {
     return (
       <div style={{ maxWidth: 540, margin: "0 auto" }}>
@@ -389,7 +472,7 @@ export default function BookingPage() {
               >
                 {booking?.code}
               </p>
-              <p style={{ color: T.muted, fontSize: 12, margin: 0 }}>{isRepair ? "Keep it for your records" : "Show this code at the counter"}</p>
+              <p style={{ color: T.muted, fontSize: 12, margin: 0 }}>{isRepair ? "Keep it for your records" : "Show this code when you drop off your racket"}</p>
             </div>
           </div>
 
@@ -422,13 +505,14 @@ export default function BookingPage() {
                   <NextStep n={1} done title="Photos sent" text="Don't bring your item yet." />
                   <NextStep n={2} title="We send you a price" text="You get a notification and an email." />
                   <NextStep n={3} title="Accept and pick a date" text="Choose your drop-off time and pick-up day in My Profile → History." />
-                  <NextStep n={4} title="Drop off, then collect" text="We tell you at every step. Pay at the counter when you collect." />
+                  <NextStep n={4} title="Drop off, then collect" text="We tell you at every step. You pay the price online when you accept it." />
                 </ol>
               </>
             ) : (
               <p style={{ color: T.muted, fontSize: 13, textAlign: "center", margin: "1.25rem 0", lineHeight: 1.6 }}>
                 Bring your racket at the drop-off time and show this code. Collect it from {fmtDay(schedule.pickup, { weekday: "long", day: "numeric", month: "long" })}{" "}
-                and pay at the counter. We'll notify you at every step — follow it under <strong>My Profile → History</strong>.
+                — it's already paid{booking?.cardLast4 ? ` (card ending ${booking.cardLast4})` : ""}. We'll notify you at every step — follow it under{" "}
+                <strong>My Profile → History</strong>.
               </p>
             )}
 
@@ -533,6 +617,13 @@ export default function BookingPage() {
                 <Callout tone="danger" icon="alert">{submitError}</Callout>
               </div>
             )}
+            {paymentsOff && (
+              <div style={{ marginTop: "1.25rem" }}>
+                <Callout tone="warning" icon="alert" title="Payments are offline">
+                  Stringing is paid online when you book, and online payment isn&apos;t set up yet. Please try again later or call the shop. Repair requests still work.
+                </Callout>
+              </div>
+            )}
             <button className="bk-btn-primary" onClick={submit} disabled={!canSubmit || submitting} style={{ ...primaryButton(!canSubmit || submitting), marginTop: "1.25rem" }}>
               {ctaLabel}
               <Icon name="arrowRight" size={18} />
@@ -546,7 +637,7 @@ export default function BookingPage() {
             )}
             <p style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 12, color: T.muted, margin: "12px 0 0", textAlign: "center" }}>
               <Icon name="wallet" size={14} />
-              {isRepair ? "Nothing to pay now · no date needed yet" : "Nothing to pay now — pay at the counter when you collect"}
+              {isRepair ? "Nothing to pay now · no date needed yet" : "Paid securely online with Stripe in the next step"}
             </p>
           </SummaryCard>
         </div>
@@ -811,7 +902,7 @@ export default function BookingPage() {
             <HowStep icon="camera" title="1. Send photos" text="Now, on this page." />
             <HowStep icon="tag" title="2. Get a price" text="Usually within 1 working day." />
             <HowStep icon="calendar" title="3. Pick a date" text="Accept and choose drop-off & pick-up." />
-            <HowStep icon="bag" title="4. Collect & pay" text="We notify you when it's ready." />
+            <HowStep icon="bag" title="4. Pay & drop off" text="Pay online, then we notify you when it's ready." />
           </ol>
         </Section>
       </>
@@ -821,6 +912,7 @@ export default function BookingPage() {
   let content;
   if (stage === "confirmed") content = renderConfirmed();
   else if (stage === "login") content = renderLogin();
+  else if (stage === "pay" && payIntent) content = renderPay();
   else content = renderForm();
 
   return (
@@ -1143,6 +1235,10 @@ function thumbStyle(size) {
 // Hover/focus states, animations and responsive rules (inline styles can't express these)
 const BOOKING_CSS = `
   .bk-root button:focus-visible { outline: 2px solid ${T.brand}; outline-offset: 2px; }
+  @media (max-width: 860px) {
+    .bk-pay-grid { grid-template-columns: 1fr !important; }
+    .bk-pay-summary { position: static !important; order: 0 !important; }
+  }
 
   .bk-card[aria-pressed="false"]:hover {
     border-color: ${T.lineStrong} !important;

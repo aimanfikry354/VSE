@@ -8,12 +8,12 @@ Customers can browse and buy equipment, book stringing or repair services, and t
 
 **Customers**
 - Browse the shop with filters for sport, category, brand and search, and view product details with options (size, grip, colour), specifications, live stock and a photo gallery: click a photo to see it full screen and zoom in. Open shop pages update by themselves (within about 10 seconds) when staff add, restock, re-price, hide or remove products.
-- Add to cart and check out with delivery or in-store pickup. Payment is **simulated**: no real money is taken.
+- Add to cart and check out on a full **checkout page** (Delivery → Payment → Done, with the order summary alongside): delivery to a saved address or in-store pickup, then pay online with **Stripe** (card, or FPX online banking when the Stripe account offers it). Card details go straight to Stripe and never reach the shop's server. Cancelled orders are refunded through Stripe.
 - Create an account (with a show/hide button on every password box), add a profile photo, track orders, edit account details and keep up to 5 delivery addresses (entered step by step: street, area, postcode, city, state, country), then pick one at checkout.
 - **Forgot password?** on the sign-in page emails a one-time link (valid 30 minutes) to choose a new password. It works for customers, staff and the boss.
-- Take the racket recommendation quiz: a 3-step questionnaire with weighted scoring that suggests matching badminton rackets.
-- **Racket stringing** (badminton or tennis): choose a string (only the ones the shop has in stock) and tension, a drop-off time slot (2 jobs per slot) and a pick-up day. Pay at the counter when you collect.
-- **Repairs** (badminton racket, tennis racket, shoes): send up to 5 photos of the damage first, with no date. The shop replies with a price and how many days it takes; accept it and pick your drop-off time and pick-up day, or decline it.
+- Take the racket recommendation quiz: a 3-step questionnaire with weighted scoring that suggests matching badminton rackets. Past results are listed under **My account → Recommendations** with the racket's photo and today's price; open one to see your answers again and your best match from the shop today.
+- **Racket stringing** (badminton or tennis): choose a string (only the ones the shop has in stock) and tension, a drop-off time slot (2 jobs per slot) and a pick-up day, then pay online with Stripe.
+- **Repairs** (badminton racket, tennis racket, shoes): send up to 5 photos of the damage first, with no date. The shop replies with a price and how many days it takes; accept it, pick your drop-off time and pick-up day and pay online, or decline it. Extra work found during the job is paid at the counter; cancelling a paid booking refunds it.
 - Follow each booking in **My Profile → History** (repairs: Photos sent → Price → Booked → Dropped off → Being worked on → Ready → Collected) and get a notification in the top-bar bell, plus an email, whenever the shop updates it.
 
 **Admin portal**, with one sign-in for everyone; the account's role decides what it can see:
@@ -59,8 +59,12 @@ For a step-by-step guide, including MySQL Workbench, see [database/SETUP.md](dat
 ### Email (optional)
 Booking updates are always shown in the customer's notification bell. To also send them by email, and to send **forgot-password** links, fill in the `SMTP_*` lines in `server/.env` (Gmail: create an [app password](https://myaccount.google.com/apppasswords) and use `smtp.gmail.com`, port `465`), then restart the API. Leave them empty to turn email off; while developing, forgot-password links are then printed in the API terminal instead. `APP_URL` (default `http://localhost:5173`) is the website address used in those links.
 
-### Testing a checkout
-Use the test card **4242 4242 4242 4242** with any future expiry date and any 3-digit CVV. The card is only checked for a valid format; just the last 4 digits are stored.
+### Online payments (Stripe)
+Shop orders, stringing bookings and accepted repair prices are paid with Stripe. Create a free Stripe account, switch on **Test mode**, open **Developers → API keys**, and paste the publishable key (`pk_test_…`) and secret key (`sk_test_…`) into `STRIPE_PUBLISHABLE_KEY` / `STRIPE_SECRET_KEY` in `server/.env`, then restart the API. Use **test keys only**. Without keys the website says online payment isn't set up.
+
+To test, pay with card **4242 4242 4242 4242**, any future expiry date and any CVC (no real money is taken; [more test cards](https://docs.stripe.com/testing), e.g. `4000 0000 0000 0002` is declined). Payments appear in the Stripe dashboard, and refunds from cancelled orders and bookings too.
+
+Optional: with the [Stripe CLI](https://docs.stripe.com/stripe-cli), `stripe listen --forward-to localhost:4000/api/payments/webhook` prints a `whsec_…` secret for `STRIPE_WEBHOOK_SECRET`, so a payment still completes if the customer closes the tab right after paying.
 
 ## Commands
 
@@ -83,7 +87,8 @@ Use the test card **4242 4242 4242 4242** with any future expiry date and any 3-
 
 ```
 src/
-  pages/         one file per page (Home, Products, Product detail, Booking, Recommendation, Account, Reset password, Profile, Admin)
+  pages/         one file per page (Home, Products, Product detail, Checkout, Payment complete, Booking, Recommendation, Account, Reset password, Profile, Admin)
+  payments/      Stripe payment form, Stripe.js loader and payment wording
   admin/         admin portal sections, data store and analytics
   shop/          cart, checkout and shared product components
   auth/          sign-in state (AuthProvider, useAuth)
@@ -93,13 +98,13 @@ src/
   theme.js       colours and shared styles
 server/
   index.js       Express app
-  routes/        catalog, auth, orders, bookings, notifications, admin
+  routes/        catalog, auth, addresses, orders, payments (Stripe), bookings, notifications, admin
   lib/           passwords, tokens, validation, email, product / order / booking loaders
   uploads/       product, booking and profile photos (not in git)
 database/
   schema.sql     all tables (generated, don't edit by hand)
   seed.sql       brands, categories and suppliers
-  migrations/    SQL to bring an older database up to date (002-bookings.sql … 008-user-addresses.sql)
+  migrations/    SQL to bring an older database up to date (002-bookings.sql … 009-stripe-payments.sql)
   SETUP.md       database setup guide
 scripts/         create-env, create-boss (also creates the staff account), export-catalog
 docker-compose.yml   the MySQL 8 container
@@ -107,11 +112,11 @@ docker-compose.yml   the MySQL 8 container
 
 ## Database
 
-There are 21 tables in five groups:
+There are 22 tables in five groups:
 
 - **Users:** `users`, for customers, staff and the boss, with a `role` column; `user_addresses` (each customer's saved delivery addresses, up to 5, one of them the default); `password_resets` (forgot-password links: only a hash of each link, when it expires and whether it was used).
 - **Catalogue:** `products`, `product_variants` (stock per option), `product_specs`, `product_images` (extra photos for the gallery), `brands`, `categories`, `suppliers`, `racket_fit` (quiz data).
-- **Sales:** `orders`, `order_items` (price and cost copied at the time of sale), `stock_movements` (every stock change).
+- **Sales:** `orders` (with the Stripe payment reference), `order_items` (price and cost copied at the time of sale), `stock_movements` (every stock change), `payments` (each Stripe payment in progress and what it is for; the order or booking is created once it succeeds).
 - **Services:** `bookings` (stringing and repairs: drop-off slot, pick-up day, the repair price and its status), `booking_photos`, `booking_status_history` (every step, who and when), `string_options` (strings for stringing and whether they're in stock), `notifications` (the customer's bell).
 - **Admin:** `price_history` (every price change and who made it), `activity_log`.
 
@@ -122,7 +127,8 @@ There are 21 tables in five groups:
 - All SQL queries are parameterised.
 - Role rules are checked on the server, not only hidden in the interface.
 - The website connects to MySQL as `vse_app`, which can read and write data but cannot change or drop tables.
-- Checkout re-reads prices from the database, locks the stock rows, and saves the order, its items and the stock changes in one transaction.
+- Checkout re-reads prices from the database. The order is only saved after the server has asked Stripe itself that the payment succeeded (a "paid" message from the browser is never trusted); it then locks the stock rows and saves the order, its items and the stock changes in one transaction. If an item sold out while the customer was paying, the payment is refunded at once.
+- Card numbers never touch the shop's server: Stripe's form sends them straight to Stripe, and only the last 4 digits are stored. The Stripe secret key stays in `server/.env`.
 - Bookings lock their time slot while saving, so a slot never takes more than 2 stringing jobs and 2 repair drop-offs. The service fee comes from the server, and booking photos are stored under random file names.
 - Staff accounts are re-checked on every admin request, so locking the staff account signs it out at once. Staff never receive sales totals from the API.
 - Secrets live in `server/.env`, which is excluded from git. Create your own with `npm run setup:env`.
@@ -132,7 +138,7 @@ There are 21 tables in five groups:
 Done:
 - Shop and catalogue
 - Customer accounts, with profile photos and forgot password by email (customers, staff and the boss)
-- Orders and checkout
+- Orders and a full checkout page with Stripe payments and refunds (orders, stringing bookings and repair prices)
 - Racket recommendation quiz
 - Service bookings: stringing with drop-off and pick-up, repair requests priced from photos (accept / decline), slot limits, a staff workshop board, customer History tracker, notifications and email
 - Admin portal: products & stock, orders, bookings, sales report, activity log, staff account controls

@@ -14,11 +14,174 @@ import {
   STRING_SPORTS,
   isRepairService,
 } from "../../src/constants.js";
+import { randomBytes } from "node:crypto";
+import { HttpError, isoDate, text } from "./http.js";
 import { sendMail } from "./mail.js";
+import { refundPayment } from "./stripe.js";
 
 export { BOOKING_FLOW, BOOKING_SLOTS, MAX_REPAIR_PHOTOS, QUOTE_VALID_DAYS, REPAIR_FLOW, SERVICES, SLOT_CAPACITY, STRING_SPORTS, isRepairService };
 
 export const serviceById = (id) => SERVICES.find((s) => s.id === id);
+
+const MAX_DAYS_AHEAD = 60;
+const MAX_PICKUP_AFTER = 30; // days between drop-off and pick-up
+
+export function bookingCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  return "VSE-" + Array.from(randomBytes(6), (b) => chars[b % chars.length]).join("");
+}
+
+// Today's date and minutes since midnight on the server (the shop's local time)
+function localNow() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return { date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, minutes: d.getHours() * 60 + d.getMinutes() };
+}
+
+function slotMinutes(slot) {
+  const [hm, ampm] = slot.split(" ");
+  let [h, m] = hm.split(":").map(Number);
+  if (ampm === "PM" && h !== 12) h += 12;
+  return h * 60 + m;
+}
+
+const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
+const isSunday = (date) => new Date(`${date}T12:00:00`).getDay() === 0;
+
+// Stringing and repair drop-offs are counted separately
+const kindFilter = (repair) => (repair ? "service <> 'stringing'" : "service = 'stringing'");
+
+export async function fullSlots(db, date, repair) {
+  const [rows] = await db.query(
+    `SELECT slot_time, COUNT(*) AS n FROM bookings WHERE slot_date = ? AND ${kindFilter(repair)} AND status <> 'Cancelled' GROUP BY slot_time`,
+    [date]
+  );
+  return rows.filter((r) => r.n >= SLOT_CAPACITY).map((r) => r.slot_time);
+}
+
+// Checks the drop-off time and pick-up date the customer chose; `minDays` is how long the job takes
+export function checkSchedule(body, minDays) {
+  const date = isoDate(body.date, "Drop-off date");
+  const time = text(body.time, "Drop-off time", { max: 10 });
+  const pickup = isoDate(body.pickupDate, "Pick-up date");
+  if (!BOOKING_SLOTS.includes(time)) throw new HttpError(400, "Choose one of the listed drop-off times.");
+  const now = localNow();
+  if (isSunday(date)) throw new HttpError(400, "We're closed on Sundays. Choose another drop-off day.");
+  if (date < now.date || (date === now.date && slotMinutes(time) <= now.minutes)) throw new HttpError(400, "That time has already passed. Choose a later slot.");
+  if (daysBetween(now.date, date) > MAX_DAYS_AHEAD) throw new HttpError(400, `Bookings can be made up to ${MAX_DAYS_AHEAD} days ahead.`);
+  if (isSunday(pickup)) throw new HttpError(400, "We're closed on Sundays. Choose another pick-up day.");
+  if (daysBetween(date, pickup) < minDays) {
+    throw new HttpError(400, minDays === 0 ? "Pick-up can't be before drop-off." : `This repair takes about ${minDays} day${minDays === 1 ? "" : "s"}, so pick up on or after that.`);
+  }
+  if (daysBetween(date, pickup) > MAX_PICKUP_AFTER) throw new HttpError(400, `Choose a pick-up date within ${MAX_PICKUP_AFTER} days of drop-off.`);
+  return { date, time, pickup };
+}
+
+// Is there still room at that drop-off time? lock: lock the slot's bookings so two customers can't
+// take the last place at the same time (used when the booking is written).
+export async function checkSlot(db, date, time, repair, { lock = true } = {}) {
+  const [taken] = await db.query(
+    `SELECT id FROM bookings WHERE slot_date = ? AND slot_time = ? AND ${kindFilter(repair)} AND status <> 'Cancelled'${lock ? " FOR UPDATE" : ""}`,
+    [date, time]
+  );
+  if (taken.length >= SLOT_CAPACITY) throw new HttpError(409, `${time} on that day has just filled up. Please choose another time.`);
+}
+
+// A stringing booking from the form, checked (sport, available string, schedule, slot) and priced.
+// body: { sport, stringType, tension, item?, notes?, date, time, pickupDate }
+export async function stringingRequest(db, body) {
+  const service = serviceById("stringing");
+  const sport = STRING_SPORTS.includes(body.sport) ? body.sport : null;
+  if (!sport) throw new HttpError(400, "Choose badminton or tennis.");
+  const { date, time, pickup } = checkSchedule(body, 0);
+  const stringType = text(body.stringType, "String type", { max: 60 });
+  const [[offered]] = await db.query("SELECT is_available FROM string_options WHERE sport = ? AND name = ?", [sport, stringType]);
+  if (!offered) throw new HttpError(400, "Choose one of the listed strings.");
+  if (!offered.is_available) throw new HttpError(409, `${stringType} is out of stock right now. Please choose another string.`);
+  await checkSlot(db, date, time, false, { lock: false });
+  return {
+    service: service.id,
+    sport,
+    item: text(body.item, "Racket model", { max: 100, optional: true }),
+    string_type: stringType,
+    tension: text(body.tension, "Tension", { max: 10 }),
+    notes: text(body.notes, "Notes", { max: 500, optional: true }),
+    slot_date: date,
+    slot_time: time,
+    pickup_date: pickup,
+    status: "Booked",
+    fee: service.fee,
+  };
+}
+
+// The booking columns for a payment taken with Stripe. payment: { ref, method, last4, amount }
+export const paidColumns = (payment) => ({
+  payment_status: "Paid",
+  paid_online: payment.amount,
+  payment_ref: payment.ref,
+  payment_method: payment.method,
+  card_last4: payment.last4,
+  paid_at: new Date(),
+});
+
+// Writes a new booking in the caller's transaction (claiming the slot for a dated one) with its photos and
+// first history line. Returns { code, sendEmail } — call sendEmail() after the commit.
+export async function insertBooking(db, userId, fields, photoUrls = []) {
+  if (fields.slot_date) await checkSlot(db, fields.slot_date, fields.slot_time, isRepairService(fields.service));
+  let code = bookingCode();
+  for (let i = 0; i < 5; i++) {
+    const [[dup]] = await db.query("SELECT id FROM bookings WHERE booking_code = ?", [code]);
+    if (!dup) break;
+    code = bookingCode();
+  }
+  const [r] = await db.query("INSERT INTO bookings SET ?", [{ booking_code: code, user_id: userId, ...fields }]);
+  for (const url of photoUrls) await db.query("INSERT INTO booking_photos (booking_id, url) VALUES (?, ?)", [r.insertId, url]);
+  await db.query("INSERT INTO booking_status_history (booking_id, status, changed_by) VALUES (?, ?, ?)", [r.insertId, fields.status, userId]);
+  const [[saved]] = await db.query("SELECT * FROM bookings WHERE id = ?", [r.insertId]);
+  return { code, sendEmail: await notifyCustomer(db, saved, fields.status) };
+}
+
+// A customer's quoted repair, locked, that can still be accepted; throws otherwise
+export async function quotedRepair(db, code, userId, { lock = true } = {}) {
+  const [[b]] = await db.query(`SELECT * FROM bookings WHERE booking_code = ? AND user_id = ?${lock ? " FOR UPDATE" : ""}`, [code, userId]);
+  if (!b) throw new HttpError(404, "Booking not found.");
+  if (b.status !== "Quoted") throw new HttpError(409, "This repair has no price waiting for you.");
+  if (quoteExpired(b)) throw new HttpError(409, "This price has expired. Ask the shop to send a new one.");
+  return b;
+}
+
+// Accepting a repair price, in the caller's transaction: books the drop-off and pick-up and records the
+// payment. schedule: { date, time, pickup }. Returns { sendEmail }.
+export async function acceptQuote(db, b, schedule, payment, userId) {
+  await checkSlot(db, schedule.date, schedule.time, true);
+  const paid = paidColumns(payment);
+  await db.query("UPDATE bookings SET status = 'Booked', slot_date = ?, slot_time = ?, pickup_date = ?, ? WHERE id = ?", [
+    schedule.date,
+    schedule.time,
+    schedule.pickup,
+    paid,
+    b.id,
+  ]);
+  await db.query("INSERT INTO booking_status_history (booking_id, status, note, changed_by) VALUES (?, 'Booked', ?, ?)", [
+    b.id,
+    `Accepted and paid RM ${Number(b.fee).toFixed(2)} online`,
+    userId,
+  ]);
+  const sendEmail = await notifyCustomer(db, { ...b, ...paid, slot_date: schedule.date, slot_time: schedule.time, pickup_date: schedule.pickup }, "Booked");
+  return { sendEmail };
+}
+
+// Cancelling a booking that was paid online refunds it in full through Stripe, inside the caller's
+// transaction: if Stripe refuses, the cancellation rolls back too. Returns true when money was refunded.
+export async function refundBooking(db, b) {
+  if (!(Number(b.paid_online) > 0) || b.payment_status === "Refunded") return false;
+  await refundPayment(b.payment_ref, `refund-booking-${b.id}`);
+  await db.query("UPDATE bookings SET payment_status = 'Refunded', refunded_at = NOW() WHERE id = ?", [b.id]);
+  return true;
+}
+
+// What is still owed at the counter (an extra charge, or everything for a booking not paid online)
+export const amountDue = (b) => Math.max(0, Math.round((Number(b.fee) + Number(b.extra_charge || 0) - Number(b.paid_online || 0)) * 100) / 100);
 
 // The workshop status a booking moves to next, or null (at the end, or still waiting for a quote)
 export function nextStatus(status) {
@@ -49,6 +212,8 @@ const rm = (n) => `RM ${Number(n).toFixed(2)}`;
 function messageFor(status, b) {
   const item = itemName(b);
   const total = Number(b.fee) + Number(b.extra_charge || 0);
+  const paid = Number(b.paid_online || 0);
+  const due = amountDue(b);
   const pickup = b.pickup_date ? ` Pick-up from ${fmtDay(b.pickup_date)}.` : "";
   switch (status) {
     case "Awaiting review":
@@ -68,7 +233,9 @@ function messageFor(status, b) {
     case "Booked":
       return {
         title: "Booking confirmed",
-        message: `${serviceById(b.service).label} on ${fmtSlot(b.slot_date, b.slot_time)}.${pickup} Bring your ${item} with code ${b.booking_code}. You pay ${rm(total)} at the counter when you collect.`,
+        message: `${serviceById(b.service).label} on ${fmtSlot(b.slot_date, b.slot_time)}.${pickup} Bring your ${item} with code ${b.booking_code}. ${
+          paid > 0 ? `Paid ${rm(paid)} online, so there's nothing more to pay unless extra work is needed.` : `You pay ${rm(total)} at the counter when you collect.`
+        }`,
       };
     case "Pick-up changed":
       return { title: "New pick-up date", message: `Your ${item} (${b.booking_code}) will be ready to collect from ${fmtDay(b.pickup_date)}.` };
@@ -79,17 +246,24 @@ function messageFor(status, b) {
     case "Ready":
       return {
         title: `Your ${item} is ready for collection`,
-        message: `Collect it Mon – Sat, 11 AM – 7 PM with code ${b.booking_code}. Amount to pay: ${rm(total)}.`,
+        message: `Collect it Mon – Sat, 11 AM – 7 PM with code ${b.booking_code}. ${
+          due > 0 ? `Amount to pay at the counter: ${rm(due)}${paid > 0 ? ` (extra work; ${rm(paid)} already paid online)` : ""}.` : `Already paid online (${rm(paid)}).`
+        }`,
       };
     case "Collected":
-      return { title: "Collected — thank you!", message: `You collected your ${item} (${b.booking_code}) and paid ${rm(total)}. See you on court!` };
-    case "Cancelled":
+      return {
+        title: "Collected — thank you!",
+        message: `You collected your ${item} (${b.booking_code})${paid > 0 ? "" : ` and paid ${rm(total)}`}. See you on court!`,
+      };
+    case "Cancelled": {
+      const refund = paid > 0 ? ` Your ${rm(paid)} payment is being refunded; it usually reaches your card or bank within 5–10 working days.` : "";
       return {
         title: "Booking cancelled",
         message: b.slot_date
-          ? `Your booking ${b.booking_code} for ${fmtSlot(b.slot_date, b.slot_time)} has been cancelled.`
-          : `Your repair request ${b.booking_code} has been cancelled.`,
+          ? `Your booking ${b.booking_code} for ${fmtSlot(b.slot_date, b.slot_time)} has been cancelled.${refund}`
+          : `Your repair request ${b.booking_code} has been cancelled.${refund}`,
       };
+    }
     default:
       return { title: `Booking ${b.booking_code} updated`, message: `Status: ${status}.` };
   }
@@ -180,7 +354,12 @@ export async function loadBookings(db, { userId = null, code = null } = {}) {
     total: Number(b.fee) + Number(b.extra_charge),
     status: b.status,
     paymentStatus: b.payment_status,
+    paidOnline: Number(b.paid_online || 0),
+    paymentMethod: b.payment_method,
+    cardLast4: b.card_last4,
+    amountDue: b.status === "Collected" || b.status === "Cancelled" ? 0 : amountDue(b),
     paidAt: b.paid_at,
+    refundedAt: b.refunded_at,
     createdAt: b.created_at,
     updatedAt: b.updated_at,
     photos: (photosBy[b.id] || []).map((p) => p.url),
