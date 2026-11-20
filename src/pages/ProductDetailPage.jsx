@@ -1,3 +1,4 @@
+import { ProductReviews } from "../reviews/ReviewUI";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { T, cardStyle, eyebrowStyle, thumbStyle } from "../theme";
@@ -224,6 +225,11 @@ function ProductDetail({ product, products }) {
           </dl>
         </section>
       )}
+
+      {/* Reviews from customers who bought it (written after "Order received") */}
+      <section style={{ ...cardStyle, padding: "1.5rem", marginTop: "2.5rem" }}>
+        <ProductReviews key={product.sku} sku={product.sku} />
+      </section>
 
       {/* Related products */}
       <section style={{ marginTop: "2.5rem" }}>

@@ -17,7 +17,8 @@ import { HttpError, email, isoDate, money, newPassword, positiveInt, requireAuth
 import { brandSlug } from "../../src/data/catalog.js";
 import { MAX_PRODUCT_PHOTOS } from "../../src/constants.js";
 import { STRING_SPORTS, isFinished, isRepairService, loadBookings, loadStrings, nextStatus, notifyCustomer, refundBooking } from "../lib/bookings.js";
-import { loadOrders } from "../lib/orders.js";
+import { loadOrders, notifyOrderCustomer, randomTracking } from "../lib/orders.js";
+import { awardPoints } from "../lib/points.js";
 import { hashPassword } from "../lib/password.js";
 import { loadProducts } from "../lib/products.js";
 import { refundPayment } from "../lib/stripe.js";
@@ -317,14 +318,17 @@ router.get(
 );
 
 // body: { status } — must be the next step in the order's flow, or "Cancelled" while Paid/Packed.
-// Cancelling refunds the payment through Stripe (older test orders have nothing to refund) and puts the
-// items back into stock. If Stripe refuses the refund, nothing changes.
+// Cancelling refunds the payment through Stripe (older test orders have nothing to refund), gives back any
+// points spent on it and puts the items back into stock. If Stripe refuses the refund, nothing changes.
+// Shipped: a courier and tracking number are picked at random (demo) and the customer is notified.
 router.post(
   "/orders/:orderNo/status",
   route(async (req, res) => {
     const target = text(req.body.status, "Status", { max: 30 });
+    let sendEmail = () => {};
+    let shipped = null;
     await withTransaction(async (db) => {
-      const [[o]] = await db.query("SELECT id, order_no, status, delivery_method, payment_ref FROM orders WHERE order_no = ? FOR UPDATE", [req.params.orderNo]);
+      const [[o]] = await db.query("SELECT id, order_no, user_id, status, delivery_method, payment_ref, points_used FROM orders WHERE order_no = ? FOR UPDATE", [req.params.orderNo]);
       if (!o) throw new HttpError(404, "Order not found.");
       const flow = ORDER_FLOWS[o.delivery_method];
 
@@ -341,17 +345,39 @@ router.post(
           );
         }
         await refundPayment(o.payment_ref, `refund-order-${o.id}`);
+        await awardPoints(db, o.user_id, o.points_used, "refund", `refund:${o.order_no}`, `Points back from cancelled ${o.order_no}`);
         await db.query("UPDATE orders SET status = 'Cancelled', payment_status = 'Refunded', refunded_at = NOW() WHERE id = ?", [o.id]);
-        await logActivity(db, req.user.id, "Order", `Cancelled ${o.order_no} — payment refunded, stock returned`);
+        await logActivity(db, req.user.id, "Order", `Cancelled ${o.order_no} — payment refunded${o.points_used ? `, ${o.points_used} points returned` : ""}, stock returned`);
+        sendEmail = await notifyOrderCustomer(
+          db,
+          o,
+          "Order cancelled",
+          `Your order ${o.order_no} was cancelled and refunded${o.points_used ? `, and your ${o.points_used} points are back` : ""}.`
+        );
         return;
       }
 
       const next = flow[flow.indexOf(o.status) + 1];
       if (!next || target !== next) throw new HttpError(409, `${o.order_no} is ${o.status}; the next step is ${next || "none"}.`);
-      await db.query("UPDATE orders SET status = ? WHERE id = ?", [next, o.id]);
-      await logActivity(db, req.user.id, "Order", `Moved ${o.order_no} from ${o.status} to ${next}`);
+      if (next === "Shipped") {
+        shipped = randomTracking();
+        await db.query("UPDATE orders SET status = 'Shipped', courier = ?, tracking_no = ?, shipped_at = NOW() WHERE id = ?", [shipped.courier, shipped.trackingNo, o.id]);
+        sendEmail = await notifyOrderCustomer(
+          db,
+          o,
+          `Your order is on its way: ${shipped.courier}`,
+          `Order ${o.order_no} has shipped with ${shipped.courier}, tracking number ${shipped.trackingNo}. Press "Order received" in My account when it arrives.`
+        );
+      } else {
+        await db.query("UPDATE orders SET status = ? WHERE id = ?", [next, o.id]);
+        if (next === "Ready for pickup") {
+          sendEmail = await notifyOrderCustomer(db, o, "Ready for pickup", `Order ${o.order_no} is ready to collect at VSE Sport Centre, Parit Raja (Mon – Sat, 11 AM – 7 PM).`);
+        }
+      }
+      await logActivity(db, req.user.id, "Order", `Moved ${o.order_no} from ${o.status} to ${next}${shipped ? ` (${shipped.courier} ${shipped.trackingNo})` : ""}`);
     });
-    res.json({ ok: true });
+    sendEmail();
+    res.json({ ok: true, ...(shipped ?? {}) });
   })
 );
 

@@ -19,8 +19,11 @@ import {
   DEFAULT_COUNTRY,
   MALAYSIA_STATES,
   MAX_ADDRESSES,
+  MAX_REVIEW_POINTS,
+  MIN_REVIEW_PHOTOS,
   QUOTE_VALID_DAYS,
   REPAIR_FLOW,
+  REVIEW_POINTS,
   SERVICES,
   formatAddress,
   postcodeOk,
@@ -34,6 +37,8 @@ import StripePayment from "../payments/StripePayment";
 import { startPayment } from "../payments/stripeClient";
 import { paidWith } from "../payments/paymentText";
 import { usePaymentsEnabled } from "../payments/usePayments";
+import { ReviewForm, Stars } from "../reviews/ReviewUI";
+import { PointsEarnedPopup } from "../points/PointsUI";
 import { money } from "../shop/ShopContext";
 
 function fmtDate(d) {
@@ -70,7 +75,7 @@ export default function ProfilePage() {
 
       <div key={tab} className="ui-fade">
         {tab === "details" && <DetailsTab />}
-        {tab === "orders" && <OrdersTab token={token} />}
+        {tab === "orders" && <OrdersTab token={token} highlight={searchParams.get("order")} />}
         {tab === "history" && <HistoryTab token={token} highlight={searchParams.get("booking")} />}
         {tab === "recommendations" && <RecommendationsTab />}
       </div>
@@ -535,9 +540,10 @@ const HISTORY_CSS = `
 // Orders
 // ===================================================================
 
-function OrdersTab({ token }) {
+function OrdersTab({ token, highlight }) {
   const [orders, setOrders] = useState(null);
   const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -548,7 +554,13 @@ function OrdersTab({ token }) {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, reload]);
+
+  // Opened from a notification (?tab=orders&order=ORD-…): scroll to that order
+  useEffect(() => {
+    if (!orders || !highlight) return;
+    document.getElementById(`order-${highlight}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [orders, highlight]);
 
   if (error) return <Callout tone="danger" icon="alert">{error}</Callout>;
   if (!orders) return <p style={{ color: T.muted }}>Loading your orders…</p>;
@@ -560,20 +572,69 @@ function OrdersTab({ token }) {
     );
   }
 
+  const toReview = orders.filter((o) => o.status === "Completed").flatMap((o) => o.items.filter((i) => !i.review)).length;
   return (
     <div style={{ display: "grid", gap: 14 }}>
+      {toReview > 0 && (
+        <Callout tone="info" icon="star" title={`${toReview} product${toReview === 1 ? "" : "s"} to review`}>
+          Review what you bought to earn points: text +{REVIEW_POINTS.text}, {MIN_REVIEW_PHOTOS}+ photos +{REVIEW_POINTS.photos}, a video +{REVIEW_POINTS.video} (up to {MAX_REVIEW_POINTS} each). 1 point = RM 0.10 off your next order.
+        </Callout>
+      )}
       {orders.map((o) => (
-        <OrderCard key={o.id} order={o} />
+        <OrderCard key={o.id} order={o} token={token} highlighted={o.id === highlight} onChange={() => setReload((n) => n + 1)} />
       ))}
     </div>
   );
 }
 
-function OrderCard({ order: o }) {
+// Which review parts weren't included, from the points a review earned: "2+ photos and a video"
+function missingForFullPoints(earned) {
+  const combos = [];
+  for (const text of [0, 1]) for (const photos of [0, 1]) for (const video of [0, 1]) combos.push({ text, photos, video });
+  const got = combos.find((c) => c.text * REVIEW_POINTS.text + c.photos * REVIEW_POINTS.photos + c.video * REVIEW_POINTS.video === earned) ?? {};
+  const missing = [!got.text && "text", !got.photos && `${MIN_REVIEW_PHOTOS}+ photos`, !got.video && "a video"].filter(Boolean);
+  return missing.length > 1 ? `${missing.slice(0, -1).join(", ")} and ${missing.at(-1)}` : missing[0];
+}
+
+function OrderCard({ order: o, token, highlighted, onChange }) {
   const flow = ORDER_FLOWS[o.delivery];
   const step = flow.indexOf(o.status);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [reviewing, setReviewing] = useState(null); // the item being reviewed
+  const [earned, setEarned] = useState(null); // { earned, points } after a review
+  const canReceive = o.status === "Shipped" || o.status === "Ready for pickup";
+
+  async function received() {
+    const what = o.status === "Shipped" ? "arrived" : "been collected";
+    if (!window.confirm(`Has order ${o.id} ${what}?\n\nAfter confirming you can review each product and earn points.`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api.post(`/orders/${encodeURIComponent(o.id)}/received`, {}, { token });
+      onChange();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  async function copyTracking() {
+    try {
+      await navigator.clipboard.writeText(o.trackingNo);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // clipboard blocked: the number is on screen to copy by hand
+    }
+  }
+
   return (
-    <article style={{ ...cardStyle, padding: "1.25rem" }}>
+    <article
+      id={`order-${o.id}`}
+      style={{ ...cardStyle, padding: "1.25rem", boxShadow: highlighted ? `0 0 0 3px ${T.brandRing}` : cardStyle.boxShadow, borderColor: highlighted ? T.brand : undefined }}
+    >
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: "1rem" }}>
         <div>
           <p style={{ margin: 0, fontSize: 16, fontWeight: 700, color: T.ink, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>{o.id}</p>
@@ -596,29 +657,118 @@ function OrderCard({ order: o }) {
         </ol>
       )}
 
+      {/* Tracking, given when the shop ships it */}
+      {o.courier && o.trackingNo && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            flexWrap: "wrap",
+            background: T.brandSoft,
+            border: "1px solid #D5E0E5",
+            borderRadius: 12,
+            padding: "10px 14px",
+            marginBottom: "1rem",
+          }}
+        >
+          <Icon name="truck" size={22} style={{ color: T.brand }} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <p style={{ margin: 0, fontSize: 12, color: T.muted }}>
+              {o.courier} · shipped {o.shippedAt ? fmtDate(o.shippedAt) : ""}
+            </p>
+            <p style={{ margin: "2px 0 0", fontSize: 15, fontWeight: 700, color: T.ink, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", letterSpacing: "0.04em", wordBreak: "break-all" }}>
+              {o.trackingNo}
+            </p>
+          </div>
+          <Button size="sm" variant="secondary" icon={copied ? "check" : "copy"} onClick={copyTracking}>
+            {copied ? "Copied" : "Copy"}
+          </Button>
+        </div>
+      )}
+
       <div style={{ borderTop: `1px solid ${T.line}`, paddingTop: 10 }}>
         {o.items.map((i) => (
-          <div key={i.sku + (i.variant || "")} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "5px 0", fontSize: 14 }}>
-            <span style={{ color: T.text }}>
+          <div key={i.sku + (i.variant || "")} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "6px 0", fontSize: 14, flexWrap: "wrap" }}>
+            <span style={{ color: T.text, flex: 1, minWidth: 160 }}>
               {i.name}
               {i.variant && <span style={{ color: T.muted }}> · {i.variant}</span>}
               <span style={{ color: T.muted }}> × {i.qty}</span>
             </span>
-            <span style={{ fontVariantNumeric: "tabular-nums" }}>{money(i.price * i.qty)}</span>
+            {o.status === "Completed" &&
+              (i.review ? (
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: T.muted }}>
+                  <Stars value={i.review.rating} size={13} /> Reviewed{i.review.points > 0 && ` · +${i.review.points} pts`}
+                </span>
+              ) : (
+                <Button size="sm" variant="secondary" icon="star" onClick={() => setReviewing(i)}>
+                  Review · up to +{MAX_REVIEW_POINTS}
+                </Button>
+              ))}
+            <span style={{ fontVariantNumeric: "tabular-nums", minWidth: 80, textAlign: "right" }}>{money(i.price * i.qty)}</span>
           </div>
         ))}
       </div>
 
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", borderTop: `1px dashed ${T.lineStrong}`, marginTop: 8, paddingTop: 10, fontSize: 13, color: T.muted }}>
         <span>{o.delivery === "Pickup" ? "Collect from VSE Sport Centre, Parit Raja" : `Deliver to ${o.address}`}</span>
-        <span>
+        <span style={{ textAlign: "right" }}>
           {o.payment === "Refunded" ? `Refunded to ${paidWith(o)} · ` : `Paid with ${paidWith(o)} · `}
           <strong style={{ color: T.ink, fontSize: 15 }}>{money(o.total)}</strong> <span>(incl. {money(o.sst)} SST)</span>
+          {o.pointsUsed > 0 && (
+            <span style={{ display: "block", marginTop: 2 }}>
+              {o.pointsUsed} points used · −{money(o.pointsDiscount)}
+              {o.payment === "Refunded" && " (given back)"}
+            </span>
+          )}
         </span>
       </div>
+
+      {/* What the customer can do next */}
+      {(canReceive || error) && (
+        <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
+          {error && <span style={{ fontSize: 13, color: T.danger, flex: 1 }}>{error}</span>}
+          {canReceive && (
+            <Button icon="check" disabled={busy} onClick={received}>
+              {busy ? "Saving…" : "Order received"}
+            </Button>
+          )}
+        </div>
+      )}
+
+      {reviewing && (
+        <ReviewForm
+          orderNo={o.id}
+          item={reviewing}
+          onClose={() => setReviewing(null)}
+          onDone={(r) => {
+            setReviewing(null);
+            setEarned(r);
+          }}
+        />
+      )}
+      {earned && (
+        <PointsEarnedPopup
+          earned={earned.earned}
+          points={earned.points}
+          title={earned.earned > 0 ? "Thanks for your review!" : "Review posted"}
+          text={
+            earned.earned >= MAX_REVIEW_POINTS
+              ? "Text, photos and a video: you earned the full points."
+              : earned.earned > 0
+                ? `Next time add ${missingForFullPoints(earned.earned)} to earn all ${MAX_REVIEW_POINTS} points.`
+                : `Add text, photos or a video next time to earn up to ${MAX_REVIEW_POINTS} points.`
+          }
+          onClose={() => {
+            setEarned(null);
+            onChange();
+          }}
+        />
+      )}
     </article>
   );
 }
+
 
 // ===================================================================
 // Recommendations (saved in this browser; moves to the database in step 3)

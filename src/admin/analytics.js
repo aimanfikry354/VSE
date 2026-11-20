@@ -24,9 +24,12 @@ export function spanInDays(orders) {
   return Math.max(7, Math.ceil((startOfDay(TODAY).getTime() + DAY - oldest) / DAY));
 }
 
+// Sales excluding SST, after points discounts (points come off the price before SST)
+const netSales = (o) => o.subtotal - (o.pointsDiscount || 0);
+
 export function summary(orders, products) {
   const paid = orders.filter(isRevenue);
-  const revenue = paid.reduce((s, o) => s + o.subtotal, 0);
+  const revenue = paid.reduce((s, o) => s + netSales(o), 0);
   const sales = productSales(orders, products);
   const cost = sales.reduce((s, p) => s + p.cost, 0);
   return {
@@ -50,7 +53,7 @@ export function dailyRevenue(orders, days) {
     return {
       label: day.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }),
       short: day.toLocaleDateString("en-GB", { day: "numeric", month: "short" }),
-      value: dayOrders.reduce((s, o) => s + o.subtotal, 0),
+      value: dayOrders.reduce((s, o) => s + netSales(o), 0),
       sub: `${dayOrders.length} order${dayOrders.length === 1 ? "" : "s"}`,
     };
   });

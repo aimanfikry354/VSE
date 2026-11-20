@@ -9,6 +9,8 @@ Customers can browse and buy equipment, book stringing or repair services, and t
 **Customers**
 - Browse the shop with filters for sport, category, brand and search, and view product details with options (size, grip, colour), specifications, live stock and a photo gallery: click a photo to see it full screen and zoom in. Open shop pages update by themselves (within about 10 seconds) when staff add, restock, re-price, hide or remove products.
 - Add to cart and check out on a full **checkout page** (Delivery → Payment → Done, with the order summary alongside): delivery to a saved address or in-store pickup, then pay online with **Stripe** (card, or FPX online banking when the Stripe account offers it). Card details go straight to Stripe and never reach the shop's server. Cancelled orders are refunded through Stripe.
+- Follow each order: when the shop ships it, the customer gets the **courier and tracking number** (bell + email). Press **Order received** when it arrives (or after collecting a pickup order), then **review each product** with stars, text, photos and a video. Reviews show on the product page.
+- **Points** (1 point = RM 0.10 off a shop order): +1 for the first visit each day (a pop-up on the homepage), and per product review text +1, at least 2 photos +3, a video +5 (up to 9). The balance shows on the homepage; at checkout **Use my points** lowers the total, or pays for the whole order with no card. Cancelled orders give the points back.
 - Create an account (with a show/hide button on every password box), add a profile photo, track orders, edit account details and keep up to 5 delivery addresses (entered step by step: street, area, postcode, city, state, country), then pick one at checkout.
 - **Forgot password?** on the sign-in page emails a one-time link (valid 30 minutes) to choose a new password. It works for customers, staff and the boss.
 - Take the racket recommendation quiz: a 3-step questionnaire with weighted scoring that suggests matching badminton rackets. Past results are listed under **My account → Recommendations** with the racket's photo and today's price; open one to see your answers again and your best match from the shop today.
@@ -93,6 +95,8 @@ Each browser keeps its own sign-in, so you can be a customer on your phone and s
 src/
   pages/         one file per page (Home, Products, Product detail, Checkout, Payment complete, Booking, Recommendation, Account, Reset password, Profile, Admin)
   payments/      Stripe payment form, Stripe.js loader and payment wording
+  points/        points balance card, daily pop-up and "points earned" pop-up
+  reviews/       product review form, star rating and the reviews list
   admin/         admin portal sections, data store and analytics
   shop/          cart, checkout and shared product components
   auth/          sign-in state (AuthProvider, useAuth)
@@ -102,13 +106,13 @@ src/
   theme.js       colours and shared styles
 server/
   index.js       Express app
-  routes/        catalog, auth, addresses, orders, payments (Stripe), bookings, notifications, admin
+  routes/        catalog, auth, addresses, orders, payments (Stripe), points, reviews, bookings, notifications, admin
   lib/           passwords, tokens, validation, email, product / order / booking loaders
   uploads/       product, booking and profile photos (not in git)
 database/
   schema.sql     all tables (generated, don't edit by hand)
   seed.sql       brands, categories and suppliers
-  migrations/    SQL to bring an older database up to date (002-bookings.sql … 009-stripe-payments.sql)
+  migrations/    SQL to bring an older database up to date (002-bookings.sql … 010-reviews-points.sql)
   SETUP.md       database setup guide
 scripts/         create-env, create-boss (also creates the staff account), export-catalog
 docker-compose.yml   the MySQL 8 container
@@ -116,11 +120,11 @@ docker-compose.yml   the MySQL 8 container
 
 ## Database
 
-There are 22 tables in five groups:
+There are 25 tables in five groups:
 
-- **Users:** `users`, for customers, staff and the boss, with a `role` column; `user_addresses` (each customer's saved delivery addresses, up to 5, one of them the default); `password_resets` (forgot-password links: only a hash of each link, when it expires and whether it was used).
+- **Users:** `users`, for customers, staff and the boss, with a `role` column (and the customer's points balance); `point_transactions` (every point earned or spent, never twice for the same thing); `user_addresses` (each customer's saved delivery addresses, up to 5, one of them the default); `password_resets` (forgot-password links: only a hash of each link, when it expires and whether it was used).
 - **Catalogue:** `products`, `product_variants` (stock per option), `product_specs`, `product_images` (extra photos for the gallery), `brands`, `categories`, `suppliers`, `racket_fit` (quiz data).
-- **Sales:** `orders` (with the Stripe payment reference), `order_items` (price and cost copied at the time of sale), `stock_movements` (every stock change), `payments` (each Stripe payment in progress and what it is for; the order or booking is created once it succeeds).
+- **Sales:** `orders` (with the Stripe payment reference, courier and tracking number, and points used), `product_reviews` + `review_media` (one review per product per order, with photos and a video), `order_items` (price and cost copied at the time of sale), `stock_movements` (every stock change), `payments` (each Stripe payment in progress and what it is for; the order or booking is created once it succeeds).
 - **Services:** `bookings` (stringing and repairs: drop-off slot, pick-up day, the repair price and its status), `booking_photos`, `booking_status_history` (every step, who and when), `string_options` (strings for stringing and whether they're in stock), `notifications` (the customer's bell).
 - **Admin:** `price_history` (every price change and who made it), `activity_log`.
 
@@ -144,6 +148,7 @@ Done:
 - Customer accounts, with profile photos and forgot password by email (customers, staff and the boss)
 - Orders and a full checkout page with Stripe payments and refunds (orders, stringing bookings and repair prices)
 - Racket recommendation quiz
+- Shipping with courier tracking numbers, "Order received", product reviews with photos and video, and points (daily visit + reviews) to spend at checkout
 - Service bookings: stringing with drop-off and pick-up, repair requests priced from photos (accept / decline), slot limits, a staff workshop board, customer History tracker, notifications and email
 - Admin portal: products & stock, orders, bookings, sales report, activity log, staff account controls
 

@@ -31,7 +31,7 @@ CREATE DATABASE IF NOT EXISTS vse_sport_centre
 USE vse_sport_centre;
 
 SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS payments, user_addresses, password_resets, string_options, notifications, booking_status_history, booking_photos, bookings,
+DROP TABLE IF EXISTS review_media, product_reviews, point_transactions, payments, user_addresses, password_resets, string_options, notifications, booking_status_history, booking_photos, bookings,
   activity_log, price_history, price_change_requests, stock_movements, order_items, orders,
   racket_fit, product_images, product_specs, product_variants, products, categories, brands, suppliers, users, admin_users;
 SET FOREIGN_KEY_CHECKS = 1;
@@ -52,6 +52,7 @@ CREATE TABLE users (
   role           ENUM('customer', 'worker', 'boss') NOT NULL DEFAULT 'customer',
   title          VARCHAR(60),                 -- staff job title, e.g. "Stringer"
   address        VARCHAR(500),                -- default delivery address (customers), from user_addresses, in one line
+  points         INT NOT NULL DEFAULT 0,      -- customer's points balance (history in point_transactions)
   avatar_url     VARCHAR(255) NULL,           -- profile photo, /uploads/avatars/<random>.jpg
   is_active      TINYINT(1) NOT NULL DEFAULT 1,
   created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -163,9 +164,15 @@ CREATE TABLE orders (
   status            ENUM('Paid', 'Packed', 'Shipped', 'Ready for pickup', 'Completed', 'Cancelled') NOT NULL DEFAULT 'Paid',
   delivery_method   ENUM('Delivery', 'Pickup') NOT NULL,
   delivery_address  VARCHAR(500),
+  courier           VARCHAR(40) NULL,                 -- given when staff mark it Shipped (demo)
+  tracking_no       VARCHAR(40) NULL,
+  shipped_at        TIMESTAMP NULL,
+  received_at       TIMESTAMP NULL,                   -- customer pressed "Order received"
   subtotal          DECIMAL(10, 2) NOT NULL,          -- excluding SST
   sst               DECIMAL(10, 2) NOT NULL,          -- 6% sales and service tax
-  total             DECIMAL(10, 2) NOT NULL,
+  total             DECIMAL(10, 2) NOT NULL,          -- what the customer paid (after points)
+  points_used       INT NOT NULL DEFAULT 0,
+  points_discount   DECIMAL(10, 2) NOT NULL DEFAULT 0, -- RM taken off by points, before SST
   payment_status    ENUM('Paid', 'Refunded') NOT NULL DEFAULT 'Paid',
   payment_ref       VARCHAR(64) NOT NULL,             -- Stripe PaymentIntent (pi_…); older test orders PAY-…
   card_last4        CHAR(4),
@@ -326,6 +333,47 @@ CREATE TABLE user_addresses (
   created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_user_addresses (user_id),
   CONSTRAINT fk_addresses_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- Points: every change to a customer's balance (users.points). ref is unique per customer, so the same
+-- points can't be given twice (daily:2026-11-20, review:12, order:ORD-…, refund:ORD-…).
+CREATE TABLE point_transactions (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  user_id     INT NOT NULL,
+  points      INT NOT NULL,                   -- + earned, − spent
+  reason      VARCHAR(20) NOT NULL,           -- daily, review, order, refund
+  ref         VARCHAR(40) NOT NULL,
+  note        VARCHAR(255) NULL,
+  created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_points_ref (user_id, ref),
+  CONSTRAINT fk_points_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- One review per product per completed order (stars, text, photos, a video), shown on the product page
+CREATE TABLE product_reviews (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  user_id       INT NOT NULL,
+  order_id      INT NOT NULL,
+  product_id    INT NULL,                     -- NULL once the product is deleted (the review keeps its name)
+  sku           VARCHAR(40) NOT NULL,
+  product_name  VARCHAR(150) NOT NULL,
+  rating        TINYINT UNSIGNED NOT NULL,    -- 1–5 stars
+  body          VARCHAR(1000) NULL,
+  points        INT NOT NULL DEFAULT 0,       -- points it earned
+  created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_review_order_sku (order_id, sku),
+  INDEX idx_reviews_product (product_id, created_at),
+  CONSTRAINT fk_reviews_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_reviews_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+  CONSTRAINT fk_reviews_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL
+);
+
+CREATE TABLE review_media (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  review_id   INT NOT NULL,
+  kind        ENUM('photo', 'video') NOT NULL,
+  url         VARCHAR(255) NOT NULL,          -- /uploads/reviews/<random>.jpg / .mp4
+  CONSTRAINT fk_rmedia_review FOREIGN KEY (review_id) REFERENCES product_reviews(id) ON DELETE CASCADE
 );
 
 -- Stripe payments in progress: a shop order, a stringing booking or an accepted repair price. The order or

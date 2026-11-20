@@ -1,7 +1,8 @@
 // Online payments with Stripe: shop orders, stringing bookings, and repairs whose price the customer accepts.
 //   GET  /api/payments/config     { enabled, publishableKey } for the browser (public)
 //   POST /api/payments/intent     check what is being paid for, fix its price and start a Stripe PaymentIntent
-//                                 body: { purpose: "order", items, delivery, address }
+//                                 body: { purpose: "order", items, delivery, address, usePoints? }  (points paying
+//                                       everything: the order is placed at once → { completed, amount: 0 })
 //                                     | { purpose: "stringing", sport, stringType, tension, item?, notes?, date, time, pickupDate }
 //                                     | { purpose: "repair", code, date, time, pickupDate }
 //                                 → { clientSecret, paymentId, amount }
@@ -14,14 +15,16 @@
 // lock: if the last unit sold or the slot filled in between, the payment is refunded at once and the customer
 // is told why. Completing is idempotent (the browser and the webhook may both do it).
 import { Router } from "express";
+import { MIN_CARD_PAYMENT } from "../../src/constants.js";
 import { pool, withTransaction } from "../db.js";
 import { HttpError, requireAuth, requireRole, route, text } from "../lib/http.js";
 import { acceptQuote, checkSchedule, checkSlot, insertBooking, loadBookings, paidColumns, quotedRepair, stringingRequest } from "../lib/bookings.js";
-import { createOrder, loadOrders, parseOrderRequest, priceOrder } from "../lib/orders.js";
+import { code, createOrder, loadOrders, parseOrderRequest, priceOrder } from "../lib/orders.js";
+import { pointsBalance } from "../lib/points.js";
 import { CURRENCY, paymentDetails, publishableKey, refundPayment, requireStripe, stripeEnabled, toSen } from "../lib/stripe.js";
 
 const router = Router();
-const MIN_AMOUNT = 2; // RM: Stripe's smallest charge in MYR
+const MIN_AMOUNT = MIN_CARD_PAYMENT; // RM: Stripe's smallest charge in MYR
 const rm = (n) => `RM ${Number(n).toFixed(2)}`;
 
 router.get(
@@ -35,7 +38,9 @@ router.get(
 async function checkRequest(userId, body) {
   switch (body.purpose) {
     case "order": {
-      const priced = await priceOrder(pool, parseOrderRequest(body));
+      // usePoints: take as many of the customer's points off as allowed (see pointsForOrder)
+      const balance = body.usePoints === true ? await pointsBalance(pool, userId) : null;
+      const priced = await priceOrder(pool, parseOrderRequest(body), balance);
       const units = priced.lines.reduce((s, l) => s + l.qty, 0);
       return { payload: priced, amount: priced.total, description: `VSE Sport Centre order (${units} item${units === 1 ? "" : "s"})` };
     }
@@ -60,8 +65,19 @@ router.post(
   requireAuth,
   requireRole("customer"),
   route(async (req, res) => {
-    const stripe = requireStripe();
     const { payload, amount, description } = await checkRequest(req.user.id, req.body);
+
+    // Points pay for the whole order: place it now, no card payment → { completed: { order } }
+    if (req.body.purpose === "order" && amount === 0) {
+      let orderNo;
+      await withTransaction(async (db) => {
+        orderNo = await createOrder(db, req.user.id, payload, { ref: code("PTS-"), method: "points", last4: null });
+      });
+      const order = (await loadOrders(pool, { userId: req.user.id })).find((o) => o.id === orderNo);
+      return res.status(201).json({ completed: { status: "completed", purpose: "order", order }, amount: 0 });
+    }
+
+    const stripe = requireStripe();
     if (amount < MIN_AMOUNT) throw new HttpError(400, `Online payments start at ${rm(MIN_AMOUNT)}.`);
 
     const [r] = await pool.query("INSERT INTO payments (user_id, purpose, amount, payload) VALUES (?, ?, ?, ?)", [

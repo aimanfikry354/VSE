@@ -18,6 +18,8 @@ import StripePayment from "../payments/StripePayment";
 import { startPayment } from "../payments/stripeClient";
 import { paidWith } from "../payments/paymentText";
 import { usePaymentsEnabled } from "../payments/usePayments";
+import { loadPoints, pointsValue } from "../points/pointsApi";
+import { MIN_CARD_PAYMENT, POINT_VALUE_RM, pointsForOrder } from "../constants";
 
 const STEPS = ["Delivery", "Payment", "Done"];
 
@@ -67,6 +69,12 @@ function CheckoutFlow({ checkout }) {
     return p ? { ...i, price: finalPrice(p) } : i;
   });
   const totals = totalsFor(items);
+  // "Use my points": the same calculation the server makes (points off before SST, see pointsForOrder)
+  const [balance, setBalance] = useState(0);
+  const [usePoints, setUsePoints] = useState(false);
+  const withPoints = usePoints && balance > 0 ? pointsForOrder(totals.subtotal, balance) : null;
+  const finalTotal = withPoints ? withPoints.total : totals.total;
+  const freeOrder = withPoints && withPoints.total === 0;
   const count = items.reduce((s, i) => s + i.qty, 0);
 
   const [form, setForm] = useState({ delivery: "Delivery", address: user.address || "", addressId: "other" }); // addressId: a saved one, or "other"
@@ -96,6 +104,16 @@ function CheckoutFlow({ checkout }) {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [intent, order]);
 
+  useEffect(() => {
+    let live = true;
+    loadPoints(token)
+      .then((p) => live && setBalance(p.points))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [token]);
+
   // Step 1 → 2: the server checks stock and the address, fixes the total and starts the Stripe payment
   async function continueToPayment() {
     setError("");
@@ -104,17 +122,19 @@ function CheckoutFlow({ checkout }) {
     setBusy(true);
     try {
       setPaidItems(items);
-      setIntent(
-        await startPayment(
-          {
-            purpose: "order",
-            items: items.map((i) => ({ sku: i.sku, variant: i.variant ?? "Standard", qty: i.qty })),
-            delivery: form.delivery,
-            address: form.address,
-          },
-          token
-        )
+      const started = await startPayment(
+        {
+          purpose: "order",
+          items: items.map((i) => ({ sku: i.sku, variant: i.variant ?? "Standard", qty: i.qty })),
+          delivery: form.delivery,
+          address: form.address,
+          usePoints: Boolean(withPoints),
+        },
+        token
       );
+      // Points paid for everything: the order is already placed
+      if (started.completed) return finishCheckout(started.completed.order);
+      setIntent(started);
     } catch (err) {
       setPaidItems(null);
       setError(err.status === 401 ? "Your session has expired. Please sign in again." : err.message);
@@ -170,7 +190,16 @@ function CheckoutFlow({ checkout }) {
                 {form.delivery === "Pickup" ? "Collect from VSE Sport Centre, Parit Raja" : `Deliver to ${form.address}`}
               </p>
             ) : (
-              <DeliveryForm form={form} setForm={setForm} addresses={addresses} error={error} busy={busy} disabled={paymentsOff} onContinue={continueToPayment} />
+              <DeliveryForm
+                form={form}
+                setForm={setForm}
+                addresses={addresses}
+                error={error}
+                busy={busy}
+                disabled={paymentsOff && !freeOrder}
+                freeOrder={freeOrder}
+                onContinue={continueToPayment}
+              />
             )}
           </section>
 
@@ -218,8 +247,52 @@ function CheckoutFlow({ checkout }) {
           </div>
           <div style={{ borderTop: `1px dashed ${T.lineStrong}`, marginTop: 16, paddingTop: 10 }}>
             <TotalRow label="Subtotal" value={money(totals.subtotal)} />
-            <TotalRow label="SST (6%)" value={money(totals.sst)} />
-            <TotalRow label="Total" value={money(intent ? Number(intent.amount) : totals.total)} strong />
+            {withPoints && <TotalRow label={`Points (${withPoints.pointsUsed})`} value={`−${money(withPoints.discount)}`} />}
+            <TotalRow label="SST (6%)" value={money(withPoints ? withPoints.sst : totals.sst)} />
+            <TotalRow label="Total" value={money(intent ? Number(intent.amount) : finalTotal)} strong />
+          </div>
+
+          {/* Points: 1 point = RM 0.10, off the price before SST */}
+          <div style={{ marginTop: 14 }}>
+            {balance > 0 ? (
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: 10,
+                  padding: "10px 12px",
+                  borderRadius: 12,
+                  border: `1.5px solid ${usePoints ? T.brand : T.line}`,
+                  background: usePoints ? T.brandSoft : T.surface,
+                  cursor: step === 1 ? "pointer" : "default",
+                  opacity: step === 1 || usePoints ? 1 : 0.6,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={usePoints}
+                  disabled={step !== 1}
+                  onChange={(e) => setUsePoints(e.target.checked)}
+                  style={{ width: 17, height: 17, marginTop: 1, accentColor: T.brand }}
+                />
+                <span style={{ fontSize: 13, color: T.text, lineHeight: 1.5 }}>
+                  <strong style={{ color: T.ink }}>Use my points</strong> · you have {balance} ({pointsValue(balance)})
+                  {withPoints && (
+                    <span style={{ display: "block", color: T.muted }}>
+                      {freeOrder
+                        ? `${withPoints.pointsUsed} points pay for the whole order: no card needed.`
+                        : withPoints.pointsUsed < balance
+                          ? `Using ${withPoints.pointsUsed}: at least ${money(MIN_CARD_PAYMENT)} is left for the card.`
+                          : `Saves ${money(withPoints.discount)}.`}
+                    </span>
+                  )}
+                </span>
+              </label>
+            ) : (
+              <p style={{ display: "flex", alignItems: "center", gap: 6, margin: 0, fontSize: 12, color: T.muted }}>
+                <Icon name="gift" size={14} /> Earn points by reviewing your orders and visiting daily. 1 point = {money(POINT_VALUE_RM)} off.
+              </p>
+            )}
           </div>
           <p style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: T.muted, margin: "14px 0 0" }}>
             <Icon name="lock" size={14} /> Secure payment by Stripe · we never see your card number
@@ -230,7 +303,7 @@ function CheckoutFlow({ checkout }) {
   );
 }
 
-function DeliveryForm({ form, setForm, addresses, error, busy, disabled, onContinue }) {
+function DeliveryForm({ form, setForm, addresses, error, busy, disabled, freeOrder, onContinue }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 14 }}>
       {error && <Callout tone="danger" icon="alert">{error}</Callout>}
@@ -287,7 +360,7 @@ function DeliveryForm({ form, setForm, addresses, error, busy, disabled, onConti
       )}
 
       <Button size="lg" full onClick={onContinue} disabled={busy || disabled} iconRight={busy ? undefined : "arrowRight"}>
-        {busy ? "Checking your order…" : "Continue to payment"}
+        {busy ? "Checking your order…" : freeOrder ? "Place order with points" : "Continue to payment"}
       </Button>
     </div>
   );

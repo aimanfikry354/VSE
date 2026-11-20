@@ -4,7 +4,7 @@ import "./env.js";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { pool } from "./db.js";
-import { MAX_PRODUCT_PHOTOS, MAX_REPAIR_PHOTOS } from "../src/constants.js";
+import { MAX_PRODUCT_PHOTOS, MAX_REPAIR_PHOTOS, MAX_REVIEW_PHOTOS } from "../src/constants.js";
 import { HttpError } from "./lib/http.js";
 import addressRoutes from "./routes/addresses.js";
 import adminRoutes from "./routes/admin.js";
@@ -14,6 +14,8 @@ import catalogRoutes from "./routes/catalog.js";
 import notificationRoutes from "./routes/notifications.js";
 import orderRoutes from "./routes/orders.js";
 import paymentRoutes, { stripeWebhook } from "./routes/payments.js";
+import pointRoutes from "./routes/points.js";
+import reviewRoutes from "./routes/reviews.js";
 
 const PORT = Number(process.env.PORT || 4000);
 const app = express();
@@ -38,6 +40,8 @@ app.use("/api/auth", authRoutes);
 app.use("/api/addresses", addressRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/payments", paymentRoutes);
+app.use("/api/points", pointRoutes);
+app.use("/api/reviews", reviewRoutes);
 app.use("/api/bookings", bookingRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/admin", adminRoutes);
@@ -48,9 +52,13 @@ app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
-  if (err.code === "LIMIT_FILE_SIZE") return res.status(400).json({ error: "That photo is too large (product and profile photos up to 2 MB, booking photos up to 5 MB)." });
+  const review = req.path.startsWith("/api/reviews");
+  if (err.code === "LIMIT_FILE_SIZE") {
+    return res.status(400).json({ error: review ? "That file is too large (review photos up to 5 MB, a video up to 30 MB)." : "That photo is too large (product and profile photos up to 2 MB, booking photos up to 5 MB)." });
+  }
   if (err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE") {
     const product = req.path.startsWith("/api/admin/products/");
+    if (review) return res.status(400).json({ error: `Too many files — up to ${MAX_REVIEW_PHOTOS} photos and 1 video per review.` });
     return res.status(400).json({ error: product ? `Too many photos — a product can have up to ${MAX_PRODUCT_PHOTOS}.` : `Too many photos — up to ${MAX_REPAIR_PHOTOS} per repair request.` });
   }
   if (err.type === "entity.parse.failed") return res.status(400).json({ error: "Invalid JSON in request." });

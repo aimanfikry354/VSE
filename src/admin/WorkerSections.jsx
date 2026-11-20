@@ -7,7 +7,7 @@ import { TODAY, nextOrderStatus } from "./adminData";
 import { BookingStatus, OrderStatus, Panel, SectionHeader, StatTile } from "./AdminUI";
 import { ComplaintCard } from "./BossSections";
 import { ComplaintDrawer } from "./SharedSections";
-import { relativeDay } from "./format";
+import { relativeDay, shippedNotice } from "./format";
 import { LOW_STOCK } from "./useAdminStore";
 
 // ===================================================================
@@ -51,7 +51,7 @@ export function TasksSection({ store, user, go }) {
                     <p style={rowSub}>{o.items.reduce((n, x) => n + x.qty, 0)} items · {o.delivery} · {relativeDay(o.date)}</p>
                   </div>
                   <OrderStatus status={o.status} />
-                  <Button size="sm" onClick={() => store.advanceOrder(o.id).catch((err) => window.alert(err.message))}>
+                  <Button size="sm" onClick={() => store.advanceOrder(o.id).then(shippedNotice).catch((err) => window.alert(err.message))}>
                     {next === "Packed" ? "Pack" : next === "Shipped" ? "Ship" : "Ready"}
                   </Button>
                 </div>

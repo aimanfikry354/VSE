@@ -109,8 +109,10 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     const order = orders.find((o) => o.id === id);
     const next = nextOrderStatus(order);
     if (!next) return;
-    await api.post(`/admin/orders/${encodeURIComponent(id)}/status`, { status: next }, opts);
+    // Shipped: the answer says which courier and tracking number were given → { courier, trackingNo }
+    const result = await api.post(`/admin/orders/${encodeURIComponent(id)}/status`, { status: next }, opts);
     await afterChange();
+    return result;
   }
 
   async function cancelOrder(id) {

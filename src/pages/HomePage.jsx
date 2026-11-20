@@ -5,6 +5,7 @@ import Icon from "../components/Icon";
 import { IconBadge } from "../components/ui";
 import { useCatalog } from "../data/CatalogContext";
 import { ProductCard } from "../shop/ShopUI";
+import { HomePoints } from "../points/PointsUI";
 
 const HOW_IT_WORKS = [
   {
@@ -192,12 +193,15 @@ export default function HomePage() {
                 <Icon name="arrowRight" size={18} />
               </Link>
               <p style={{ fontSize: 12, color: T.muted, textAlign: "center", margin: "10px 0 0" }}>
-                Pay when you collect · Repairs are priced from your photos
+                Pay online when you book · Repairs are priced from your photos
               </p>
             </div>
           </div>
         </div>
       </section>
+
+      {/* ── Signed-in customers: points balance (and the daily +1 pop-up) ── */}
+      <HomePoints />
 
       {/* ── How it works ── */}
       <section style={sectionStyle}>

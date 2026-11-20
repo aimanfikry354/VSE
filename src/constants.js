@@ -80,3 +80,51 @@ export function postcodeOk(postcode, country) {
   const p = (postcode || "").trim();
   return (country || "").trim().toLowerCase() === DEFAULT_COUNTRY.toLowerCase() ? /^\d{5}$/.test(p) : /^[A-Za-z0-9 -]{3,10}$/.test(p);
 }
+
+// ---------------------------------------------------------------------------
+// Points (table point_transactions; balance in users.points). 1 point = RM 0.10 off a shop order.
+// Earned: +1 for the first visit to the homepage each day, and for each product review:
+// text +1, at least 2 photos +3, a video +5 (they add up: up to 9 for one review).
+// ---------------------------------------------------------------------------
+export const POINT_VALUE_RM = 0.1;
+export const DAILY_LOGIN_POINTS = 1;
+export const REVIEW_POINTS = { text: 1, photos: 3, video: 5 };
+export const MIN_REVIEW_PHOTOS = 2; // photos needed for the photo points
+export const MAX_REVIEW_PHOTOS = 5;
+export const MAX_REVIEW_POINTS = REVIEW_POINTS.text + REVIEW_POINTS.photos + REVIEW_POINTS.video;
+export const MIN_CARD_PAYMENT = 2; // RM: Stripe's smallest charge, so points either pay everything or leave this much
+
+const round2 = (n) => Math.round(n * 100) / 100;
+
+// Points a review earns. r: { text, photos (count), video (bool) }
+export function reviewPoints(r) {
+  return (
+    ((r.text || "").trim() ? REVIEW_POINTS.text : 0) +
+    ((r.photos || 0) >= MIN_REVIEW_PHOTOS ? REVIEW_POINTS.photos : 0) +
+    (r.video ? REVIEW_POINTS.video : 0)
+  );
+}
+
+// An order's totals when the customer spends points. The points come off the price before the 6% SST,
+// like any discount. Either the points pay for everything, or at least MIN_CARD_PAYMENT is left for the card.
+// → { pointsUsed, discount, sst, total }
+export function pointsForOrder(subtotal, balance, sstRate = 0.06) {
+  const totalFor = (pts) => {
+    const taxable = round2(subtotal - pts * POINT_VALUE_RM);
+    return round2(taxable + round2(taxable * sstRate));
+  };
+  let pts = Math.max(0, Math.min(Math.floor(balance), Math.ceil(round2(subtotal / POINT_VALUE_RM))));
+  if (totalFor(pts) <= 0) {
+    // Enough to pay it all: use only the points needed
+    while (pts > 0 && totalFor(pts - 1) <= 0) pts--;
+  } else {
+    while (pts > 0 && totalFor(pts) < MIN_CARD_PAYMENT) pts--;
+  }
+  const discount = Math.min(subtotal, round2(pts * POINT_VALUE_RM));
+  const taxable = round2(subtotal - discount);
+  const sst = round2(taxable * sstRate);
+  return { pointsUsed: pts, discount, sst, total: Math.max(0, round2(taxable + sst)) };
+}
+
+// Couriers for shipped orders; the tracking number is made up when staff mark an order Shipped (demo)
+export const COURIERS = ["J&T Express", "Pos Laju", "Ninja Van", "DHL eCommerce", "City-Link Express", "GDex"];

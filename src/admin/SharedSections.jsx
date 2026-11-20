@@ -5,7 +5,7 @@ import Icon from "../components/Icon";
 import { Badge, Button, Drawer, EmptyState, Field, Tabs } from "../components/ui";
 import { COMPLAINT_STATUSES, nextOrderStatus, userName } from "./adminData";
 import { ComplaintStatus, ExportButton, OrderStatus, PriorityBadge, SearchBox, SectionHeader, Select, Table, TableWrap, Td, Th } from "./AdminUI";
-import { downloadCSV, fmtDate, fmtDateTime, relativeDay } from "./format";
+import { downloadCSV, fmtDate, fmtDateTime, relativeDay, shippedNotice } from "./format";
 import { paidWith } from "../payments/paymentText";
 
 // ===================================================================
@@ -104,7 +104,7 @@ export function OrdersSection({ store }) {
                       <Td align="right">
                         <div style={{ display: "inline-flex", gap: 6 }} onClick={(e) => e.stopPropagation()}>
                           {next && (
-                            <Button size="sm" icon={NEXT_ACTION[next].icon} onClick={() => store.advanceOrder(o.id).catch((err) => window.alert(err.message))}>
+                            <Button size="sm" icon={NEXT_ACTION[next].icon} onClick={() => store.advanceOrder(o.id).then(shippedNotice).catch((err) => window.alert(err.message))}>
                               {NEXT_ACTION[next].label}
                             </Button>
                           )}
@@ -152,6 +152,20 @@ function OrderDetail({ order, onCancel }) {
         <span>
           Payment: <Badge tone={order.payment === "Paid" ? "success" : "warning"}>{order.payment === "Paid" ? `Paid · ${paidWith(order)}` : `Refunded · ${paidWith(order)}`}</Badge>
         </span>
+        {order.pointsUsed > 0 && (
+          <span style={{ color: T.muted }}>
+            Customer used {order.pointsUsed} points{order.pointsDiscount != null ? ` (−RM ${Number(order.pointsDiscount).toFixed(2)})` : ""}
+            {order.payment === "Refunded" && ", given back"}
+          </span>
+        )}
+        {order.courier && (
+          <span style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <Icon name="truck" size={16} style={{ color: T.brand }} />
+            {order.courier} ·{" "}
+            <strong style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", color: T.ink, letterSpacing: "0.03em" }}>{order.trackingNo}</strong>
+          </span>
+        )}
+        {order.receivedAt && <span style={{ color: T.muted }}>Customer confirmed received {fmtDateTime(order.receivedAt)}</span>}
         <span style={{ color: T.muted }}>Placed {fmtDateTime(order.date)}</span>
         {canCancel && (
           <div>

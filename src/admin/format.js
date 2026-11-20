@@ -58,3 +58,8 @@ export function downloadCSV(filename, header, rows) {
   a.remove();
   URL.revokeObjectURL(url);
 }
+
+// After "Ship": tell staff which courier and tracking number the order got (the customer is notified too)
+export function shippedNotice(result) {
+  if (result?.courier) window.alert(`Shipped with ${result.courier}.\nTracking number: ${result.trackingNo}\n\nThe customer has been sent the tracking number.`);
+}
