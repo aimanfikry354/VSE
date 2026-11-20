@@ -11,6 +11,7 @@
     "export:catalog": "node scripts/export-catalog.mjs",
     "server": "node --watch server/index.js",
     "dev:all": "concurrently -n web,api -c blue,green \"vite\" \"node --watch server/index.js\"",
+    "dev:lan": "concurrently -n web,api -c blue,green \"vite --host\" \"node --watch server/index.js\"",
     "setup:env": "node scripts/create-env.mjs",
     "db:up": "docker compose --env-file server/.env up -d --wait",
     "db:down": "docker compose --env-file server/.env down",

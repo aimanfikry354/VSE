@@ -14,6 +14,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```bash
 npm install             # install dependencies
 npm run dev:all         # Vite + the Express API together (needs MySQL running + server/.env)
+npm run dev:lan         # same, but Vite listens on the network (--host): a phone on the same Wi-Fi opens http://<laptop-ip>:5173
 npm run dev             # Vite only (the shop shows "can't load products" without the API)
 npm run setup:env       # create server/.env with random passwords (no-op if it exists)
 npm run db:up           # start MySQL 8 in Docker (docker-compose.yml, port 3307); db:down / db:status / db:logs

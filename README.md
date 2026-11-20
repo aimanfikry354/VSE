@@ -66,11 +66,15 @@ To test, pay with card **4242 4242 4242 4242**, any future expiry date and any C
 
 Optional: with the [Stripe CLI](https://docs.stripe.com/stripe-cli), `stripe listen --forward-to localhost:4000/api/payments/webhook` prints a `whsec_…` secret for `STRIPE_WEBHOOK_SECRET`, so a payment still completes if the customer closes the tab right after paying.
 
+### Customer on a phone, admin on the laptop
+Each browser keeps its own sign-in, so you can be a customer on your phone and staff on your laptop at the same time, both using the same live data. Start with `npm run dev:lan` instead of `dev:all`, put both devices on the same Wi-Fi, and on the phone open `http://<laptop-ip>:5173` (the "Network" address Vite prints, or the Wi-Fi IPv4 address from `ipconfig`). If Windows asks, allow Node.js through the firewall. Only do this on your own Wi-Fi: anyone on the same network can open the site while it runs. Stripe test payments work on the phone too.
+
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `npm run dev:all` | Website and API together (needs MySQL running) |
+| `npm run dev:lan` | Same, but phones and other devices on your Wi-Fi can open it too (see below) |
 | `npm run dev` | Website only |
 | `npm run server` | API only, restarts on file changes (port 4000) |
 | `npm run build` | Production build into `dist/` |
