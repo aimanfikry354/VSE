@@ -106,6 +106,7 @@ There is no test framework configured.
   - `/account` is the only sign-in page. After signing in or registering, boss and staff always go to `/admin`; customers go back to `?next=` (any page except `/admin` or `/account`), otherwise the homepage.
   - `/admin` sends signed-out visitors to sign in and customers to the homepage. `/profile` sends staff to `/admin`.
   - Role badges: boss = "Admin 1", worker = "Admin 2 · Staff".
+  - Signing out always asks first: `components/SignOutDialog.jsx` ("Sign out, Aina?", says the cart will be emptied when it has items) from the top bar, the phone menu and the admin sidebar. Only "Sign in again" after an admin loading error signs out straight away.
 - **Live catalogue:**
   - `src/data/CatalogProvider.jsx` fetches `/api/catalog`, and pages read it with `useCatalog()`: `{ products, status: loading|live|error, reload }`.
   - There is no offline fallback; `OfflineBanner` shows an error when it fails.

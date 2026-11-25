@@ -24,6 +24,7 @@ import { OrdersSection } from "../admin/SharedSections";
 import { MyAccountSection } from "../admin/StaffSection";
 import { fmtDateTime } from "../admin/format";
 import { usePaymentsEnabled } from "../payments/usePayments";
+import SignOutDialog from "../components/SignOutDialog";
 
 const NAV = {
   boss: [
@@ -92,7 +93,10 @@ function AdminDashboard({ user, token, logout }) {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  function signOut() {
+  // Sign out asks first (SignOutDialog); "Sign in again" after a loading error doesn't
+  const [askSignOut, setAskSignOut] = useState(false);
+  function confirmSignOut() {
+    setAskSignOut(false);
     logout();
     navigate("/account");
   }
@@ -195,7 +199,7 @@ function AdminDashboard({ user, token, logout }) {
           )}
 
           <div className="ad-sidebar-extra" style={{ borderTop: `1px solid ${T.line}`, marginTop: "0.75rem", paddingTop: "0.75rem" }}>
-            <Button variant="ghost" size="sm" icon="logout" full onClick={signOut} style={{ justifyContent: "flex-start" }}>
+            <Button variant="ghost" size="sm" icon="logout" full onClick={() => setAskSignOut(true)} style={{ justifyContent: "flex-start" }}>
               Sign out
             </Button>
           </div>
@@ -205,7 +209,7 @@ function AdminDashboard({ user, token, logout }) {
         <div style={{ minWidth: 0 }}>
           <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: "1rem" }}>
             <NotificationBell store={store} role={user.role} go={go} />
-            <Button variant="secondary" size="sm" icon="logout" className="ad-mobile-only" onClick={signOut}>
+            <Button variant="secondary" size="sm" icon="logout" className="ad-mobile-only" onClick={() => setAskSignOut(true)}>
               Sign out
             </Button>
           </div>
@@ -216,7 +220,7 @@ function AdminDashboard({ user, token, logout }) {
                 {store.error}{" "}
                 <span style={{ display: "inline-flex", gap: 8, marginLeft: 4 }}>
                   <Button size="sm" variant="secondary" icon="refresh" onClick={store.refresh}>Retry</Button>
-                  <Button size="sm" variant="secondary" icon="logout" onClick={signOut}>Sign in again</Button>
+                  <Button size="sm" variant="secondary" icon="logout" onClick={confirmSignOut}>Sign in again</Button>
                 </span>
               </Callout>
             </div>
@@ -252,6 +256,7 @@ function AdminDashboard({ user, token, logout }) {
         </div>
       </div>
       <style>{ADMIN_CSS}</style>
+      {askSignOut && <SignOutDialog name={user.name.split(" ")[0]} onConfirm={confirmSignOut} onCancel={() => setAskSignOut(false)} />}
     </div>
   );
 }

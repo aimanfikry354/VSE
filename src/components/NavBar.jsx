@@ -6,6 +6,7 @@ import { Avatar, Button, Logo } from "./ui";
 import { useShop } from "../shop/ShopContext";
 import { isStaff, useAuth } from "../auth/AuthContext";
 import NotificationBell from "./NotificationBell";
+import SignOutDialog from "./SignOutDialog";
 import { useNotifications } from "./useNotifications";
 
 function firstName(name) {
@@ -35,7 +36,13 @@ export default function NavBar() {
   const bell = user?.role === "customer" && <NotificationBell notifications={notifications} onNavigate={() => setMenuOpen(false)} />;
   const navigate = useNavigate();
 
+  // Sign out asks first (SignOutDialog); confirmSignOut does it
+  const [askSignOut, setAskSignOut] = useState(false);
   function signOut() {
+    setAskSignOut(true);
+  }
+  function confirmSignOut() {
+    setAskSignOut(false);
     logout();
     navigate("/");
   }
@@ -225,6 +232,9 @@ export default function NavBar() {
             )}
           </div>
         </div>
+      )}
+      {askSignOut && (
+        <SignOutDialog name={user?.name?.split(" ")[0]} cartCount={staff ? 0 : cartCount} onConfirm={confirmSignOut} onCancel={() => setAskSignOut(false)} />
       )}
     </nav>
   );
