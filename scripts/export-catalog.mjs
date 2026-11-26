@@ -31,7 +31,7 @@ CREATE DATABASE IF NOT EXISTS vse_sport_centre
 USE vse_sport_centre;
 
 SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS review_media, product_reviews, point_transactions, payments, user_addresses, password_resets, string_options, notifications, booking_status_history, booking_photos, bookings,
+DROP TABLE IF EXISTS email_codes, review_media, product_reviews, point_transactions, payments, user_addresses, password_resets, string_options, notifications, booking_status_history, booking_photos, bookings,
   activity_log, price_history, price_change_requests, stock_movements, order_items, orders,
   racket_fit, product_images, product_specs, product_variants, products, categories, brands, suppliers, users, admin_users;
 SET FOREIGN_KEY_CHECKS = 1;
@@ -393,6 +393,21 @@ CREATE TABLE payments (
   updated_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_payments_user (user_id),
   CONSTRAINT fk_payments_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- Email verification codes (changing a password). Only a SHA-256 hash of the 6-digit code is stored; a code
+-- works once, for 10 minutes, with up to 5 tries.
+CREATE TABLE email_codes (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  user_id     INT NOT NULL,
+  purpose     VARCHAR(20) NOT NULL,           -- 'password'
+  code_hash   CHAR(64) NOT NULL,
+  expires_at  DATETIME NOT NULL,
+  attempts    TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  used_at     DATETIME NULL,
+  created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_email_codes_user (user_id, purpose, created_at),
+  CONSTRAINT fk_email_codes_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 -- Strings offered for the stringing service. Staff add them and switch them available / out of stock;

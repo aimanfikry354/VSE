@@ -14,6 +14,7 @@ import { MAX_REVIEW_PHOTOS, POINT_VALUE_RM, reviewPoints } from "../../src/const
 import { pool, withTransaction } from "../db.js";
 import { HttpError, requireAuth, requireRole, route, text } from "../lib/http.js";
 import { awardPoints, pointsBalance } from "../lib/points.js";
+import { notifyOrderCustomer } from "../lib/orders.js";
 
 const router = Router();
 
@@ -91,6 +92,7 @@ router.post(
       const points = reviewPoints({ text: body, photos: photos.length, video: Boolean(video) });
 
       let reviewId;
+      let sendEmail = () => {};
       await withTransaction(async (db) => {
         const [[o]] = await db.query("SELECT id, status FROM orders WHERE order_no = ? AND user_id = ? FOR UPDATE", [orderNo, req.user.id]);
         if (!o) throw new HttpError(404, "Order not found.");
@@ -117,7 +119,17 @@ router.post(
         for (const p of photos) await db.query("INSERT INTO review_media (review_id, kind, url) VALUES (?, 'photo', ?)", [reviewId, `/uploads/reviews/${p.filename}`]);
         if (video) await db.query("INSERT INTO review_media (review_id, kind, url) VALUES (?, 'video', ?)", [reviewId, `/uploads/reviews/${video.filename}`]);
         await awardPoints(db, req.user.id, points, "review", `review:${reviewId}`, `Review of ${item.product_name}`);
+        if (points > 0) {
+          const [[u]] = await db.query("SELECT points FROM users WHERE id = ?", [req.user.id]);
+          sendEmail = await notifyOrderCustomer(
+            db,
+            { order_no: orderNo, user_id: req.user.id },
+            `You earned ${points} point${points === 1 ? "" : "s"}`,
+            `Thanks for reviewing ${item.product_name}! You now have ${u.points} points, worth RM ${(u.points * POINT_VALUE_RM).toFixed(2)} off your next order.`
+          );
+        }
       });
+      sendEmail();
       const balance = await pointsBalance(pool, req.user.id);
       res.status(201).json({
         review: { id: reviewId, rating, points },

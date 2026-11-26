@@ -163,6 +163,21 @@ export async function notifyOrderCustomer(db, o, title, message) {
     });
 }
 
+// "Order placed": the receipt as a bell notification + email (call inside the order's transaction; returns
+// the email to send after the commit). priced: from priceOrder(); paidWith: "card ending 4242", "points"…
+export function orderPlacedNotice(db, orderNo, userId, priced, paidWith) {
+  const units = priced.lines.reduce((s, l) => s + l.qty, 0);
+  const what = priced.lines.length === 1 ? `${priced.lines[0].name}${units > 1 ? ` × ${units}` : ""}` : `${units} items`;
+  const points = priced.pointsUsed ? ` (${priced.pointsUsed} points used, −RM ${Number(priced.pointsDiscount).toFixed(2)})` : "";
+  const how = priced.delivery === "Pickup" ? "We'll tell you when it's ready to collect." : "We'll send you the tracking number when it ships.";
+  return notifyOrderCustomer(
+    db,
+    { order_no: orderNo, user_id: userId },
+    `Order placed: ${orderNo}`,
+    `Thank you! ${what}, RM ${Number(priced.total).toFixed(2)} paid with ${paidWith}${points}. ${how}`
+  );
+}
+
 // Loads orders with their items in the shape the website uses.
 export async function loadOrders(db, { userId = null } = {}) {
   const [orders] = await db.query(

@@ -19,7 +19,7 @@ import { MIN_CARD_PAYMENT } from "../../src/constants.js";
 import { pool, withTransaction } from "../db.js";
 import { HttpError, requireAuth, requireRole, route, text } from "../lib/http.js";
 import { acceptQuote, checkSchedule, checkSlot, insertBooking, loadBookings, paidColumns, quotedRepair, stringingRequest } from "../lib/bookings.js";
-import { code, createOrder, loadOrders, parseOrderRequest, priceOrder } from "../lib/orders.js";
+import { code, createOrder, loadOrders, orderPlacedNotice, parseOrderRequest, priceOrder } from "../lib/orders.js";
 import { pointsBalance } from "../lib/points.js";
 import { CURRENCY, paymentDetails, publishableKey, refundPayment, requireStripe, stripeEnabled, toSen } from "../lib/stripe.js";
 
@@ -70,9 +70,12 @@ router.post(
     // Points pay for the whole order: place it now, no card payment → { completed: { order } }
     if (req.body.purpose === "order" && amount === 0) {
       let orderNo;
+      let sendReceipt = () => {};
       await withTransaction(async (db) => {
         orderNo = await createOrder(db, req.user.id, payload, { ref: code("PTS-"), method: "points", last4: null });
+        sendReceipt = await orderPlacedNotice(db, orderNo, req.user.id, payload, "points");
       });
+      sendReceipt();
       const order = (await loadOrders(pool, { userId: req.user.id })).find((o) => o.id === orderNo);
       return res.status(201).json({ completed: { status: "completed", purpose: "order", order }, amount: 0 });
     }
@@ -145,6 +148,7 @@ export async function completePayment(intentId, { userId = null } = {}) {
       let ref;
       if (row.purpose === "order") {
         ref = await createOrder(db, row.user_id, payload, payment);
+        sendEmail = await orderPlacedNotice(db, ref, row.user_id, payload, last4 ? `card ending ${last4}` : method || "card");
       } else if (row.purpose === "stringing") {
         const made = await insertBooking(db, row.user_id, { ...payload.fields, ...paidColumns(payment) });
         ref = made.code;

@@ -38,6 +38,7 @@ import { startPayment } from "../payments/stripeClient";
 import { paidWith } from "../payments/paymentText";
 import { usePaymentsEnabled } from "../payments/usePayments";
 import { ReviewForm, Stars } from "../reviews/ReviewUI";
+import ChangePasswordForm from "../components/ChangePasswordForm";
 import { PointsEarnedPopup } from "../points/PointsUI";
 import { money } from "../shop/ShopContext";
 
@@ -864,9 +865,6 @@ function DetailsTab() {
   const [form, setForm] = useState({ name: user.name, phone: user.phone || "" });
   const [msg, setMsg] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [pw, setPw] = useState({ current: "", next: "", confirm: "" });
-  const [pwMsg, setPwMsg] = useState(null);
-  const [pwSaving, setPwSaving] = useState(false);
 
   async function saveDetails(e) {
     e.preventDefault();
@@ -882,24 +880,6 @@ function DetailsTab() {
     setSaving(false);
   }
 
-  async function changePassword(e) {
-    e.preventDefault();
-    setPwMsg(null);
-    if (pw.next !== pw.confirm) {
-      setPwMsg({ tone: "danger", text: "The new passwords don't match." });
-      return;
-    }
-    setPwSaving(true);
-    try {
-      await api.post("/auth/password", { currentPassword: pw.current, newPassword: pw.next }, { token });
-      setPw({ current: "", next: "", confirm: "" });
-      setPwMsg({ tone: "success", text: "Your password has been changed." });
-    } catch (err) {
-      setPwMsg({ tone: "danger", text: err.message });
-    }
-    setPwSaving(false);
-  }
-
   return (
     <div className="pf-grid" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.2fr) minmax(0, 1fr)", gap: "1.25rem", alignItems: "start" }}>
       <form onSubmit={saveDetails} style={{ ...cardStyle, padding: "1.5rem", display: "flex", flexDirection: "column", gap: 14 }}>
@@ -913,19 +893,9 @@ function DetailsTab() {
         </Button>
       </form>
 
-      <form onSubmit={changePassword} style={{ ...cardStyle, padding: "1.5rem", display: "flex", flexDirection: "column", gap: 14 }}>
-        <p style={eyebrowStyle}>Change password</p>
-        {pwMsg && <Callout tone={pwMsg.tone} icon={pwMsg.tone === "success" ? "check" : "alert"}>{pwMsg.text}</Callout>}
-        <Field label="Current password" icon="lock" type="password" autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} />
-        <Field label="New password" icon="lock" type="password" autoComplete="new-password" hint="At least 8 characters with a letter and a number." value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />
-        <Field label="Repeat new password" icon="lock" type="password" autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} />
-        <Button type="submit" variant="secondary" icon="lock" disabled={pwSaving}>
-          {pwSaving ? "Saving…" : "Change password"}
-        </Button>
-        <p style={{ display: "flex", gap: 6, fontSize: 12, color: T.muted, margin: 0 }}>
-          <Icon name="shield" size={14} /> Passwords are stored encrypted (hashed), never as plain text.
-        </p>
-      </form>
+      <div style={{ ...cardStyle, padding: "1.5rem" }}>
+        <ChangePasswordForm token={token} title={<p style={{ ...eyebrowStyle, margin: 0 }}>Change password</p>} />
+      </div>
 
       <AddressBook />
 

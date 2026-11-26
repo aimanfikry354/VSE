@@ -12,6 +12,8 @@ Customers can browse and buy equipment, book stringing or repair services, and t
 - Follow each order: when the shop ships it, the customer gets the **courier and tracking number** (bell + email). Press **Order received** when it arrives (or after collecting a pickup order), then **review each product** with stars, text, photos and a video. Reviews show on the product page.
 - **Points** (1 point = RM 0.10 off a shop order): +1 for the first visit each day (a pop-up on the homepage), and per product review text +1, at least 2 photos +3, a video +5 (up to 9). The balance shows on the homepage; at checkout **Use my points** lowers the total, or pays for the whole order with no card. Cancelled orders give the points back.
 - Create an account (with a show/hide button on every password box; signing out asks "Sign out?" first, and warns that the cart will be emptied), add a profile photo, track orders, edit account details and keep up to 5 delivery addresses (entered step by step: street, area, postcode, city, state, country), then pick one at checkout.
+- **Changing your password** (customers in My account, staff in the admin) needs your current password and a **6-digit code emailed to you** (works once, for 10 minutes, 5 tries), and you get a "password changed" email afterwards.
+- Every update about an order or booking appears in the website's notification bell **and** is emailed: order placed (receipt), packed, shipped (courier + tracking number), ready for pickup, received (with a review invite), points earned from a review, cancelled/refunded, and every booking step.
 - **Forgot password?** on the sign-in page emails a one-time link (valid 30 minutes) to choose a new password. It works for customers, staff and the boss.
 - Take the racket recommendation quiz: a 3-step questionnaire with weighted scoring that suggests matching badminton rackets. Past results are listed under **My account → Recommendations** with the racket's photo and today's price; open one to see your answers again and your best match from the shop today.
 - **Racket stringing** (badminton or tennis): choose a string (only the ones the shop has in stock) and tension, a drop-off time slot (2 jobs per slot) and a pick-up day, then pay online with Stripe.
@@ -58,8 +60,8 @@ The shop starts **empty**: only the brands, categories and suppliers are loaded.
 
 For a step-by-step guide, including MySQL Workbench, see [database/SETUP.md](database/SETUP.md).
 
-### Email (optional)
-Booking updates are always shown in the customer's notification bell. To also send them by email, and to send **forgot-password** links, fill in the `SMTP_*` lines in `server/.env` (Gmail: create an [app password](https://myaccount.google.com/apppasswords) and use `smtp.gmail.com`, port `465`), then restart the API. Leave them empty to turn email off; while developing, forgot-password links are then printed in the API terminal instead. `APP_URL` (default `http://localhost:5173`) is the website address used in those links.
+### Email
+Order and booking updates are always shown in the customer's notification bell. To also send them by email, and to send **forgot-password** links and the **password-change codes**, fill in the `SMTP_*` lines in `server/.env` (Gmail: create an [app password](https://myaccount.google.com/apppasswords) and use `smtp.gmail.com`, port `465`), then restart the API. Leave them empty to turn email off; while developing, forgot-password links and password-change codes are then printed in the API terminal instead. `APP_URL` (default `http://localhost:5173`) is the website address used in those links.
 
 ### Online payments (Stripe)
 Shop orders, stringing bookings and accepted repair prices are paid with Stripe. Create a free Stripe account, switch on **Test mode**, open **Developers → API keys**, and paste the publishable key (`pk_test_…`) and secret key (`sk_test_…`) into `STRIPE_PUBLISHABLE_KEY` / `STRIPE_SECRET_KEY` in `server/.env`, then restart the API. Use **test keys only**. Without keys the website says online payment isn't set up.
@@ -112,7 +114,7 @@ server/
 database/
   schema.sql     all tables (generated, don't edit by hand)
   seed.sql       brands, categories and suppliers
-  migrations/    SQL to bring an older database up to date (002-bookings.sql … 010-reviews-points.sql)
+  migrations/    SQL to bring an older database up to date (002-bookings.sql … 011-email-codes.sql)
   SETUP.md       database setup guide
 scripts/         create-env, create-boss (also creates the staff account), export-catalog
 docker-compose.yml   the MySQL 8 container
@@ -120,9 +122,9 @@ docker-compose.yml   the MySQL 8 container
 
 ## Database
 
-There are 25 tables in five groups:
+There are 26 tables in five groups:
 
-- **Users:** `users`, for customers, staff and the boss, with a `role` column (and the customer's points balance); `point_transactions` (every point earned or spent, never twice for the same thing); `user_addresses` (each customer's saved delivery addresses, up to 5, one of them the default); `password_resets` (forgot-password links: only a hash of each link, when it expires and whether it was used).
+- **Users:** `users`, for customers, staff and the boss, with a `role` column (and the customer's points balance); `point_transactions` (every point earned or spent, never twice for the same thing); `email_codes` (the 6-digit codes for changing a password: only a hash, when it expires, tries); `user_addresses` (each customer's saved delivery addresses, up to 5, one of them the default); `password_resets` (forgot-password links: only a hash of each link, when it expires and whether it was used).
 - **Catalogue:** `products`, `product_variants` (stock per option), `product_specs`, `product_images` (extra photos for the gallery), `brands`, `categories`, `suppliers`, `racket_fit` (quiz data).
 - **Sales:** `orders` (with the Stripe payment reference, courier and tracking number, and points used), `product_reviews` + `review_media` (one review per product per order, with photos and a video), `order_items` (price and cost copied at the time of sale), `stock_movements` (every stock change), `payments` (each Stripe payment in progress and what it is for; the order or booking is created once it succeeds).
 - **Services:** `bookings` (stringing and repairs: drop-off slot, pick-up day, the repair price and its status), `booking_photos`, `booking_status_history` (every step, who and when), `string_options` (strings for stringing and whether they're in stock), `notifications` (the customer's bell).
@@ -131,6 +133,7 @@ There are 25 tables in five groups:
 ## Security notes
 
 - Passwords are hashed with scrypt and never stored in plain text.
+- Changing a password needs the current password plus a 6-digit code sent to the account's email. Only a SHA-256 hash of the code is stored; it works once, for 10 minutes, with 5 tries, at most 3 codes per 15 minutes.
 - Forgot-password links work once, for 30 minutes, and only a SHA-256 hash of each link is stored. Asking again cancels the older link, each account can ask at most 3 times every 15 minutes, and the page gives the same answer whether or not an email has an account. After a reset the account gets a "password changed" email, and staff resets are written to the activity log.
 - All SQL queries are parameterised.
 - Role rules are checked on the server, not only hidden in the interface.

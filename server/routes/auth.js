@@ -4,13 +4,14 @@
 //   POST /api/auth/login      any role
 //   GET  /api/auth/me         current account
 //   PUT  /api/auth/me         update name / phone (delivery addresses: routes/addresses.js)
-//   POST /api/auth/password   change own password
+//   POST /api/auth/password/code   email a 6-digit code to change the password (needs the current password)
+//   POST /api/auth/password   change own password: current password + new password + the emailed code
 //   POST /api/auth/me/photo   upload a profile photo (multipart field "photo", JPG/PNG/WebP up to 2 MB)
 //   DELETE /api/auth/me/photo remove it
 //   POST /api/auth/forgot     email a "reset your password" link (any role; same answer whether the email exists)
 //   GET  /api/auth/reset?token=   is this reset link still valid? (shows which account, partly hidden)
 //   POST /api/auth/reset      set a new password with the link's token
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import { mkdirSync, unlink } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -232,16 +233,96 @@ router.delete(
   })
 );
 
+// ---------------------------------------------------------------------------
+// Changing your password needs your current password AND a 6-digit code emailed to you (table email_codes:
+// only a hash is stored; one code works once, for CODE_MINUTES, with up to CODE_TRIES tries; asking again
+// cancels the older code; at most CODES_PER_15_MIN per account). Without email set up (development) the
+// code is printed in the API terminal instead.
+// ---------------------------------------------------------------------------
+const CODE_MINUTES = 10;
+const CODE_TRIES = 5;
+const CODES_PER_15_MIN = 3;
+const codeHash = (userId, code) => sha256(`${userId}:${code}`);
+
+// body: { currentPassword } → emails the code → { sentTo (masked email), minutes }
+router.post(
+  "/password/code",
+  requireAuth,
+  route(async (req, res) => {
+    const current = text(req.body.currentPassword, "Current password", { max: 200 });
+    const [[user]] = await pool.query("SELECT id, name, email, role, password_hash FROM users WHERE id = ? AND is_active = 1", [req.user.id]);
+    if (!user || !verifyPassword(current, user.password_hash)) throw new HttpError(400, "Your current password is incorrect.");
+    const [[recent]] = await pool.query(
+      "SELECT COUNT(*) AS n FROM email_codes WHERE user_id = ? AND purpose = 'password' AND created_at > NOW() - INTERVAL 15 MINUTE",
+      [user.id]
+    );
+    if (recent.n >= CODES_PER_15_MIN) throw new HttpError(429, "Too many codes asked for. Please wait 15 minutes and try again.");
+
+    const code = String(randomInt(0, 1000000)).padStart(6, "0");
+    await pool.query("UPDATE email_codes SET used_at = NOW() WHERE user_id = ? AND purpose = 'password' AND used_at IS NULL", [user.id]);
+    await pool.query("INSERT INTO email_codes (user_id, purpose, code_hash, expires_at) VALUES (?, 'password', ?, NOW() + INTERVAL ? MINUTE)", [
+      user.id,
+      codeHash(user.id, code),
+      CODE_MINUTES,
+    ]);
+    sendMail({
+      to: user.email,
+      subject: `${code} is your verification code · VSE Sport Centre`,
+      heading: `Hi ${user.name.split(" ")[0]}, here is your code`,
+      lines: [
+        `Your code to change the password of your VSE Sport Centre account is: ${code}`,
+        `It works once, for ${CODE_MINUTES} minutes. If you didn't ask to change your password, ignore this email and consider changing it: someone may know your current one.`,
+      ],
+    });
+    if (!mailConfigured() && process.env.NODE_ENV !== "production") {
+      console.log(`ℹ  Email isn't set up (SMTP_* in server/.env), so here is the password code for ${user.email}, valid ${CODE_MINUTES} min: ${code}`);
+    }
+    res.json({ sentTo: maskEmail(user.email), minutes: CODE_MINUTES });
+  })
+);
+
+// body: { currentPassword, newPassword, code }
 router.post(
   "/password",
   requireAuth,
   route(async (req, res) => {
     const current = text(req.body.currentPassword, "Current password", { max: 200 });
     const next = newPassword(req.body.newPassword, "New password");
-    const [[user]] = await pool.query("SELECT name, role, password_hash FROM users WHERE id = ?", [req.user.id]);
-    if (!user || !verifyPassword(current, user.password_hash)) throw new HttpError(400, "Your current password is incorrect.");
-    await pool.query("UPDATE users SET password_hash = ? WHERE id = ?", [hashPassword(next), req.user.id]);
-    if (user.role !== "customer") await logActivity(pool, req.user.id, "Staff", `${user.name} changed their password`);
+    const code = String(req.body.code ?? "").replace(/\s/g, "");
+    if (!/^\d{6}$/.test(code)) throw new HttpError(400, "Enter the 6-digit code we emailed you.");
+    let account;
+    await withTransaction(async (db) => {
+      const [[user]] = await db.query("SELECT id, name, email, role, password_hash FROM users WHERE id = ? FOR UPDATE", [req.user.id]);
+      if (!user || !verifyPassword(current, user.password_hash)) throw new HttpError(400, "Your current password is incorrect.");
+      const [[row]] = await db.query(
+        `SELECT id, code_hash, attempts FROM email_codes
+          WHERE user_id = ? AND purpose = 'password' AND used_at IS NULL AND expires_at > NOW()
+          ORDER BY id DESC LIMIT 1 FOR UPDATE`,
+        [user.id]
+      );
+      if (!row) throw new HttpError(400, "This code has expired or was already used. Ask for a new one.");
+      if (row.attempts >= CODE_TRIES) throw new HttpError(400, "Too many wrong tries. Ask for a new code.");
+      if (row.code_hash !== codeHash(user.id, code)) {
+        await db.query("UPDATE email_codes SET attempts = attempts + 1 WHERE id = ?", [row.id]);
+        const left = CODE_TRIES - row.attempts - 1;
+        // Commit the counted try, then answer
+        account = { wrong: left };
+        return;
+      }
+      await db.query("UPDATE email_codes SET used_at = NOW() WHERE id = ?", [row.id]);
+      await db.query("UPDATE users SET password_hash = ? WHERE id = ?", [hashPassword(next), user.id]);
+      if (user.role !== "customer") await logActivity(db, user.id, "Staff", `${user.name} changed their password (verified by email)`);
+      account = user;
+    });
+    if (account.wrong !== undefined) {
+      throw new HttpError(400, account.wrong > 0 ? `That code isn't right. ${account.wrong} tr${account.wrong === 1 ? "y" : "ies"} left.` : "Too many wrong tries. Ask for a new code.");
+    }
+    sendMail({
+      to: account.email,
+      subject: "Your password was changed · VSE Sport Centre",
+      heading: `Hi ${account.name.split(" ")[0]}, your password was changed`,
+      lines: ["Your VSE Sport Centre password was just changed from your account page, verified with a code sent to this email.", "If this wasn't you, contact the shop straight away."],
+    });
     res.json({ ok: true });
   })
 );

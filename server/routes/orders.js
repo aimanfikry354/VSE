@@ -7,7 +7,8 @@
 import { Router } from "express";
 import { logActivity, pool, withTransaction } from "../db.js";
 import { HttpError, requireAuth, requireRole, route } from "../lib/http.js";
-import { loadOrders } from "../lib/orders.js";
+import { loadOrders, notifyOrderCustomer } from "../lib/orders.js";
+import { MAX_REVIEW_POINTS } from "../../src/constants.js";
 
 const router = Router();
 
@@ -24,6 +25,7 @@ router.post(
   "/:orderNo/received",
   requireRole("customer"),
   route(async (req, res) => {
+    let sendEmail = () => {};
     await withTransaction(async (db) => {
       const [[o]] = await db.query("SELECT id, order_no, status FROM orders WHERE order_no = ? AND user_id = ? FOR UPDATE", [req.params.orderNo, req.user.id]);
       if (!o) throw new HttpError(404, "Order not found.");
@@ -32,7 +34,14 @@ router.post(
       }
       await db.query("UPDATE orders SET status = 'Completed', received_at = NOW() WHERE id = ?", [o.id]);
       await logActivity(db, req.user.id, "Order", `${o.order_no} received by the customer (${o.status} → Completed)`);
+      sendEmail = await notifyOrderCustomer(
+        db,
+        { order_no: o.order_no, user_id: req.user.id },
+        "Enjoy your order! Review it for points",
+        `Thanks for confirming order ${o.order_no}. Review each product to earn up to ${MAX_REVIEW_POINTS} points: text +1, 2+ photos +3, a video +5.`
+      );
     });
+    sendEmail();
     const order = (await loadOrders(pool, { userId: req.user.id })).find((x) => x.id === req.params.orderNo);
     res.json({ order });
   })

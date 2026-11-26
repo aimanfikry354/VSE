@@ -19,6 +19,7 @@ import { MAX_PRODUCT_PHOTOS } from "../../src/constants.js";
 import { STRING_SPORTS, isFinished, isRepairService, loadBookings, loadStrings, nextStatus, notifyCustomer, refundBooking } from "../lib/bookings.js";
 import { loadOrders, notifyOrderCustomer, randomTracking } from "../lib/orders.js";
 import { awardPoints } from "../lib/points.js";
+import { MAX_REVIEW_POINTS } from "../../src/constants.js";
 import { hashPassword } from "../lib/password.js";
 import { loadProducts } from "../lib/products.js";
 import { refundPayment } from "../lib/stripe.js";
@@ -370,6 +371,22 @@ router.post(
         );
       } else {
         await db.query("UPDATE orders SET status = ? WHERE id = ?", [next, o.id]);
+        if (next === "Packed") {
+          sendEmail = await notifyOrderCustomer(
+            db,
+            o,
+            "Your order is packed",
+            o.delivery_method === "Pickup" ? `Order ${o.order_no} is packed. We'll tell you when it's ready to collect.` : `Order ${o.order_no} is packed and will ship soon. We'll send you the tracking number.`
+          );
+        }
+        if (next === "Completed") {
+          sendEmail = await notifyOrderCustomer(
+            db,
+            o,
+            "Order completed: review it for points",
+            `Thanks for collecting order ${o.order_no}! Review each product in My account → Orders to earn up to ${MAX_REVIEW_POINTS} points (text, photos and a video).`
+          );
+        }
         if (next === "Ready for pickup") {
           sendEmail = await notifyOrderCustomer(db, o, "Ready for pickup", `Order ${o.order_no} is ready to collect at VSE Sport Centre, Parit Raja (Mon – Sat, 11 AM – 7 PM).`);
         }

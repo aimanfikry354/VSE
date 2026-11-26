@@ -1,10 +1,10 @@
-// "My account" for everyone in the admin area: change your own password.
+// "My account" for everyone in the admin area: change your own password (verified with a code emailed to you).
 // The boss also controls the shared staff account here: set a new password (e.g. when someone leaves) or lock it.
 import { useState } from "react";
 import { T } from "../theme";
 import { Badge, Button, Callout, Field } from "../components/ui";
 import ProfilePhoto from "../components/ProfilePhoto";
-import { api } from "../api";
+import ChangePasswordForm from "../components/ChangePasswordForm";
 import { SectionHeader, TableWrap } from "./AdminUI";
 import { fmtDate, relativeDay } from "./format";
 
@@ -16,43 +16,19 @@ function suggestPassword() {
 }
 
 export function MyAccountSection({ user, token, store }) {
-  const [form, setForm] = useState({ current: "", next: "", confirm: "" });
-  const [message, setMessage] = useState(null);
-  const [saving, setSaving] = useState(false);
-
-  async function submit(e) {
-    e.preventDefault();
-    setMessage(null);
-    if (form.next !== form.confirm) {
-      setMessage({ tone: "danger", text: "The new passwords don't match." });
-      return;
-    }
-    setSaving(true);
-    try {
-      await api.post("/auth/password", { currentPassword: form.current, newPassword: form.next }, { token });
-      setForm({ current: "", next: "", confirm: "" });
-      setMessage({ tone: "success", text: "Your password has been changed." });
-    } catch (err) {
-      setMessage({ tone: "danger", text: err.message });
-    }
-    setSaving(false);
-  }
-
   return (
     <>
       <SectionHeader title="My account" subtitle={`${user.name} · ${user.email}`} actions={<ProfilePhoto size={56} color={user.role === "boss" ? T.brand : T.chart} />} />
       <div className="ad-split" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 460px))", gap: "1.5rem", alignItems: "start" }}>
         <TableWrap>
-          <form onSubmit={submit} style={{ padding: "1.5rem", display: "flex", flexDirection: "column", gap: 14 }}>
-            <h2 style={{ fontSize: 16, fontWeight: 700, color: T.ink, margin: 0 }}>Change password</h2>
-            {message && <Callout tone={message.tone} icon={message.tone === "success" ? "check" : "alert"}>{message.text}</Callout>}
-            <Field label="Current password" type="password" autoComplete="current-password" value={form.current} onChange={(e) => setForm({ ...form, current: e.target.value })} />
-            <Field label="New password" type="password" autoComplete="new-password" hint="At least 8 characters with a letter and a number." value={form.next} onChange={(e) => setForm({ ...form, next: e.target.value })} />
-            <Field label="Repeat new password" type="password" autoComplete="new-password" value={form.confirm} onChange={(e) => setForm({ ...form, confirm: e.target.value })} />
-            <Button type="submit" icon="lock" disabled={saving}>
-              {saving ? "Saving…" : "Change password"}
-            </Button>
-          </form>
+          <div style={{ padding: "1.5rem" }}>
+            <ChangePasswordForm
+              token={token}
+              showIcons={false}
+              buttonVariant="primary"
+              title={<h2 style={{ fontSize: 16, fontWeight: 700, color: T.ink, margin: 0 }}>Change password</h2>}
+            />
+          </div>
         </TableWrap>
         {user.role === "boss" && store && <StaffAccounts store={store} />}
       </div>
