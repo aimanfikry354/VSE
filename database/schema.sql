@@ -235,6 +235,7 @@ CREATE TABLE bookings (
   sport         VARCHAR(10)  NULL,             -- stringing: 'Badminton' / 'Tennis'
   item          VARCHAR(100) NULL,             -- racket / shoe brand and model, as the customer typed it
   string_type   VARCHAR(60)  NULL,
+  string_price  DECIMAL(10, 2) NULL,           -- the string's price per racket when booked
   tension       VARCHAR(10)  NULL,
   rackets       TINYINT UNSIGNED NOT NULL DEFAULT 1, -- stringing: rackets in this drop-off (1 or SLOT_CAPACITY)
   issue         VARCHAR(100) NULL,
@@ -394,7 +395,9 @@ CREATE TABLE email_codes (
 CREATE TABLE string_options (
   id            INT AUTO_INCREMENT PRIMARY KEY,
   sport         ENUM('Badminton', 'Tennis') NOT NULL,
+  brand         VARCHAR(40)  NOT NULL DEFAULT '', -- e.g. "Yonex" (staff can add any brand)
   name          VARCHAR(60)  NOT NULL,          -- brand and model, e.g. "Yonex BG80"
+  price         DECIMAL(10, 2) NOT NULL DEFAULT 0, -- RM per string set, added to the stringing labour
   is_available  TINYINT(1)   NOT NULL DEFAULT 1,
   created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

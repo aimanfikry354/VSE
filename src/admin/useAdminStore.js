@@ -169,9 +169,9 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     await afterChange();
   }
 
-  // Strings offered for stringing: { sport, name } to add; { name?, available? } to change
-  async function addString(sport, name) {
-    await api.post("/admin/strings", { sport, name }, opts);
+  // Strings offered for stringing: { brand, name, price } to add; { brand?, name?, price?, available? } to change
+  async function addString(sport, fields) {
+    await api.post("/admin/strings", { sport, ...fields }, opts);
     await afterChange();
   }
 

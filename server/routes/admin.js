@@ -258,31 +258,39 @@ async function nameTaken(sport, name, exceptId = 0) {
   return Boolean(dup);
 }
 
-// body: { sport, name } — new strings start available
+const rmText = (n) => `RM ${Number(n).toFixed(2)}`;
+
+// body: { sport, brand, name, price } — new strings start available. Any brand can be typed.
 router.post(
   "/strings",
   route(async (req, res) => {
     const sport = STRING_SPORTS.includes(req.body.sport) ? req.body.sport : null;
     if (!sport) throw new HttpError(400, "Choose badminton or tennis.");
+    const brand = text(req.body.brand, "Brand", { max: 40 });
     const name = text(req.body.name, "String name", { max: 60 });
+    const price = money(req.body.price, "String price");
     if (await nameTaken(sport, name)) throw new HttpError(409, `${name} is already in the ${sport.toLowerCase()} list.`);
-    const [r] = await pool.query("INSERT INTO string_options (sport, name) VALUES (?, ?)", [sport, name]);
-    await logActivity(pool, req.user.id, "Booking", `Added ${sport.toLowerCase()} string ${name}`);
+    const [r] = await pool.query("INSERT INTO string_options (sport, brand, name, price) VALUES (?, ?, ?, ?)", [sport, brand, name, price]);
+    await logActivity(pool, req.user.id, "Booking", `Added ${sport.toLowerCase()} string ${name} (${brand}) at ${rmText(price)}`);
     res.status(201).json({ id: r.insertId });
   })
 );
 
-// body: { name?, available? }
+// body: { brand?, name?, price?, available? } — a new price is used for bookings made from now on
 router.put(
   "/strings/:id",
   route(async (req, res) => {
     const row = await stringById(req.params.id);
+    const brand = req.body.brand === undefined ? row.brand : text(req.body.brand, "Brand", { max: 40 });
     const name = req.body.name === undefined ? row.name : text(req.body.name, "String name", { max: 60 });
+    const price = req.body.price === undefined ? Number(row.price) : money(req.body.price, "String price");
     const available = req.body.available === undefined ? Boolean(row.is_available) : Boolean(req.body.available);
     if (name !== row.name && (await nameTaken(row.sport, name, row.id))) throw new HttpError(409, `${name} is already in the ${row.sport.toLowerCase()} list.`);
-    await pool.query("UPDATE string_options SET name = ?, is_available = ? WHERE id = ?", [name, available ? 1 : 0, row.id]);
+    await pool.query("UPDATE string_options SET brand = ?, name = ?, price = ?, is_available = ? WHERE id = ?", [brand, name, price, available ? 1 : 0, row.id]);
     const changes = [];
     if (name !== row.name) changes.push(`renamed ${row.name} to ${name}`);
+    if (brand !== row.brand) changes.push(`${name} brand ${row.brand || "none"} → ${brand}`);
+    if (price !== Number(row.price)) changes.push(`${name} price ${rmText(row.price)} → ${rmText(price)}`);
     if (available !== Boolean(row.is_available)) changes.push(`${name} ${available ? "available again" : "out of stock"}`);
     if (changes.length) await logActivity(pool, req.user.id, "Booking", `${row.sport} string: ${changes.join(", ")}`);
     res.json({ ok: true });

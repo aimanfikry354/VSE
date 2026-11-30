@@ -114,7 +114,7 @@ export async function stringingRequest(db, body, userId) {
   if (!sport) throw new HttpError(400, "Choose badminton or tennis.");
   const { date, time, pickup, pickupTime } = checkSchedule(body, 0);
   const stringType = text(body.stringType, "String type", { max: 60 });
-  const [[offered]] = await db.query("SELECT is_available FROM string_options WHERE sport = ? AND name = ?", [sport, stringType]);
+  const [[offered]] = await db.query("SELECT is_available, price FROM string_options WHERE sport = ? AND name = ?", [sport, stringType]);
   if (!offered) throw new HttpError(400, "Choose one of the listed strings.");
   if (!offered.is_available) throw new HttpError(409, `${stringType} is out of stock right now. Please choose another string.`);
   const rackets = Number(body.rackets ?? 1);
@@ -127,6 +127,7 @@ export async function stringingRequest(db, body, userId) {
     sport,
     item: text(body.item, "Racket model", { max: 100, optional: true }),
     string_type: stringType,
+    string_price: Number(offered.price),
     tension: text(body.tension, "Tension", { max: 10 }),
     rackets,
     notes: text(body.notes, "Notes", { max: 500, optional: true }),
@@ -136,7 +137,8 @@ export async function stringingRequest(db, body, userId) {
     pickup_time: pickupTime,
     status: "Booked",
     pickup_fee: pickupFee(date, pickup),
-    fee: Math.round((service.fee * rackets + pickupFee(date, pickup)) * 100) / 100,
+    // (labour + string) per racket, then the pick-up fee once
+    fee: Math.round(((service.fee + Number(offered.price)) * rackets + pickupFee(date, pickup)) * 100) / 100,
   };
 }
 
@@ -330,8 +332,8 @@ export async function notifyCustomer(db, booking, status, note) {
 
 // Strings for the stringing service, badminton first, in the order staff added them
 export async function loadStrings(db) {
-  const [rows] = await db.query("SELECT id, sport, name, is_available FROM string_options ORDER BY sport, id");
-  return rows.map((r) => ({ id: r.id, sport: r.sport, name: r.name, available: Boolean(r.is_available) }));
+  const [rows] = await db.query("SELECT id, sport, brand, name, price, is_available FROM string_options ORDER BY sport, brand, name");
+  return rows.map((r) => ({ id: r.id, sport: r.sport, brand: r.brand, name: r.name, price: Number(r.price), available: Boolean(r.is_available) }));
 }
 
 // All bookings (staff) or one customer's, newest first, with photos and the status timeline
@@ -379,6 +381,7 @@ export async function loadBookings(db, { userId = null, code = null } = {}) {
     item: b.item,
     itemName: itemName(b),
     stringType: b.string_type,
+    stringPrice: b.string_price === null ? null : Number(b.string_price), // per racket, when booked
     tension: b.tension,
     rackets: units(b), // rackets in this drop-off (stringing; 1 for repairs)
     issue: b.issue,

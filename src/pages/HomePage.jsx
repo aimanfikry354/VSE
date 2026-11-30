@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { SERVICES, isRepairService } from "../constants";
+import { SERVICES } from "../constants";
 import { T, cardStyle, eyebrowStyle, primaryButton, secondaryButton } from "../theme";
 import Icon from "../components/Icon";
 import { IconBadge } from "../components/ui";
@@ -180,7 +180,7 @@ export default function HomePage() {
                     <p style={{ margin: "2px 0 0", fontSize: 12, color: T.muted }}>{s.desc}</p>
                   </div>
                   <span style={{ fontSize: 14, fontWeight: 700, color: T.ink, whiteSpace: "nowrap" }}>
-                    {isRepairService(s.id) && <span style={{ fontWeight: 500, color: T.muted }}>from </span>}RM {s.fee.toFixed(2)}
+                    <span style={{ fontWeight: 500, color: T.muted }}>from </span>RM {s.fee.toFixed(2)}
                   </span>
                   <Icon name="chevronRight" size={16} style={{ color: T.faint }} />
                 </Link>

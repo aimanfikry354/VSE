@@ -21,9 +21,10 @@ export const COLORS = {
 };
 
 // Bookable services — shared by HomePage (hero card), BookingPage and the API (server/lib/bookings.js).
-// Stringing has a fixed fee; for repairs `fee` is only the "from" price, as staff quote each job from its photos.
+// Stringing: `fee` is the labour per racket, and the chosen string's price (string_options.price) is added on top.
+// For repairs `fee` is only the "from" price, as staff quote each job from its photos.
 export const SERVICES = [
-  { id: "stringing", label: "Add String", icon: "string", fee: 25.0, desc: "Choose string & tension", unit: "racket" },
+  { id: "stringing", label: "Add String", icon: "string", fee: 15.0, desc: "Labour + your chosen string", unit: "racket" },
   { id: "racketRepair", label: "Repair Badminton Racket", icon: "racket", fee: 15.0, desc: "Frame, grommet, handle", unit: "racket" },
   { id: "shoesRepair", label: "Repair Badminton Shoes", icon: "shoe", fee: 20.0, desc: "Sole, stitching, insole", unit: "pair" },
   { id: "tennisRepair", label: "Repair Tennis Racket", icon: "tennis", fee: 20.0, desc: "Frame, grommet, grip", unit: "racket" },
@@ -73,9 +74,23 @@ export const isRepairService = (serviceId) => serviceId !== "stringing";
 // Strings for the stringing service. Staff add strings and switch them available / out of stock in
 // Admin → Service bookings → Strings (table string_options); this list only seeds a new database.
 export const STRING_SPORTS = ["Badminton", "Tennis"];
+// Starting list with prices in RM per string set (Luxilon from Wilson Malaysia's official store; the rest estimated
+// from Malaysian retail and the brands' list prices). Staff change prices and add brands in the admin.
 export const DEFAULT_STRINGS = {
-  Badminton: ["Yonex BG65 Titanium", "Yonex BG80", "Ashaway Zymax 69", "Victor VBS-70", "Yonex BG 66 Ultimax"],
-  Tennis: ["Luxilon ALU Power", "Babolat RPM Blast", "Yonex Poly Tour Pro", "Wilson Sensation", "Head Lynx Tour"],
+  Badminton: [
+    { brand: "Yonex", name: "Yonex BG65 Titanium", price: 42 },
+    { brand: "Yonex", name: "Yonex BG80", price: 45 },
+    { brand: "Ashaway", name: "Ashaway Zymax 69", price: 30 },
+    { brand: "Victor", name: "Victor VBS-70", price: 45 },
+    { brand: "Yonex", name: "Yonex BG 66 Ultimax", price: 45 },
+  ],
+  Tennis: [
+    { brand: "Luxilon", name: "Luxilon ALU Power", price: 109 },
+    { brand: "Babolat", name: "Babolat RPM Blast", price: 95 },
+    { brand: "Yonex", name: "Yonex Poly Tour Pro", price: 60 },
+    { brand: "Wilson", name: "Wilson Sensation", price: 60 },
+    { brand: "Head", name: "Head Lynx Tour", price: 60 },
+  ],
 };
 
 // Delivery addresses, asked for part by part in the profile address book (table user_addresses). The default

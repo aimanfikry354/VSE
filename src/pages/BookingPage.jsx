@@ -193,7 +193,10 @@ export default function BookingPage() {
   const itemWord = service.unit === "pair" ? "shoes" : "racket";
 
   const sportStrings = (strings ?? []).filter((s) => s.sport === sport);
-  const stringOk = sportStrings.some((s) => s.name === stringType && s.available);
+  const chosenString = sportStrings.find((s) => s.name === stringType && s.available);
+  const stringOk = Boolean(chosenString);
+  const stringPrice = chosenString?.price ?? 0;
+  const perRacket = STRINGING.fee + stringPrice; // labour + the string
   const stringGone = strings !== null && stringType && !stringOk; // chosen (or pre-filled) but not available now
   const detailsOk = isRepair ? issue && photos.length > 0 : stringOk && tension;
   const scheduleOk = scheduleReady(schedule);
@@ -215,7 +218,7 @@ export default function BookingPage() {
         ["Sport", sport],
         ["Rackets", String(rackets)],
         ...itemRow,
-        ["String", stringOk ? stringType : "—"],
+        ["String", stringOk ? `${stringType} · ${rm(stringPrice)}` : "—"],
         ["Tension", tension || "—"],
         ["Drop-off", schedule.date && schedule.time ? `${fmtDay(schedule.date)} · ${schedule.time}` : "—"],
         ["Pick-up", schedule.date && schedule.time ? pickupSummary(schedule, fmtDay) : "—"],
@@ -419,12 +422,15 @@ export default function BookingPage() {
 
   const amountLabel = isRepair ? "Price" : stage === "confirmed" ? "Paid online" : "Pay online now";
   const pickupPrice = scheduleFee(schedule); // same day RM 5, a chosen day RM 3, "when it's ready" free
-  const amountValue = isRepair ? "After review" : rm(STRINGING.fee * rackets + pickupPrice);
+  const amountValue = isRepair ? "After review" : rm(perRacket * rackets + pickupPrice);
   const amountNote = isRepair
     ? `Usually from ${rm(service.fee)}`
-    : rackets > 1 || pickupPrice > 0
-      ? [`${rackets} × ${rm(STRINGING.fee)}`, pickupPrice > 0 && `${rm(pickupPrice)} ${schedule.pickupMode === "same" ? "same-day pick-up" : "pick-up"}`].filter(Boolean).join(" + ")
-      : null;
+    : [
+        `${rackets > 1 ? `${rackets} × ` : ""}(${rm(STRINGING.fee)} labour${stringOk ? ` + ${rm(stringPrice)} string` : ""})`,
+        pickupPrice > 0 && `${rm(pickupPrice)} ${schedule.pickupMode === "same" ? "same-day pick-up" : "pick-up"}`,
+      ]
+        .filter(Boolean)
+        .join(" + ");
   const ctaLabel = submitting ? (isRepair ? "Sending…" : "Booking…") : !isLoggedIn ? "Continue" : isRepair ? "Send for review" : "Continue to payment";
 
   // ===================================================================
@@ -638,7 +644,7 @@ export default function BookingPage() {
             icon="string"
             title="Racket stringing"
             text="Choose your string and drop-off time. Pick-up is optional. Booked straight away."
-            price={rm(STRINGING.fee)}
+            price={`from ${rm(STRINGING.fee)} + string`}
             onClick={() => selectService("stringing")}
           />
           <PathCard
@@ -737,7 +743,7 @@ export default function BookingPage() {
               <div style={chipRow}>
                 {[1, 2].map((n) => (
                   <Chip key={n} selected={rackets === n} onClick={() => setRackets(n)}>
-                    {n} racket{n > 1 ? "s" : ""} · {rm(STRINGING.fee * n)}
+                    {n} racket{n > 1 ? "s" : ""}{stringOk ? ` · ${rm(perRacket * n)}` : ""}
                   </Chip>
                 ))}
               </div>
@@ -770,7 +776,7 @@ export default function BookingPage() {
           </div>
         </Section>
 
-        <Section step={2} title="String & tension" hint="Pick a string, then the tension that suits your level.">
+        <Section step={2} title="String & tension" hint={`Stringing is ${rm(STRINGING.fee)} labour per racket plus the string you pick. Then choose the tension that suits your level.`}>
           <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
             {presetString && stringOk && stringType === presetString && tension === presetTension && (
               <Callout tone="info" icon="sparkles" title="Pre-filled from your racket recommendation">
@@ -790,7 +796,7 @@ export default function BookingPage() {
               ) : (
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 10 }}>
                   {sportStrings.map((s) => (
-                    <StringCard key={s.id} name={s.name} available={s.available} selected={s.available && stringType === s.name} onClick={() => setStringType(s.name)} />
+                    <StringCard key={s.id} brand={s.brand} name={s.name} price={s.price} available={s.available} selected={s.available && stringType === s.name} onClick={() => setStringType(s.name)} />
                   ))}
                 </div>
               )}
@@ -1144,7 +1150,7 @@ function NextStep({ n, done, title, text }) {
 }
 
 // A string to choose: a card with its stock status (out-of-stock strings can't be picked)
-function StringCard({ name, available, selected, onClick }) {
+function StringCard({ brand, name, price, available, selected, onClick }) {
   return (
     <button
       type="button"
@@ -1181,9 +1187,13 @@ function StringCard({ name, available, selected, onClick }) {
       >
         <Icon name={selected ? "check" : "string"} size={17} strokeWidth={selected ? 2.5 : 1.75} />
       </span>
-      <span style={{ minWidth: 0 }}>
+      <span style={{ minWidth: 0, flex: 1 }}>
+        {brand && <span style={{ display: "block", fontSize: 10.5, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: available ? T.muted : T.faint }}>{brand}</span>}
         <span style={{ display: "block", fontSize: 14, fontWeight: 600, color: available ? T.ink : T.faint }}>{name}</span>
-        <span style={{ display: "block", fontSize: 12, marginTop: 1, color: available ? T.success : T.faint }}>{available ? "In stock" : "Out of stock"}</span>
+        <span style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, marginTop: 1 }}>
+          <span style={{ color: available ? T.success : T.faint }}>{available ? "In stock" : "Out of stock"}</span>
+          <span style={{ fontWeight: 700, color: available ? T.ink : T.faint }}>+ RM {Number(price || 0).toFixed(2)}</span>
+        </span>
       </span>
     </button>
   );
