@@ -168,7 +168,7 @@ router.post(
   })
 );
 
-// body: { pickupDate, pickupTime?, note? } — when the workshop is busy or a part is late
+// body: { pickupDate, pickupTime?, note? } — when the workshop is busy or a part is late (same day as drop-off = priority)
 router.post(
   "/bookings/:code/pickup",
   route(async (req, res) => {

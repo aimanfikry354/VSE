@@ -3,8 +3,8 @@
 //   POST /api/payments/intent     check what is being paid for, fix its price and start a Stripe PaymentIntent
 //                                 body: { purpose: "order", items, delivery, address, usePoints? }  (points paying
 //                                       everything: the order is placed at once → { completed, amount: 0 })
-//                                     | { purpose: "stringing", sport, stringType, tension, item?, notes?, date, time, pickupDate, pickupTime }
-//                                     | { purpose: "repair", code, date, time, pickupDate, pickupTime }
+//                                     | { purpose: "stringing", sport, stringType, tension, rackets, item?, notes?, date, time, pickupDate?, pickupTime? }
+//                                     | { purpose: "repair", code, date, time, pickupDate?, pickupTime? }
 //                                 → { clientSecret, paymentId, amount }
 //   POST /api/payments/complete   body: { paymentIntentId } — after the browser confirmed the payment (or came
 //                                 back from a bank page): writes the order / booking → { status, purpose, order | booking }
@@ -45,14 +45,14 @@ async function checkRequest(userId, body) {
       return { payload: priced, amount: priced.total, description: `VSE Sport Centre order (${units} item${units === 1 ? "" : "s"})` };
     }
     case "stringing": {
-      const fields = await stringingRequest(pool, body);
-      return { payload: { fields }, amount: fields.fee, description: `Racket stringing on ${fields.slot_date} ${fields.slot_time}` };
+      const fields = await stringingRequest(pool, body, userId);
+      return { payload: { fields }, amount: fields.fee, description: `Racket stringing (${fields.rackets}) on ${fields.slot_date} ${fields.slot_time}` };
     }
     case "repair": {
       const code = text(body.code, "Booking", { max: 20 });
       const b = await quotedRepair(pool, code, userId, { lock: false });
       const schedule = checkSchedule(body, b.quote_days || 0);
-      await checkSlot(pool, schedule.date, schedule.time, true, { lock: false });
+      await checkSlot(pool, schedule.date, schedule.time, userId, 1, { lock: false });
       return { payload: { code, schedule, fee: Number(b.fee) }, amount: Number(b.fee), description: `Repair ${code}` };
     }
     default:

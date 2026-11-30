@@ -1,5 +1,7 @@
 // Customer service bookings.
-//   GET  /api/bookings/slots?date=YYYY-MM-DD&kind=stringing|repair   which drop-off times are full (public)
+//   GET  /api/bookings/slots?date=YYYY-MM-DD&rackets=1|2   drop-off times you can't take: [{ time, reason }]
+//                                      ("Taken" by another customer, or "Full" with your own rackets); public, the
+//                                      sign-in token is optional and lets your own bookings share their hour
 //   GET  /api/bookings/strings         strings for stringing, with whether each is available (public)
 //   POST /api/bookings                 repair: send photos (1–MAX_REPAIR_PHOTOS) for a price; no date or payment yet
 //   GET  /api/bookings/mine            the signed-in customer's bookings with their timeline
@@ -8,7 +10,7 @@
 //                                      a booking paid online is refunded through Stripe
 // Paid online with Stripe (routes/payments.js): a stringing booking when it is made, and a repair when the
 // customer accepts its price and picks a drop-off time. An extra charge added by staff is paid at the counter.
-// Stringing and repairs have separate drop-off capacity (SLOT_CAPACITY each), as they're different work.
+// A drop-off hour belongs to one customer and takes at most SLOT_CAPACITY rackets (stringing and repairs together).
 // Staff review photos, quote, and move bookings along in routes/admin.js; every change notifies the customer.
 import { randomBytes } from "node:crypto";
 import { mkdirSync, unlink } from "node:fs";
@@ -18,6 +20,7 @@ import { Router } from "express";
 import multer from "multer";
 import { pool, withTransaction } from "../db.js";
 import { HttpError, isoDate, requireAuth, requireRole, route, text } from "../lib/http.js";
+import { readToken } from "../lib/token.js";
 import {
   MAX_REPAIR_PHOTOS,
   SLOT_CAPACITY,
@@ -44,8 +47,10 @@ router.get(
   "/slots",
   route(async (req, res) => {
     const date = isoDate(req.query.date, "Date");
-    const repair = req.query.kind === "repair";
-    res.json({ date, capacity: SLOT_CAPACITY, full: await fullSlots(pool, date, repair) });
+    const header = req.get("authorization") || "";
+    const user = header.startsWith("Bearer ") ? readToken(header.slice(7)) : null;
+    const rackets = Math.min(SLOT_CAPACITY, Math.max(1, parseInt(req.query.rackets, 10) || 1));
+    res.json({ date, capacity: SLOT_CAPACITY, full: await fullSlots(pool, date, user?.id ?? null, rackets) });
   })
 );
 

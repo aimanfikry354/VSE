@@ -8,7 +8,7 @@ import { useState } from "react";
 import { T, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
 import { Badge, Button, Callout, Drawer, EmptyState, Field, Tabs } from "../components/ui";
-import { BOOKING_SLOTS, QUOTE_VALID_DAYS, SERVICES } from "../constants";
+import { BOOKING_ENDED, BOOKING_SLOTS, QUOTE_VALID_DAYS, SERVICES } from "../constants";
 import { BOOKING_FLOW, TODAY } from "./adminData";
 import { BookingStatus, SearchBox, SectionHeader, StatTile, Table, TableWrap, Td, Th } from "./AdminUI";
 import { fmtDateTime, relativeDay, rm } from "./format";
@@ -145,7 +145,8 @@ export function BookingsSection({ store }) {
       ) : (
         <div className="ad-board" style={{ ...boardGrid, gridTemplateColumns: `repeat(${columns.length}, minmax(220px, 1fr))` }}>
           {columns.map((status) => {
-            const cards = pool.filter((b) => b.status === status && matches(b)).sort((a, b) => sortTime(a) - sortTime(b));
+            // Same-day pick-ups (priority) first, then by time
+            const cards = pool.filter((b) => b.status === status && matches(b)).sort((a, b) => Number(b.priority) - Number(a.priority) || sortTime(a) - sortTime(b));
             return (
               <section key={status} style={column} aria-label={`${status} jobs`}>
                 <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 4px 10px" }}>
@@ -189,8 +190,16 @@ function BookingCard({ booking: b, busy, onOpen, onMove }) {
         <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: SERVICE_COLOR[b.service], textTransform: "uppercase" }}>{SHORT_LABEL[b.service]}</span>
         <span style={{ fontSize: 11, color: T.faint, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>{b.code}</span>
       </div>
+      {b.priority && !BOOKING_ENDED.includes(b.status) && (
+        <div style={{ marginTop: 6 }}>
+          <Badge tone="warning" icon="clock">Priority · same-day pick-up {b.pickupTime}</Badge>
+        </div>
+      )}
       <p style={{ margin: "6px 0 2px", fontSize: 14, fontWeight: 600, color: T.ink }}>{b.customer}</p>
-      <p style={{ margin: 0, fontSize: 13, color: T.text, lineHeight: 1.4 }}>{jobLine(b) || b.itemName}</p>
+      <p style={{ margin: 0, fontSize: 13, color: T.text, lineHeight: 1.4 }}>
+        {b.rackets > 1 && <strong>{b.rackets} rackets · </strong>}
+        {jobLine(b) || b.itemName}
+      </p>
 
       {/* Repair requests: the photos are the job, so show them on the card */}
       {b.status === "Awaiting review" && b.photos.length > 0 && (
@@ -355,6 +364,13 @@ function BookingDrawer({ booking: b, store, onClose }) {
   return (
     <Drawer onClose={onClose} title={b.serviceLabel} subtitle={subtitle}>
       <StatusTrack booking={b} />
+      {b.priority && !BOOKING_ENDED.includes(b.status) && (
+        <div style={{ marginTop: "1rem" }}>
+          <Callout tone="warning" icon="clock" title="Priority job: same-day pick-up">
+            The customer collects on the drop-off day, from {b.pickupTime}. Do this one first.
+          </Callout>
+        </div>
+      )}
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, margin: "1.25rem 0" }}>
         <InfoBlock label="Customer">
@@ -397,10 +413,14 @@ function BookingDrawer({ booking: b, store, onClose }) {
       <dl style={{ margin: "0 0 1.25rem", display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 14px", fontSize: 14 }}>
         {[
           ["Item", b.item || "Not given"],
-          ...(b.service === "stringing" ? [["Sport", b.sport || "Badminton"], ["String", b.stringType], ["Tension", b.tension]] : [["Repair", b.issue]]),
+          ...(b.service === "stringing" ? [["Sport", b.sport || "Badminton"], ["Rackets", String(b.rackets || 1)], ["String", b.stringType], ["Tension", b.tension]] : [["Repair", b.issue]]),
           ...(b.notes ? [["Customer notes", b.notes]] : []),
           ...(b.slot ? [["Drop-off", slotText(b)]] : []),
-          ...(b.pickup ? [["Pick-up", `${b.pickup.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}${b.pickupTime ? ` at ${b.pickupTime}` : " (any time)"}`]] : []),
+          ...(b.pickup
+            ? [["Pick-up", `${b.pickup.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}${b.pickupTime ? ` at ${b.pickupTime}` : " (any time)"}${b.priority ? " · priority" : ""}`]]
+            : b.slot
+              ? [["Pick-up", "Not chosen: tell the customer when it is ready"]]
+              : []),
           ["Sent", fmtDateTime(b.createdAt)],
         ].map(([k, v]) => (
           <div key={k} style={{ display: "contents" }}>

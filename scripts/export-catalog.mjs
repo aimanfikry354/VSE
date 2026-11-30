@@ -260,11 +260,12 @@ CREATE TABLE bookings (
   item          VARCHAR(100) NULL,             -- racket / shoe brand and model, as the customer typed it
   string_type   VARCHAR(60)  NULL,
   tension       VARCHAR(10)  NULL,
+  rackets       TINYINT UNSIGNED NOT NULL DEFAULT 1, -- stringing: rackets in this drop-off (1 or SLOT_CAPACITY)
   issue         VARCHAR(100) NULL,
   notes         VARCHAR(500) NULL,
   slot_date     DATE         NULL,             -- drop-off; NULL while a repair waits for its quote
   slot_time     VARCHAR(10)  NULL,             -- "11:00 AM" … "7:00 PM"
-  pickup_date   DATE         NULL,             -- when the customer plans to collect (staff can move it)
+  pickup_date   DATE         NULL,             -- when the customer plans to collect (optional; same day as drop-off = priority job)
   pickup_time   VARCHAR(10)  NULL,             -- collection time (one of BOOKING_SLOTS); NULL on older bookings
   quote_amount  DECIMAL(10, 2) NULL,           -- repair price sent by staff
   quote_days    TINYINT UNSIGNED NULL,         -- working days the repair needs

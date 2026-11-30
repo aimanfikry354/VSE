@@ -14,8 +14,8 @@ const rm = (n) => `RM ${Number(n).toFixed(2)}`;
 const day = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 
 export const ticketDropOff = (b) => `${day(b.date)} · ${b.time}`;
-// Bookings made before pick-up times only have a day
-export const ticketPickup = (b) => (!b.pickupDate ? "—" : b.pickupTime ? `${day(b.pickupDate)} · ${b.pickupTime}` : `From ${day(b.pickupDate)}`);
+// No pick-up chosen: the shop tells the customer when it is ready. Older bookings only have a day.
+export const ticketPickup = (b) => (!b.pickupDate ? "When it’s ready" : b.pickupTime ? `${day(b.pickupDate)} · ${b.pickupTime}` : `From ${day(b.pickupDate)}`);
 
 // [label, value] rows, without the drop-off / pick-up (the ticket shows those large)
 export function ticketRows(b) {
@@ -26,9 +26,11 @@ export function ticketRows(b) {
     if (b.issue) rows.push(["Repair", b.issue]);
   } else {
     if (b.sport) rows.push(["Sport", b.sport]);
+    if (b.rackets > 1) rows.push(["Rackets", String(b.rackets)]);
     if (b.item) rows.push(["Racket", b.item]);
     rows.push(["String", b.stringType || "—"], ["Tension", b.tension || "—"]);
   }
+  if (b.priority) rows.push(["Priority", "Same-day pick-up"]);
   if (b.customer) rows.push(["Name", b.customer]);
   if (b.paymentStatus === "Refunded") rows.push(["Payment", `${rm(b.paidOnline)} refunded`]);
   else if (b.paidOnline > 0) rows.push(["Paid online", `${rm(b.paidOnline)} · ${paidWith(b)}`]);

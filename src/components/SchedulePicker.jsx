@@ -1,12 +1,14 @@
-// Drop-off and pick-up, each chosen the same way (a calendar + time slots). Used by the booking page
-// (stringing) and by My Profile → History when a customer accepts a repair price. Full drop-off times come from
-// GET /api/bookings/slots (stringing and repairs are counted separately). Pick-up is at least `minDays` after
-// drop-off (within MAX_PICKUP_AFTER days, no Sundays); a same-day pick-up must be later than the drop-off time.
-// The value is { date: Date|null, time: string|null, pickup: Date|null, pickupTime: string|null }.
+// Drop-off (a calendar + time slots) and an optional pick-up. Used by the booking page (stringing) and by
+// My Profile → History when a customer accepts a repair price. Drop-off times the customer can't take come from
+// GET /api/bookings/slots: an hour belongs to one customer ("Taken") and takes at most SLOT_CAPACITY rackets ("Full").
+// Pick-up is one of three choices: no time (we tell them when it's ready), the same day (a priority job, ready
+// SAME_DAY_MINUTES after drop-off; only when minDays is 0) or a later day + time (calendar + slots, at least
+// max(minDays, 1) days after drop-off, within MAX_PICKUP_AFTER days, no Sundays). Value: see bookingSchedule.js.
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { BOOKING_SLOTS, SLOT_CAPACITY } from "../constants";
-import { T, eyebrowStyle } from "../theme";
+import { useAuth } from "../auth/AuthContext";
+import { BOOKING_SLOTS, SAME_DAY_MINUTES, SLOT_CAPACITY, sameDayPickupTime, slotMinutes } from "../constants";
+import { T, TONES, eyebrowStyle } from "../theme";
 import Icon from "./Icon";
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -27,13 +29,6 @@ const SLOT_GROUPS = ["Morning", "Afternoon", "Evening"]
   .map((label) => ({ label, slots: BOOKING_SLOTS.filter((s) => slotPeriod(s) === label) }))
   .filter((g) => g.slots.length > 0);
 
-function slotMinutes(slot) {
-  const [hm, ampm] = slot.split(" ");
-  let [h, m] = hm.split(":").map(Number);
-  if (ampm === "PM" && h !== 12) h += 12;
-  return h * 60 + m;
-}
-
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const sameDay = (a, b) => Boolean(a && b) && a.toDateString() === b.toDateString();
@@ -46,66 +41,61 @@ function firstPickupDay(dropOff, minDays) {
   return d;
 }
 
-export default function SchedulePicker({ kind = "stringing", minDays = 0, value, onChange, compact = false }) {
+export default function SchedulePicker({ rackets = 1, minDays = 0, value, onChange, compact = false }) {
+  const { token } = useAuth();
   const now = new Date();
   const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const lastDay = addDays(todayMidnight, MAX_DAYS_AHEAD);
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
-  const [fullSlots, setFullSlots] = useState([]);
-  const [slotsLoading, setSlotsLoading] = useState(false);
-
-  function loadSlots(date) {
-    setSlotsLoading(true);
-    setFullSlots([]);
-    api
-      .get(`/bookings/slots?date=${isoDay(date)}&kind=${kind}`)
-      .then((d) => setFullSlots(d.full))
-      .catch(() => setFullSlots([]))
-      .finally(() => setSlotsLoading(false));
-  }
-
-  // A day already chosen when the picker opens (e.g. restored after signing in): show its full times too
-  const [initialDate] = useState(value.date);
+  // The chosen day's times that are taken or full for this many rackets (loaded again when the day or count
+  // changes; until the answer for the current key arrives, the times show as loading)
+  const day = value.date ? isoDay(value.date) : null;
+  const slotsKey = `${day}|${rackets}|${token ?? ""}`;
+  const [loaded, setLoaded] = useState({ key: null, full: [] });
   useEffect(() => {
-    if (!initialDate) return;
+    if (!day) return;
     let cancelled = false;
-    api.get(`/bookings/slots?date=${isoDay(initialDate)}&kind=${kind}`).then(
-      (d) => !cancelled && setFullSlots(d.full),
-      () => {}
-    );
+    api
+      .get(`/bookings/slots?date=${day}&rackets=${rackets}`, { token })
+      .then(
+        (d) => !cancelled && setLoaded({ key: slotsKey, full: d.full }),
+        () => !cancelled && setLoaded({ key: slotsKey, full: [] })
+      );
     return () => {
       cancelled = true;
     };
-  }, [initialDate, kind]);
+  }, [day, rackets, token, slotsKey]);
+  const slotsLoading = loaded.key !== slotsKey;
+  const slotReason = (slot) => loaded.full.find((s) => s.time === slot)?.reason;
 
   // Drop-off
   const dropOffDayOff = (d) => d.getDay() === 0 || d < todayMidnight || d > lastDay;
   function dropOffTimeOff(slot) {
     if (slotsLoading) return "loading";
     if (sameDay(value.date, now) && slotMinutes(slot) <= nowMinutes) return "Passed";
-    if (fullSlots.includes(slot)) return "Full";
-    return null;
+    return slotReason(slot) || null;
   }
-  function pickDropOffDay(date) {
-    onChange({ date, time: null, pickup: firstPickupDay(date, minDays), pickupTime: null });
-    loadSlots(date);
+  // Same day: the pick-up follows the drop-off time. Choose: keep the day if it still fits, else the first one.
+  function withPickup(next, mode = next.pickupMode) {
+    if (mode === "later" || !next.date) return { ...next, pickupMode: mode, pickup: null, pickupTime: null };
+    if (mode === "same") {
+      const ready = next.time && minDays === 0 ? sameDayPickupTime(next.time) : null;
+      return ready ? { ...next, pickupMode: "same", pickup: next.date, pickupTime: ready } : { ...next, pickupMode: "later", pickup: null, pickupTime: null };
+    }
+    const first = firstPickupDay(next.date, Math.max(minDays, 1));
+    const keep = next.pickup && next.pickup >= first && next.pickup <= addDays(next.date, MAX_PICKUP_AFTER) && next.pickupMode === "choose";
+    return { ...next, pickupMode: "choose", pickup: keep ? next.pickup : first, pickupTime: keep ? next.pickupTime : null };
   }
-  function pickDropOffTime(time) {
-    // A same-day pick-up time that is no longer after the drop-off is cleared
-    const keep = value.pickupTime && !(sameDay(value.pickup, value.date) && slotMinutes(value.pickupTime) <= slotMinutes(time));
-    onChange({ ...value, time, pickupTime: keep ? value.pickupTime : null });
-  }
+  const pickDropOffDay = (date) => onChange(withPickup({ ...value, date, time: null }));
+  const pickDropOffTime = (time) => onChange(withPickup({ ...value, time }));
 
   // Pick-up
-  const firstPickup = value.date ? firstPickupDay(value.date, minDays) : null;
+  const firstPickup = value.date ? firstPickupDay(value.date, Math.max(minDays, 1)) : null;
   const lastPickup = value.date ? addDays(value.date, MAX_PICKUP_AFTER) : null;
   const pickupDayOff = (d) => !value.date || d.getDay() === 0 || d < firstPickup || d > lastPickup;
-  function pickupTimeOff(slot) {
-    if (sameDay(value.pickup, value.date) && value.time && slotMinutes(slot) <= slotMinutes(value.time)) return "Too early";
-    if (sameDay(value.pickup, now) && slotMinutes(slot) <= nowMinutes) return "Passed";
-    return null;
-  }
   const pickupReady = Boolean(value.date && value.time);
+  const sameDayTime = pickupReady && minDays === 0 ? sameDayPickupTime(value.time) : null;
+  const itemWord = rackets > 1 ? "rackets" : "racket";
 
   return (
     <div className="sp-root" style={{ display: "flex", flexDirection: "column", gap: "1.75rem" }}>
@@ -113,7 +103,7 @@ export default function SchedulePicker({ kind = "stringing", minDays = 0, value,
         compact={compact}
         icon="calendar"
         title="Drop-off"
-        hint="When you'll bring your racket in."
+        hint={`When you'll bring your ${itemWord} in. Each hour is for one customer, up to ${SLOT_CAPACITY} rackets.`}
         day={value.date}
         time={value.time}
         dayOff={dropOffDayOff}
@@ -121,37 +111,115 @@ export default function SchedulePicker({ kind = "stringing", minDays = 0, value,
         onDay={pickDropOffDay}
         onTime={pickDropOffTime}
         emptyText="Pick a date to see available times"
-        legend={`Full (${SLOT_CAPACITY} jobs) or passed`}
+        legend="Taken, full or passed"
       />
 
       <div style={{ borderTop: `1px dashed ${T.line}` }} />
 
-      {pickupReady ? (
-        <DayTimePicker
-          key={isoDay(value.date)}
-          compact={compact}
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <SectionTitle
           icon="bag"
-          title="Pick-up"
-          hint={
-            minDays > 0
-              ? `This repair takes about ${minDays} day${minDays === 1 ? "" : "s"}, so the earliest pick-up is ${longDay(firstPickup)}.`
-              : "When you'll collect it. Same day is fine, after your drop-off time."
+          title={
+            <>
+              Pick-up <span className="sp-optional">Optional</span>
+            </>
           }
-          day={value.pickup}
-          time={value.pickupTime}
-          dayOff={pickupDayOff}
-          timeOff={pickupTimeOff}
-          onDay={(pickup) => onChange({ ...value, pickup, pickupTime: null })}
-          onTime={(pickupTime) => onChange({ ...value, pickupTime })}
-          emptyText="Pick a day to see collection times"
-          legend="Too early or passed"
+          hint={
+            !pickupReady
+              ? "Choose your drop-off date and time first."
+              : minDays > 0
+                ? `You can skip this. This repair takes about ${minDays} day${minDays === 1 ? "" : "s"}, so the earliest pick-up is ${longDay(firstPickup)}.`
+                : "You can skip this: we'll tell you as soon as it's ready."
+          }
         />
-      ) : (
-        <SectionTitle icon="bag" title="Pick-up" hint="Choose your drop-off date and time first." />
-      )}
+        {pickupReady && (
+          <div className="sp-modes" role="radiogroup" aria-label="Pick-up" style={{ display: "grid", gridTemplateColumns: `repeat(${minDays === 0 ? 3 : 2}, minmax(0, 1fr))`, gap: 10 }}>
+            <PickupMode
+              selected={value.pickupMode === "later"}
+              icon="bell"
+              title="When it's ready"
+              text="No time needed. We'll notify you to collect."
+              onClick={() => onChange(withPickup(value, "later"))}
+            />
+            {minDays === 0 && (
+              <PickupMode
+                selected={value.pickupMode === "same"}
+                disabled={!sameDayTime}
+                icon="clock"
+                title="Same day"
+                badge="Priority"
+                text={
+                  sameDayTime
+                    ? `Ready from ${sameDayTime}, ${SAME_DAY_MINUTES / 60} hour after your drop-off.`
+                    : `Not possible for a ${value.time} drop-off (we close at 7 PM).`
+                }
+                onClick={() => onChange(withPickup(value, "same"))}
+              />
+            )}
+            <PickupMode
+              selected={value.pickupMode === "choose"}
+              icon="calendar"
+              title="Choose a day & time"
+              text={`From ${longDay(firstPickup)}, any opening hour.`}
+              onClick={() => onChange(withPickup(value, "choose"))}
+            />
+          </div>
+        )}
+        {pickupReady && value.pickupMode === "choose" && (
+          <DayTimePicker
+            key={isoDay(value.date)}
+            compact={compact}
+            title="Pick-up"
+            day={value.pickup}
+            time={value.pickupTime}
+            dayOff={pickupDayOff}
+            timeOff={() => null}
+            onDay={(pickup) => onChange({ ...value, pickup, pickupTime: null })}
+            onTime={(pickupTime) => onChange({ ...value, pickupTime })}
+            emptyText="Pick a day to see collection times"
+            legend="Closed"
+          />
+        )}
+      </div>
 
       <style>{SCHEDULE_CSS}</style>
     </div>
+  );
+}
+
+function PickupMode({ selected, disabled, icon, title, badge, text, onClick }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      aria-label={`Pick-up: ${title}`}
+      disabled={disabled}
+      className="sp-mode"
+      onClick={onClick}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "flex-start",
+        gap: 6,
+        textAlign: "left",
+        padding: "12px 14px",
+        borderRadius: 14,
+        border: `1.5px solid ${selected ? T.brand : T.line}`,
+        background: disabled ? T.subtle : selected ? T.brandSoft : T.surface,
+        boxShadow: selected ? `0 0 0 3px ${T.brandRing}` : "none",
+        color: disabled ? T.faint : T.text,
+        cursor: disabled ? "not-allowed" : "pointer",
+        font: "inherit",
+      }}
+    >
+      <span style={{ display: "flex", alignItems: "center", gap: 8, width: "100%" }}>
+        <Icon name={selected ? "check" : icon} size={16} style={{ color: disabled ? T.faint : T.brand, flexShrink: 0 }} />
+        <span style={{ fontSize: 14, fontWeight: 700, color: disabled ? T.faint : T.ink }}>{title}</span>
+        {badge && !disabled && <span className="sp-badge">{badge}</span>}
+      </span>
+      <span style={{ fontSize: 12.5, lineHeight: 1.45, color: disabled ? T.faint : T.muted }}>{text}</span>
+    </button>
   );
 }
 
@@ -159,7 +227,7 @@ function SectionTitle({ icon, title, hint }) {
   return (
     <div>
       <p style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 16, fontWeight: 700, color: T.ink, margin: 0 }}>
-        <Icon name={icon} size={17} style={{ color: T.brand }} />
+        {icon && <Icon name={icon} size={17} style={{ color: T.brand }} />}
         {title}
       </p>
       {hint && <p style={{ fontSize: 13, color: T.muted, margin: "4px 0 0" }}>{hint}</p>}
@@ -365,6 +433,10 @@ const SCHEDULE_CSS = `
   .sp-day[aria-pressed="false"]:not(:disabled):hover { background: ${T.brandSoft} !important; }
   .sp-slot[aria-pressed="false"]:not(:disabled):hover { border-color: ${T.brand} !important; color: ${T.brand} !important; }
   .sp-nav:hover { background: ${T.subtle} !important; color: ${T.ink} !important; }
-  @media (max-width: 640px) { .sp-schedule { grid-template-columns: 1fr !important; } }
+  .sp-mode { transition: border-color .12s ease, background .12s ease; }
+  .sp-mode[aria-checked="false"]:not(:disabled):hover { border-color: ${T.brand} !important; }
+  .sp-optional { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: ${T.muted}; background: ${T.subtle}; border: 1px solid ${T.line}; border-radius: 999px; padding: 2px 8px; }
+  .sp-badge { margin-left: auto; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: ${TONES.warning.color}; background: ${T.warningSoft}; border: 1px solid ${T.warningLine}; border-radius: 999px; padding: 2px 8px; }
+  @media (max-width: 640px) { .sp-schedule, .sp-modes { grid-template-columns: 1fr !important; } }
   @media (prefers-reduced-motion: reduce) { .sp-day, .sp-slot { transition: none !important; } }
 `;

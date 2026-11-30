@@ -29,6 +29,7 @@ import {
   postcodeOk,
 } from "../constants";
 import SchedulePicker from "../components/SchedulePicker";
+import { EMPTY_SCHEDULE, scheduleFields, scheduleReady } from "../bookingSchedule";
 import { TicketModal } from "../components/BookingTicket";
 import { hasTicket } from "../bookingTicket";
 import { loadSavedRecommendations, savedQuiz } from "../recommendation";
@@ -246,7 +247,9 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
                 <span>
                   Drop-off {fmtDay(b.date)}, {b.time}
                 </span>
-                {b.pickupDate && <span>{b.pickupTime ? `Pick-up ${fmtDay(b.pickupDate)}, ${b.pickupTime}` : `Pick-up from ${fmtDay(b.pickupDate)}`}</span>}
+                {!b.pickupDate && !b.isRepair && <span>Pick-up when it&apos;s ready</span>}
+                {b.pickupDate && <span>{b.pickupTime ? `Pick-up ${fmtDay(b.pickupDate)}, ${b.pickupTime}` : `Pick-up from ${fmtDay(b.pickupDate)}`}{b.priority ? " · same-day priority" : ""}</span>}
+                {b.rackets > 1 && <span>{b.rackets} rackets</span>}
               </>
             ) : (
               <span>Sent {fmtShort(b.createdAt)}</span>
@@ -403,12 +406,12 @@ function QuoteOffer({ booking: b, token, onChange }) {
   const [mode, setMode] = useState(null); // null | "accept" | "pay" | "decline"
   const [intent, setIntent] = useState(null); // the Stripe payment once the chosen time is checked
   const paymentsOff = usePaymentsEnabled() === false; // no Stripe keys: the price can't be paid yet
-  const [schedule, setSchedule] = useState({ date: null, time: null, pickup: null, pickupTime: null });
+  const [schedule, setSchedule] = useState(EMPTY_SCHEDULE);
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const q = b.quote;
-  const ready = schedule.date && schedule.time && schedule.pickup && schedule.pickupTime;
+  const ready = scheduleReady(schedule);
 
   if (q?.expired) {
     return (
@@ -425,7 +428,7 @@ function QuoteOffer({ booking: b, token, onChange }) {
     setError("");
     setSaving(true);
     try {
-      setIntent(await startPayment({ purpose: "repair", code: b.code, date: isoDay(schedule.date), time: schedule.time, pickupDate: isoDay(schedule.pickup), pickupTime: schedule.pickupTime }, token));
+      setIntent(await startPayment({ purpose: "repair", code: b.code, ...scheduleFields(schedule) }, token));
       setMode("pay");
     } catch (err) {
       setError(err.message);
@@ -483,7 +486,7 @@ function QuoteOffer({ booking: b, token, onChange }) {
 
         {mode === "accept" && (
           <>
-            <SchedulePicker kind="repair" minDays={q.days} value={schedule} onChange={setSchedule} />
+            <SchedulePicker minDays={q.days} value={schedule} onChange={setSchedule} />
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
               <Button variant="secondary" onClick={() => setMode(null)}>
                 Back
@@ -498,7 +501,14 @@ function QuoteOffer({ booking: b, token, onChange }) {
         {mode === "pay" && intent && (
           <>
             <p style={{ margin: 0, fontSize: 14, color: T.text }}>
-              Drop-off <strong>{fmtDay(isoDay(schedule.date))}</strong> at <strong>{schedule.time}</strong> · pick-up <strong>{fmtDay(isoDay(schedule.pickup))}</strong> at <strong>{schedule.pickupTime}</strong>
+              Drop-off <strong>{fmtDay(isoDay(schedule.date))}</strong> at <strong>{schedule.time}</strong> ·{" "}
+              {schedule.pickup ? (
+                <>
+                  pick-up <strong>{fmtDay(isoDay(schedule.pickup))}</strong> at <strong>{schedule.pickupTime}</strong>
+                </>
+              ) : (
+                "pick-up when it's ready (we'll tell you)"
+              )}
             </p>
             <StripePayment
               intent={intent}

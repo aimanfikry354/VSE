@@ -1,5 +1,7 @@
 // Book a service. Two separate paths, as the work and the timing differ:
-//   • Racket stringing — choose sport, string and tension, a drop-off and a pick-up (day + time each), then pay online
+//   • Racket stringing — choose sport, 1 or 2 rackets (one drop-off hour is one customer's, up to SLOT_CAPACITY
+//     rackets), string and tension, a drop-off (day + time) and an optional pick-up (none / same day = priority /
+//     a later day + time; see SchedulePicker), then pay online
 //     with Stripe (stage "pay"; POST /api/payments/intent + complete) and it's booked. The strings come from GET /api/bookings/strings
 //     (staff switch them available / out of stock in Admin → Service bookings → Strings).
 //   • Repair (badminton racket, tennis racket or shoes) — send photos of the damage first, with no date. Staff
@@ -13,7 +15,8 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth/AuthContext";
 import { clearDraft, loadDraftPhotos, readDraft, saveDraft, saveDraftPhotos } from "../bookingDraft";
-import { MAX_REPAIR_PHOTOS, SERVICES, isRepairService } from "../constants";
+import { EMPTY_SCHEDULE, pickupSummary, scheduleFields, scheduleReady } from "../bookingSchedule";
+import { MAX_REPAIR_PHOTOS, SERVICES, SLOT_CAPACITY, isRepairService } from "../constants";
 import { T, cardStyle, eyebrowStyle, primaryButton, secondaryButton } from "../theme";
 import Icon from "../components/Icon";
 import SchedulePicker from "../components/SchedulePicker";
@@ -37,10 +40,11 @@ function draftDay(iso) {
 
 function restoredSchedule(saved) {
   const date = draftDay(saved?.date);
-  const pickup = date && draftDay(saved?.pickup);
-  return date
-    ? { date, time: saved.time || null, pickup: pickup && pickup >= date ? pickup : null, pickupTime: pickup && pickup >= date ? saved.pickupTime || null : null }
-    : { date: null, time: null, pickup: null, pickupTime: null };
+  if (!date) return EMPTY_SCHEDULE;
+  const pickup = draftDay(saved?.pickup);
+  const mode = ["later", "same", "choose"].includes(saved.pickupMode) ? saved.pickupMode : "later";
+  const pickupOk = mode !== "later" && pickup && pickup >= date && saved.pickupTime;
+  return { date, time: saved.time || null, pickupMode: pickupOk ? mode : "later", pickup: pickupOk ? pickup : null, pickupTime: pickupOk ? saved.pickupTime : null };
 }
 
 // A chosen photo: the file plus a preview URL (the file itself is uploaded when the request is sent)
@@ -67,9 +71,9 @@ const PHOTO_HINTS = {
   tennisRepair: "Show the whole racket and a close-up of the damaged area from 2 sides.",
 };
 
-// Tension guide per sport: each level offers its own tensions (badminton covers the racket quiz's even values
-// 20–30 lbs, so ?string=…&tension=… links still match). The strings themselves are managed by staff and loaded
-// from the API.
+// Tension guide per sport (the shop's own tables): each level offers its own tensions (badminton covers the racket
+// quiz's even values 20–30 lbs, so ?string=…&tension=… links still match). The strings themselves are managed by
+// staff and loaded from the API.
 const lbs = (from, to, step = 1) => Array.from({ length: (to - from) / step + 1 }, (_, i) => `${from + i * step} lbs`);
 const TENSION_GUIDE = {
   Badminton: {
@@ -84,11 +88,12 @@ const TENSION_GUIDE = {
   },
   Tennis: {
     levels: [
-      { level: "Beginner", values: lbs(44, 48, 2), benefit: "More power and a softer, arm-friendly feel" },
-      { level: "Intermediate", values: lbs(50, 54, 2), benefit: "A balance of power and control", recommended: true },
-      { level: "Advanced", values: lbs(56, 58, 2), benefit: "More control for fast, full swings" },
+      { level: "Power & comfort", values: lbs(40, 45), benefit: "More power and comfort" },
+      { level: "Balanced", values: lbs(46, 50), benefit: "A balance of power and control", recommended: true },
+      { level: "Control", values: lbs(51, 55), benefit: "More focus on control" },
+      { level: "Firm", values: lbs(56, 60), benefit: "Firmer, and less comfortable if you're not used to it" },
     ],
-    tip: "50–54 lbs suits most club players.",
+    tip: "48–52 lbs is a good start for beginner to intermediate players, if it suits your racket's specs.",
   },
 };
 const TENSIONS = Object.fromEntries(Object.entries(TENSION_GUIDE).map(([sport, g]) => [sport, g.levels.flatMap((l) => l.values)]));
@@ -121,6 +126,7 @@ export default function BookingPage() {
   const [sport, setSport] = useState(draft?.sport ?? "Badminton");
   const [stringType, setStringType] = useState(draft?.stringType ?? presetString);
   const [tension, setTension] = useState(draft?.tension ?? presetTension);
+  const [rackets, setRackets] = useState(draft?.rackets === 2 ? 2 : 1); // stringing: rackets in this drop-off
   const [issue, setIssue] = useState(draft?.issue ?? "");
   const [notes, setNotes] = useState(draft?.notes ?? "");
   const [item, setItem] = useState(draft?.item ?? "");
@@ -190,7 +196,7 @@ export default function BookingPage() {
   const stringOk = sportStrings.some((s) => s.name === stringType && s.available);
   const stringGone = strings !== null && stringType && !stringOk; // chosen (or pre-filled) but not available now
   const detailsOk = isRepair ? issue && photos.length > 0 : stringOk && tension;
-  const scheduleOk = schedule.date && schedule.time && schedule.pickup && schedule.pickupTime;
+  const scheduleOk = scheduleReady(schedule);
   const paymentsOff = !isRepair && paymentsEnabled === false;
   const canSubmit = isRepair ? detailsOk : detailsOk && scheduleOk && !paymentsOff;
 
@@ -207,11 +213,12 @@ export default function BookingPage() {
     if (!isRepair) {
       return [
         ["Sport", sport],
+        ["Rackets", String(rackets)],
         ...itemRow,
         ["String", stringOk ? stringType : "—"],
         ["Tension", tension || "—"],
         ["Drop-off", schedule.date && schedule.time ? `${fmtDay(schedule.date)} · ${schedule.time}` : "—"],
-        ["Pick-up", schedule.pickup && schedule.pickupTime ? `${fmtDay(schedule.pickup)} · ${schedule.pickupTime}` : "—"],
+        ["Pick-up", schedule.date && schedule.time ? pickupSummary(schedule, fmtDay) : "—"],
       ];
     }
     return [
@@ -316,10 +323,6 @@ export default function BookingPage() {
       form.append("sport", sport);
       form.append("stringType", stringType);
       form.append("tension", tension);
-      form.append("date", isoDay(schedule.date));
-      form.append("time", schedule.time);
-      form.append("pickupDate", isoDay(schedule.pickup));
-      form.append("pickupTime", schedule.pickupTime);
     }
     try {
       const res = await api.upload("/bookings", form, { token });
@@ -341,12 +344,10 @@ export default function BookingPage() {
           sport,
           stringType,
           tension,
+          rackets,
           item: item.trim(),
           notes: notes.trim(),
-          date: isoDay(schedule.date),
-          time: schedule.time,
-          pickupDate: isoDay(schedule.pickup),
-          pickupTime: schedule.pickupTime,
+          ...scheduleFields(schedule),
         },
         token
       );
@@ -385,11 +386,15 @@ export default function BookingPage() {
       sport,
       stringType,
       tension,
+      rackets,
       issue,
       notes,
       item,
       hasPhotos,
-      schedule: isRepair || !schedule.date ? null : { date: isoDay(schedule.date), time: schedule.time, pickup: schedule.pickup ? isoDay(schedule.pickup) : null, pickupTime: schedule.pickupTime },
+      schedule:
+        isRepair || !schedule.date
+          ? null
+          : { date: isoDay(schedule.date), time: schedule.time, pickupMode: schedule.pickupMode, pickup: schedule.pickup ? isoDay(schedule.pickup) : null, pickupTime: schedule.pickupTime },
     });
     navigate(`/account?next=${encodeURIComponent("/booking")}`);
   }
@@ -402,8 +407,9 @@ export default function BookingPage() {
     setIssue("");
     setNotes("");
     setItem("");
+    setRackets(1);
     clearPhotos();
-    setSchedule({ date: null, time: null, pickup: null, pickupTime: null });
+    setSchedule(EMPTY_SCHEDULE);
     setShowTicket(false);
     setStage("form");
     setBooking(null);
@@ -412,8 +418,8 @@ export default function BookingPage() {
   }
 
   const amountLabel = isRepair ? "Price" : stage === "confirmed" ? "Paid online" : "Pay online now";
-  const amountValue = isRepair ? "After review" : rm(STRINGING.fee);
-  const amountNote = isRepair ? `Usually from ${rm(service.fee)}` : null;
+  const amountValue = isRepair ? "After review" : rm(STRINGING.fee * rackets);
+  const amountNote = isRepair ? `Usually from ${rm(service.fee)}` : rackets > 1 ? `${rackets} × ${rm(STRINGING.fee)}` : null;
   const ctaLabel = submitting ? (isRepair ? "Sending…" : "Booking…") : !isLoggedIn ? "Continue" : isRepair ? "Send for review" : "Continue to payment";
 
   // ===================================================================
@@ -498,7 +504,7 @@ export default function BookingPage() {
               >
                 {booking?.code}
               </p>
-              <p style={{ color: T.muted, fontSize: 12, margin: 0 }}>{isRepair ? "Keep it for your records" : "Show this code when you drop off your racket"}</p>
+              <p style={{ color: T.muted, fontSize: 12, margin: 0 }}>{isRepair ? "Keep it for your records" : `Show this code when you drop off your ${rackets > 1 ? "rackets" : "racket"}`}</p>
             </div>
           </div>
 
@@ -536,7 +542,12 @@ export default function BookingPage() {
               </>
             ) : (
               <p style={{ color: T.muted, fontSize: 13, textAlign: "center", margin: "1.25rem 0", lineHeight: 1.6 }}>
-                Bring your racket at the drop-off time and show this code. Collect it on {fmtDay(schedule.pickup, { weekday: "long", day: "numeric", month: "long" })} at {schedule.pickupTime}{" "}
+                Bring your {rackets > 1 ? `${rackets} rackets` : "racket"} at the drop-off time and show this code.{" "}
+                {schedule.pickupMode === "same"
+                  ? `Same-day priority: collect from ${schedule.pickupTime} today`
+                  : schedule.pickupMode === "choose"
+                    ? `Collect on ${fmtDay(schedule.pickup, { weekday: "long", day: "numeric", month: "long" })} at ${schedule.pickupTime}`
+                    : "We'll tell you when it's ready to collect"}{" "}
                 — it's already paid{booking?.cardLast4 ? ` (card ending ${booking.cardLast4})` : ""}. We'll notify you at every step — follow it under{" "}
                 <strong>My Profile → History</strong>.
               </p>
@@ -621,7 +632,7 @@ export default function BookingPage() {
             selected={!isRepair}
             icon="string"
             title="Racket stringing"
-            text="Choose your string, drop-off time and pick-up day. Booked straight away."
+            text="Choose your string and drop-off time. Pick-up is optional. Booked straight away."
             price={rm(STRINGING.fee)}
             onClick={() => selectService("stringing")}
           />
@@ -717,6 +728,19 @@ export default function BookingPage() {
         <Section step={1} title="Your racket" hint="Badminton or tennis — we string both in the shop.">
           <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
             <div>
+              <span style={labelStyle}>How many rackets?</span>
+              <div style={chipRow}>
+                {[1, 2].map((n) => (
+                  <Chip key={n} selected={rackets === n} onClick={() => setRackets(n)}>
+                    {n} racket{n > 1 ? "s" : ""} · {rm(STRINGING.fee * n)}
+                  </Chip>
+                ))}
+              </div>
+              <p style={{ fontSize: 12.5, color: T.muted, margin: "8px 0 0" }}>
+                Both get the same string and tension. Stringing 3 or more? Book another hour for the rest.
+              </p>
+            </div>
+            <div>
               <span style={labelStyle}>Sport</span>
               <div style={chipRow}>
                 {["Badminton", "Tennis"].map((s) => (
@@ -729,7 +753,7 @@ export default function BookingPage() {
             <Field
               label={
                 <>
-                  Racket model <span style={{ color: T.faint, fontWeight: 400 }}>(optional)</span>
+                  Racket model{rackets > 1 ? "s" : ""} <span style={{ color: T.faint, fontWeight: 400 }}>(optional)</span>
                 </>
               }
               icon={sport === "Tennis" ? "tennis" : "racket"}
@@ -790,7 +814,7 @@ export default function BookingPage() {
         </Section>
 
         <Section step={3} title="Drop-off & pick-up" hint="Open Monday to Saturday, 11 AM – 7 PM (lunch break 12 – 1 PM).">
-          <SchedulePicker kind="stringing" minDays={0} value={schedule} onChange={setSchedule} />
+          <SchedulePicker rackets={rackets} minDays={0} value={schedule} onChange={setSchedule} />
         </Section>
       </>
     );
@@ -954,6 +978,14 @@ export default function BookingPage() {
             <MetaPill icon="pin">Parit Raja</MetaPill>
           </div>
         </div>
+        {stage === "form" && (
+          <div style={{ marginBottom: "1rem" }}>
+            <Callout tone="info" icon="info" title={`Up to ${SLOT_CAPACITY} rackets per drop-off hour`}>
+              Each drop-off hour is for one customer only, with at most {SLOT_CAPACITY} rackets. Stringing 3 or more? Book another hour for the
+              rest: 3–4 rackets need 2 hours, 5–6 rackets need 3, and so on. Picking up can be at any time, even when others collect too.
+            </Callout>
+          </div>
+        )}
         <div style={{ ...cardStyle, padding: "1rem 1.25rem" }}>
           <Stepper steps={STEPS[mode]} current={currentStep} />
         </div>
@@ -1159,7 +1191,7 @@ function TensionGuide({ sport, value, onChange }) {
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap", marginBottom: 8 }}>
         <span style={{ ...labelStyle, marginBottom: 0 }}>Tension</span>
-        <span style={{ fontSize: 12, color: T.muted }}>Lower = more power · higher = more control</span>
+        <span style={{ fontSize: 12, color: T.muted }}>In lbs · lower = more power, higher = more control</span>
       </div>
       <div role="group" aria-label="Tension guide" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {guide.levels.map((l) => {
@@ -1171,7 +1203,7 @@ function TensionGuide({ sport, value, onChange }) {
               data-active={active}
               style={{
                 display: "grid",
-                gridTemplateColumns: "minmax(150px, 0.9fr) minmax(0, 1.3fr) auto",
+                gridTemplateColumns: "minmax(130px, 0.75fr) minmax(0, 1fr) minmax(0, 1.55fr)",
                 alignItems: "center",
                 gap: 14,
                 padding: "11px 14px",
@@ -1192,7 +1224,7 @@ function TensionGuide({ sport, value, onChange }) {
                 </p>
               </div>
               <p style={{ margin: 0, fontSize: 13, color: T.text, lineHeight: 1.45 }}>{l.benefit}</p>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "flex-end" }}>
                 {l.values.map((t) => {
                   const on = value === t;
                   return (
@@ -1204,8 +1236,8 @@ function TensionGuide({ sport, value, onChange }) {
                       aria-label={`${t} (${l.level})`}
                       onClick={() => onChange(t)}
                       style={{
-                        minWidth: 64,
-                        padding: "7px 10px",
+                        minWidth: 40,
+                        padding: "7px 8px",
                         borderRadius: 999,
                         border: `1.5px solid ${on ? T.brand : T.line}`,
                         background: on ? T.brand : T.surface,
@@ -1215,7 +1247,7 @@ function TensionGuide({ sport, value, onChange }) {
                         cursor: "pointer",
                       }}
                     >
-                      {t}
+                      {parseInt(t, 10)}
                     </button>
                   );
                 })}
@@ -1406,6 +1438,7 @@ const BOOKING_CSS = `
   .bk-tension-row[data-active="false"]:hover { border-color: ${T.lineStrong} !important; }
   @media (max-width: 640px) {
     .bk-tension-row { grid-template-columns: 1fr !important; gap: 8px !important; }
+    .bk-tension-row > div:last-child { justify-content: flex-start !important; }
   }
 
   .bk-fade { animation: bk-fade 0.3s ease both; }

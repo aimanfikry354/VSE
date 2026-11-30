@@ -29,9 +29,24 @@ export const SERVICES = [
   { id: "tennisRepair", label: "Repair Tennis Racket", icon: "tennis", fee: 20.0, desc: "Frame, grommet, grip", unit: "racket" },
 ];
 
-// Drop-off times, Monday to Saturday (11 AM to 7 PM, closed for lunch 12 PM - 1 PM), and how many jobs fit in one
+// Drop-off times, Monday to Saturday (11 AM to 7 PM, closed for lunch 12 PM - 1 PM). Each drop-off hour belongs to
+// one customer and takes at most SLOT_CAPACITY rackets (a stringing booking carries 1 or 2; a repair counts as 1),
+// so 3 or more rackets need another hour. Pick-up times are the same hours and have no limit.
 export const BOOKING_SLOTS = ["11:00 AM", "1:00 PM", "2:00 PM", "3:00 PM", "4:00 PM", "5:00 PM", "6:00 PM", "7:00 PM"];
 export const SLOT_CAPACITY = 2;
+
+// "2:00 PM" → minutes since midnight
+export function slotMinutes(slot) {
+  const [hm, ampm] = slot.split(" ");
+  let [h, m] = hm.split(":").map(Number);
+  if (ampm === "PM" && h !== 12) h += 12;
+  return h * 60 + m;
+}
+
+// Same-day pick-up (a priority job): ready SAME_DAY_MINUTES after drop-off, at the first opening hour from then
+// ("11:00 AM" → "1:00 PM" over lunch); null when that is after closing (a 7 PM drop-off)
+export const SAME_DAY_MINUTES = 60;
+export const sameDayPickupTime = (dropOff) => BOOKING_SLOTS.find((s) => slotMinutes(s) >= slotMinutes(dropOff) + SAME_DAY_MINUTES) ?? null;
 
 // A job's way through the workshop; "Cancelled" can end it early
 export const BOOKING_FLOW = ["Booked", "Received", "In progress", "Ready", "Collected"];
