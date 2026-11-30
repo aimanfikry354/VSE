@@ -243,6 +243,7 @@ CREATE TABLE bookings (
   rackets       TINYINT UNSIGNED NOT NULL DEFAULT 1, -- stringing: rackets in this drop-off (1 or SLOT_CAPACITY)
   issue         VARCHAR(100) NULL,
   notes         VARCHAR(500) NULL,
+  notes_2       VARCHAR(500) NULL,             -- racket 2's own notes (2-racket stringing)
   slot_date     DATE         NULL,             -- drop-off; NULL while a repair waits for its quote
   slot_time     VARCHAR(10)  NULL,             -- "11:00 AM" … "7:00 PM"
   pickup_date   DATE         NULL,             -- when the customer plans to collect (optional; same day as drop-off = priority job)

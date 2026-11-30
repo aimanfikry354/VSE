@@ -129,6 +129,7 @@ export default function BookingPage() {
   // Racket 2 (when 2 rackets): its own string and tension; `racketTab` is the racket being chosen for (0 / 1)
   const [stringType2, setStringType2] = useState(draft?.stringType2 ?? "");
   const [tension2, setTension2] = useState(draft?.tension2 ?? "");
+  const [notes2, setNotes2] = useState(draft?.notes2 ?? ""); // racket 2's own notes
   const [racketTab, setRacketTab] = useState(0);
   const [rackets, setRackets] = useState(draft?.rackets === 2 ? 2 : 1); // stringing: rackets in this drop-off
   const [issue, setIssue] = useState(draft?.issue ?? "");
@@ -199,7 +200,10 @@ export default function BookingPage() {
   const sportStrings = (strings ?? []).filter((s) => s.sport === sport);
   // Each racket's choice: racket 1 always, racket 2 when 2 rackets are booked
   const offeredString = (name) => sportStrings.find((s) => s.name === name && s.available);
-  const sets = [{ stringType, tension, setString: setStringType, setTension }, { stringType: stringType2, tension: tension2, setString: setStringType2, setTension: setTension2 }]
+  const sets = [
+    { stringType, tension, notes, setString: setStringType, setTension, setNotes },
+    { stringType: stringType2, tension: tension2, notes: notes2, setString: setStringType2, setTension: setTension2, setNotes: setNotes2 },
+  ]
     .slice(0, rackets)
     .map((s) => ({ ...s, offered: offeredString(s.stringType) }));
   const active = sets[Math.min(racketTab, sets.length - 1)];
@@ -235,6 +239,8 @@ export default function BookingPage() {
               ["String", stringOk ? `${stringType} · ${rm(stringPrice)}` : "—"],
               ["Tension", tension || "—"],
             ]),
+        // What the customer asked for, per racket (only when they wrote something)
+        ...sets.flatMap((s, i) => (s.notes.trim() ? [[rackets > 1 ? `Notes · racket ${i + 1}` : "Notes", s.notes.trim()]] : [])),
         ["Drop-off", schedule.date && schedule.time ? `${fmtDay(schedule.date)} · ${schedule.time}` : "—"],
         ["Pick-up", schedule.date && schedule.time ? pickupSummary(schedule, fmtDay) : "—"],
       ];
@@ -313,6 +319,7 @@ export default function BookingPage() {
       setTension("");
       setStringType2("");
       setTension2("");
+      setNotes2("");
     }
   }
 
@@ -377,7 +384,7 @@ export default function BookingPage() {
           stringType,
           tension,
           rackets,
-          ...(rackets === 2 ? { stringType2, tension2 } : {}),
+          ...(rackets === 2 ? { stringType2, tension2, notes2: notes2.trim() } : {}),
           item: item.trim(),
           notes: notes.trim(),
           ...scheduleFields(schedule),
@@ -421,6 +428,7 @@ export default function BookingPage() {
       tension,
       stringType2,
       tension2,
+      notes2,
       rackets,
       issue,
       notes,
@@ -441,6 +449,7 @@ export default function BookingPage() {
     setTension("");
     setStringType2("");
     setTension2("");
+    setNotes2("");
     setRacketTab(0);
     setIssue("");
     setNotes("");
@@ -901,12 +910,13 @@ export default function BookingPage() {
               rows={2}
               label={
                 <>
-                  Notes <span style={{ color: T.faint, fontWeight: 400 }}>(optional)</span>
+                  {rackets > 1 ? `Notes for racket ${racketTab + 1}` : "Notes"} <span style={{ color: T.faint, fontWeight: 400 }}>(optional)</span>
                 </>
               }
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. Please also change the grip."
+              maxLength={500}
+              value={active.notes}
+              onChange={(e) => active.setNotes(e.target.value)}
+              placeholder={racketTab === 1 ? "e.g. Please also replace the grommets." : "e.g. Please also change the grip."}
             />
           </div>
         </Section>

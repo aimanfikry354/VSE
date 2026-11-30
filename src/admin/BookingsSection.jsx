@@ -416,7 +416,11 @@ function BookingDrawer({ booking: b, store, onClose }) {
         {[
           ["Item", b.item || "Not given"],
           ...(b.service === "stringing" ? [["Sport", b.sport || "Badminton"], ["Rackets", String(b.rackets || 1)], ...(racketSets(b).length > 1 ? racketSets(b).map((s, i) => [`Racket ${i + 1}`, `${s.stringType} · ${s.tension}`]) : [["String", b.stringType], ["Tension", b.tension]])] : [["Repair", b.issue]]),
-          ...(b.notes ? [["Customer notes", b.notes]] : []),
+          ...(racketSets(b).length > 1
+            ? racketSets(b).flatMap((s, i) => (s.notes ? [[`Notes · racket ${i + 1}`, s.notes]] : []))
+            : b.notes
+              ? [["Customer notes", b.notes]]
+              : []),
           ...(b.slot ? [["Drop-off", slotText(b)]] : []),
           ...(b.pickup
             ? [["Pick-up", `${b.pickup.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}${b.pickupTime ? ` at ${b.pickupTime}` : " (any time)"}${b.priority ? " · priority" : ""}`]]

@@ -108,7 +108,7 @@ export async function checkSlot(db, date, time, userId, rackets = 1, { lock = tr
 
 // A stringing booking from the form, checked (sport, available string, schedule, slot) and priced per racket.
 // body: { sport, stringType, tension, rackets (1–SLOT_CAPACITY), stringType2?, tension2? (racket 2; default: the same
-// as racket 1), item?, notes?, date, time, pickupDate?, pickupTime? }
+// as racket 1), item?, notes?, notes2? (racket 2's notes), date, time, pickupDate?, pickupTime? }
 export async function stringingRequest(db, body, userId) {
   const service = serviceById("stringing");
   const sport = STRING_SPORTS.includes(body.sport) ? body.sport : null;
@@ -147,6 +147,7 @@ export async function stringingRequest(db, body, userId) {
     tension_2: tension2,
     rackets,
     notes: text(body.notes, "Notes", { max: 500, optional: true }),
+    notes_2: rackets === 2 ? text(body.notes2, "Racket 2 notes", { max: 500, optional: true }) : null,
     slot_date: date,
     slot_time: time,
     pickup_date: pickup,
@@ -403,13 +404,14 @@ export async function loadBookings(db, { userId = null, code = null } = {}) {
       b.service !== "stringing"
         ? []
         : [
-            { stringType: b.string_type, stringPrice: b.string_price === null ? null : Number(b.string_price), tension: b.tension },
+            { stringType: b.string_type, stringPrice: b.string_price === null ? null : Number(b.string_price), tension: b.tension, notes: b.notes },
             ...(units(b) > 1
               ? [
                   {
                     stringType: b.string_type_2 ?? b.string_type,
                     stringPrice: b.string_price_2 === null ? (b.string_price === null ? null : Number(b.string_price)) : Number(b.string_price_2),
                     tension: b.tension_2 ?? b.tension,
+                    notes: b.notes_2,
                   },
                 ]
               : []),
