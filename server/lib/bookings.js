@@ -107,8 +107,8 @@ export async function checkSlot(db, date, time, userId, rackets = 1, { lock = tr
 }
 
 // A stringing booking from the form, checked (sport, available string, schedule, slot) and priced per racket.
-// body: { sport, stringType, tension, rackets (1–SLOT_CAPACITY), stringType2?, tension2? (racket 2; default: the same
-// as racket 1), item?, notes?, notes2? (racket 2's notes), date, time, pickupDate?, pickupTime? }
+// body: { sport, stringType, tension, rackets (1–SLOT_CAPACITY), stringType2 + tension2 (required for 2 rackets: each
+// racket's string is chosen on its own), item?, notes?, notes2? (racket 2's notes), date, time, pickupDate?, pickupTime? }
 export async function stringingRequest(db, body, userId) {
   const service = serviceById("stringing");
   const sport = STRING_SPORTS.includes(body.sport) ? body.sport : null;
@@ -132,8 +132,11 @@ export async function stringingRequest(db, body, userId) {
   }
   await checkSlot(db, date, time, userId, rackets, { lock: false });
   // Racket 2: its own string and tension, or the same as racket 1
-  const second = rackets === 2 ? (body.stringType2 ? await offeredString(body.stringType2, "Racket 2 string") : first) : null;
-  const tension2 = rackets === 2 ? (body.tension2 ? text(body.tension2, "Racket 2 tension", { max: 10 }) : tension) : null;
+  // Racket 2: its own string and tension, both required
+  if (rackets === 2 && !body.stringType2) throw new HttpError(400, "Choose a string for racket 2.");
+  if (rackets === 2 && !body.tension2) throw new HttpError(400, "Choose a tension for racket 2.");
+  const second = rackets === 2 ? await offeredString(body.stringType2, "Racket 2 string") : null;
+  const tension2 = rackets === 2 ? text(body.tension2, "Racket 2 tension", { max: 10 }) : null;
   const strings = Number(offered.price) + (second ? second.price : 0);
   return {
     service: service.id,

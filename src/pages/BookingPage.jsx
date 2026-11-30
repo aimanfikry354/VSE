@@ -17,7 +17,7 @@ import { useAuth } from "../auth/AuthContext";
 import { clearDraft, loadDraftPhotos, readDraft, saveDraft, saveDraftPhotos } from "../bookingDraft";
 import { EMPTY_SCHEDULE, pickupSummary, scheduleFee, scheduleFields, scheduleReady } from "../bookingSchedule";
 import { MAX_REPAIR_PHOTOS, SERVICES, SLOT_CAPACITY, isRepairService } from "../constants";
-import { T, cardStyle, eyebrowStyle, primaryButton, secondaryButton } from "../theme";
+import { T, TONES, cardStyle, eyebrowStyle, primaryButton, secondaryButton } from "../theme";
 import Icon from "../components/Icon";
 import SchedulePicker from "../components/SchedulePicker";
 import { TicketModal } from "../components/BookingTicket";
@@ -215,6 +215,17 @@ export default function BookingPage() {
   const detailsOk = isRepair ? issue && photos.length > 0 : allStringsOk && sets.every((s) => s.tension);
   const setText = (s) => (s.offered ? `${s.stringType} · ${s.tension || "tension?"}` : "—");
   const scheduleOk = scheduleReady(schedule);
+  // What still stops the customer from paying, e.g. ["a string for racket 2", "a drop-off date and time"]
+  const missing = isRepair
+    ? []
+    : [
+        ...sets.flatMap((s, i) => {
+          const which = rackets > 1 ? ` for racket ${i + 1}` : "";
+          return [!s.offered && `a string${which}`, !s.tension && `a tension${which}`].filter(Boolean);
+        }),
+        !(schedule.date && schedule.time) && "a drop-off date and time",
+        !scheduleOk && schedule.date && schedule.time && schedule.pickupMode === "choose" && "a pick-up day and time",
+      ].filter(Boolean);
   const paymentsOff = !isRepair && paymentsEnabled === false;
   const canSubmit = isRepair ? detailsOk : detailsOk && scheduleOk && !paymentsOff;
 
@@ -331,13 +342,9 @@ export default function BookingPage() {
     setTension2("");
   }
 
-  // Choosing 2 rackets starts racket 2 as a copy of racket 1 (then it can be changed); 1 racket goes back to racket 1
+  // 2 rackets: racket 2 starts empty, so its string has to be picked (or copied with "Same as racket 1") before paying
   function chooseRackets(n) {
     setRackets(n);
-    if (n === 2 && !stringType2) {
-      setStringType2(stringType);
-      setTension2(tension);
-    }
     if (n === 1) setRacketTab(0);
   }
 
@@ -733,6 +740,13 @@ export default function BookingPage() {
               {ctaLabel}
               <Icon name="arrowRight" size={18} />
             </button>
+            {!isRepair && missing.length > 0 && (
+              <div style={{ marginTop: 12 }} role="status">
+                <Callout tone="warning" icon="alert" title="Before you can pay">
+                  Choose {missing.length > 1 ? `${missing.slice(0, -1).join(", ")} and ${missing.at(-1)}` : missing[0]}.
+                </Callout>
+              </div>
+            )}
             {isRepair && photos.length === 0 && !restoringPhotos && (
               <div style={{ marginTop: 12 }}>
                 <Callout tone="warning" icon="camera">
@@ -1087,12 +1101,27 @@ export default function BookingPage() {
           </div>
         </div>
         {stage === "form" && (
-          <div style={{ marginBottom: "1rem" }}>
-            <Callout tone="info" icon="info" title={`Up to ${SLOT_CAPACITY} rackets per drop-off hour`}>
-              Each drop-off hour is for one customer only, with at most {SLOT_CAPACITY} rackets. Stringing 3 or more? Book another hour for the
-              rest: 3–4 rackets need 2 hours, 5–6 rackets need 3, and so on. Picking up can be at any time, even when others collect too.
-            </Callout>
-          </div>
+          <p
+            className="bk-hour-note"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              margin: "0 0 0.75rem",
+              padding: "7px 12px",
+              borderRadius: 10,
+              background: TONES.info.bg,
+              border: `1px solid ${TONES.info.border}`,
+              color: TONES.info.color,
+              fontSize: 13,
+              lineHeight: 1.4,
+            }}
+          >
+            <Icon name="info" size={15} style={{ flexShrink: 0 }} />
+            <span>
+              <strong>Max {SLOT_CAPACITY} rackets per drop-off hour</strong>, one customer per hour. 3 or more? Book another hour.
+            </span>
+          </p>
         )}
         <div style={{ ...cardStyle, padding: "1rem 1.25rem" }}>
           <Stepper steps={STEPS[mode]} current={currentStep} />
