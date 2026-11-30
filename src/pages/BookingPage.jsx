@@ -130,6 +130,7 @@ export default function BookingPage() {
   const [stringType2, setStringType2] = useState(draft?.stringType2 ?? "");
   const [tension2, setTension2] = useState(draft?.tension2 ?? "");
   const [notes2, setNotes2] = useState(draft?.notes2 ?? ""); // racket 2's own notes
+  const [item2, setItem2] = useState(draft?.item2 ?? ""); // racket 2's own model name (optional)
   const [racketTab, setRacketTab] = useState(0);
   const [rackets, setRackets] = useState(draft?.rackets === 2 ? 2 : 1); // stringing: rackets in this drop-off
   const [issue, setIssue] = useState(draft?.issue ?? "");
@@ -201,8 +202,8 @@ export default function BookingPage() {
   // Each racket's choice: racket 1 always, racket 2 when 2 rackets are booked
   const offeredString = (name) => sportStrings.find((s) => s.name === name && s.available);
   const sets = [
-    { stringType, tension, notes, setString: setStringType, setTension, setNotes },
-    { stringType: stringType2, tension: tension2, notes: notes2, setString: setStringType2, setTension: setTension2, setNotes: setNotes2 },
+    { item, stringType, tension, notes, setString: setStringType, setTension, setNotes },
+    { item: item2, stringType: stringType2, tension: tension2, notes: notes2, setString: setStringType2, setTension: setTension2, setNotes: setNotes2 },
   ]
     .slice(0, rackets)
     .map((s) => ({ ...s, offered: offeredString(s.stringType) }));
@@ -238,7 +239,8 @@ export default function BookingPage() {
 
   // Rows that describe the job (used in the summary and the ticket)
   function detailRows() {
-    const itemRow = item.trim() ? [[service.unit === "pair" ? "Shoes" : "Racket", item.trim()]] : [];
+    // One item's name (a repair, or 1 racket); with 2 rackets each name sits under its own racket instead
+    const itemRow = item.trim() && !(!isRepair && rackets > 1) ? [[service.unit === "pair" ? "Shoes" : "Racket", item.trim()]] : [];
     if (!isRepair) {
       return [
         ["Sport", sport],
@@ -248,6 +250,7 @@ export default function BookingPage() {
         ...(rackets > 1
           ? sets.flatMap((s, i) => [
               [`Racket ${i + 1}`, s.offered ? `${setText(s)} · ${rm(s.offered.price)}` : "—"],
+              ...(s.item.trim() ? [[`Model · racket ${i + 1}`, s.item.trim()]] : []),
               ...(s.notes.trim() ? [[`Notes · racket ${i + 1}`, s.notes.trim()]] : []),
             ])
           : [
@@ -394,7 +397,7 @@ export default function BookingPage() {
           stringType,
           tension,
           rackets,
-          ...(rackets === 2 ? { stringType2, tension2, notes2: notes2.trim() } : {}),
+          ...(rackets === 2 ? { stringType2, tension2, notes2: notes2.trim(), item2: item2.trim() } : {}),
           item: item.trim(),
           notes: notes.trim(),
           ...scheduleFields(schedule),
@@ -439,6 +442,7 @@ export default function BookingPage() {
       stringType2,
       tension2,
       notes2,
+      item2,
       rackets,
       issue,
       notes,
@@ -464,6 +468,7 @@ export default function BookingPage() {
     setIssue("");
     setNotes("");
     setItem("");
+    setItem2("");
     setRackets(1);
     clearPhotos();
     setSchedule(EMPTY_SCHEDULE);
@@ -824,18 +829,24 @@ export default function BookingPage() {
                 ))}
               </div>
             </div>
-            <Field
-              label={
-                <>
-                  Racket model{rackets > 1 ? "s" : ""} <span style={{ color: T.faint, fontWeight: 400 }}>(optional)</span>
-                </>
-              }
-              icon={sport === "Tennis" ? "tennis" : "racket"}
-              placeholder={sport === "Tennis" ? "e.g. Wilson Blade 98" : "e.g. Yonex Astrox 77 Pro"}
-              maxLength={100}
-              value={item}
-              onChange={(e) => setItem(e.target.value)}
-            />
+            {/* One name box per racket (optional), so 2 rackets can be told apart */}
+            <div className="bk-racket-names" style={{ display: "grid", gridTemplateColumns: rackets > 1 ? "1fr 1fr" : "1fr", gap: 12 }}>
+              {sets.map((s, i) => (
+                <Field
+                  key={i}
+                  label={
+                    <>
+                      {rackets > 1 ? `Racket ${i + 1} model` : "Racket model"} <span style={{ color: T.faint, fontWeight: 400 }}>(optional)</span>
+                    </>
+                  }
+                  icon={sport === "Tennis" ? "tennis" : "racket"}
+                  placeholder={i === 1 ? (sport === "Tennis" ? "e.g. Babolat Pure Aero" : "e.g. Victor Thruster K 9000") : sport === "Tennis" ? "e.g. Wilson Blade 98" : "e.g. Yonex Astrox 77 Pro"}
+                  maxLength={100}
+                  value={s.item}
+                  onChange={(e) => (i === 0 ? setItem : setItem2)(e.target.value)}
+                />
+              ))}
+            </div>
           </div>
         </Section>
 
@@ -1583,6 +1594,7 @@ const BOOKING_CSS = `
   @media (max-width: 640px) {
     .bk-tension-row { grid-template-columns: 1fr !important; gap: 8px !important; }
     .bk-tension-row > div:last-child { justify-content: flex-start !important; }
+    .bk-racket-names { grid-template-columns: 1fr !important; }
   }
 
   .bk-fade { animation: bk-fade 0.3s ease both; }

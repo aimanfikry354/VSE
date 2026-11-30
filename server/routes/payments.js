@@ -3,7 +3,7 @@
 //   POST /api/payments/intent     check what is being paid for, fix its price and start a Stripe PaymentIntent
 //                                 body: { purpose: "order", items, delivery, address, usePoints? }  (points paying
 //                                       everything: the order is placed at once → { completed, amount: 0 })
-//                                     | { purpose: "stringing", sport, stringType, tension, rackets, stringType2?, tension2?, notes2?, item?, notes?, date, time, pickupDate?, pickupTime? }
+//                                     | { purpose: "stringing", sport, stringType, tension, rackets, stringType2?, tension2?, notes2?, item?, item2?, notes?, date, time, pickupDate?, pickupTime? }
 //                                     | { purpose: "repair", code, date, time, pickupDate?, pickupTime? }
 //                                 → { clientSecret, paymentId, amount }
 //   POST /api/payments/complete   body: { paymentIntentId } — after the browser confirmed the payment (or came

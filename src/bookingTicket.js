@@ -28,9 +28,9 @@ export function ticketRows(b) {
   } else {
     if (b.sport) rows.push(["Sport", b.sport]);
     if (b.rackets > 1) rows.push(["Rackets", String(b.rackets)]);
-    if (b.item) rows.push(["Racket", b.item]);
+    if (b.item && !(b.rackets > 1)) rows.push(["Racket", b.item]);
     const sets = racketSets(b);
-    if (sets.length > 1) sets.forEach((s, i) => rows.push([`Racket ${i + 1}`, [s.stringType, s.tension].filter(Boolean).join(" · ") || "—"]));
+    if (sets.length > 1) sets.forEach((s, i) => rows.push([`Racket ${i + 1}`, [s.item, s.stringType, s.tension].filter(Boolean).join(" · ") || "—"]));
     else rows.push(["String", b.stringType || "—"], ["Tension", b.tension || "—"]);
   }
   if (b.priority) rows.push(["Priority", "Same-day pick-up"]);

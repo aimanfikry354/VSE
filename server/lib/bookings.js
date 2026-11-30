@@ -108,7 +108,7 @@ export async function checkSlot(db, date, time, userId, rackets = 1, { lock = tr
 
 // A stringing booking from the form, checked (sport, available string, schedule, slot) and priced per racket.
 // body: { sport, stringType, tension, rackets (1–SLOT_CAPACITY), stringType2 + tension2 (required for 2 rackets: each
-// racket's string is chosen on its own), item?, notes?, notes2? (racket 2's notes), date, time, pickupDate?, pickupTime? }
+// racket's string is chosen on its own), item?, item2? (racket 2's model), notes?, notes2? (racket 2's notes), date, time, pickupDate?, pickupTime? }
 export async function stringingRequest(db, body, userId) {
   const service = serviceById("stringing");
   const sport = STRING_SPORTS.includes(body.sport) ? body.sport : null;
@@ -142,6 +142,7 @@ export async function stringingRequest(db, body, userId) {
     service: service.id,
     sport,
     item: text(body.item, "Racket model", { max: 100, optional: true }),
+    item_2: rackets === 2 ? text(body.item2, "Racket 2 model", { max: 100, optional: true }) : null,
     string_type: stringType,
     string_price: Number(offered.price),
     tension,
@@ -407,7 +408,7 @@ export async function loadBookings(db, { userId = null, code = null } = {}) {
       b.service !== "stringing"
         ? []
         : [
-            { stringType: b.string_type, stringPrice: b.string_price === null ? null : Number(b.string_price), tension: b.tension, notes: b.notes },
+            { stringType: b.string_type, stringPrice: b.string_price === null ? null : Number(b.string_price), tension: b.tension, notes: b.notes, item: b.item },
             ...(units(b) > 1
               ? [
                   {
@@ -415,6 +416,7 @@ export async function loadBookings(db, { userId = null, code = null } = {}) {
                     stringPrice: b.string_price_2 === null ? (b.string_price === null ? null : Number(b.string_price)) : Number(b.string_price_2),
                     tension: b.tension_2 ?? b.tension,
                     notes: b.notes_2,
+                    item: b.item_2,
                   },
                 ]
               : []),

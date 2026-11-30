@@ -258,6 +258,7 @@ CREATE TABLE bookings (
   service       ENUM('stringing', 'racketRepair', 'shoesRepair', 'tennisRepair') NOT NULL,
   sport         VARCHAR(10)  NULL,             -- stringing: 'Badminton' / 'Tennis'
   item          VARCHAR(100) NULL,             -- racket / shoe brand and model, as the customer typed it
+  item_2        VARCHAR(100) NULL,             -- racket 2's own model name (2-racket stringing)
   string_type   VARCHAR(60)  NULL,
   string_price  DECIMAL(10, 2) NULL,           -- the string's price per racket when booked
   tension       VARCHAR(10)  NULL,
