@@ -107,28 +107,44 @@ export async function checkSlot(db, date, time, userId, rackets = 1, { lock = tr
 }
 
 // A stringing booking from the form, checked (sport, available string, schedule, slot) and priced per racket.
-// body: { sport, stringType, tension, rackets (1–SLOT_CAPACITY), item?, notes?, date, time, pickupDate?, pickupTime? }
+// body: { sport, stringType, tension, rackets (1–SLOT_CAPACITY), stringType2?, tension2? (racket 2; default: the same
+// as racket 1), item?, notes?, date, time, pickupDate?, pickupTime? }
 export async function stringingRequest(db, body, userId) {
   const service = serviceById("stringing");
   const sport = STRING_SPORTS.includes(body.sport) ? body.sport : null;
   if (!sport) throw new HttpError(400, "Choose badminton or tennis.");
   const { date, time, pickup, pickupTime } = checkSchedule(body, 0);
-  const stringType = text(body.stringType, "String type", { max: 60 });
-  const [[offered]] = await db.query("SELECT is_available, price FROM string_options WHERE sport = ? AND name = ?", [sport, stringType]);
-  if (!offered) throw new HttpError(400, "Choose one of the listed strings.");
-  if (!offered.is_available) throw new HttpError(409, `${stringType} is out of stock right now. Please choose another string.`);
+  // Each racket's string must be listed and available; its price is the one in the list now
+  async function offeredString(name, label) {
+    const stringType = text(name, label, { max: 60 });
+    const [[row]] = await db.query("SELECT is_available, price FROM string_options WHERE sport = ? AND name = ?", [sport, stringType]);
+    if (!row) throw new HttpError(400, "Choose one of the listed strings.");
+    if (!row.is_available) throw new HttpError(409, `${stringType} is out of stock right now. Please choose another string.`);
+    return { stringType, price: Number(row.price) };
+  }
+  const first = await offeredString(body.stringType, "String type");
+  const stringType = first.stringType;
+  const offered = { price: first.price };
+  const tension = text(body.tension, "Tension", { max: 10 });
   const rackets = Number(body.rackets ?? 1);
   if (!Number.isInteger(rackets) || rackets < 1 || rackets > SLOT_CAPACITY) {
     throw new HttpError(400, `One drop-off takes up to ${SLOT_CAPACITY} rackets. For more, book another hour.`);
   }
   await checkSlot(db, date, time, userId, rackets, { lock: false });
+  // Racket 2: its own string and tension, or the same as racket 1
+  const second = rackets === 2 ? (body.stringType2 ? await offeredString(body.stringType2, "Racket 2 string") : first) : null;
+  const tension2 = rackets === 2 ? (body.tension2 ? text(body.tension2, "Racket 2 tension", { max: 10 }) : tension) : null;
+  const strings = Number(offered.price) + (second ? second.price : 0);
   return {
     service: service.id,
     sport,
     item: text(body.item, "Racket model", { max: 100, optional: true }),
     string_type: stringType,
     string_price: Number(offered.price),
-    tension: text(body.tension, "Tension", { max: 10 }),
+    tension,
+    string_type_2: second?.stringType ?? null,
+    string_price_2: second?.price ?? null,
+    tension_2: tension2,
     rackets,
     notes: text(body.notes, "Notes", { max: 500, optional: true }),
     slot_date: date,
@@ -137,8 +153,8 @@ export async function stringingRequest(db, body, userId) {
     pickup_time: pickupTime,
     status: "Booked",
     pickup_fee: pickupFee(date, pickup),
-    // (labour + string) per racket, then the pick-up fee once
-    fee: Math.round(((service.fee + Number(offered.price)) * rackets + pickupFee(date, pickup)) * 100) / 100,
+    // labour per racket + each racket's string, then the pick-up fee once
+    fee: Math.round((service.fee * rackets + strings + pickupFee(date, pickup)) * 100) / 100,
   };
 }
 
@@ -381,7 +397,23 @@ export async function loadBookings(db, { userId = null, code = null } = {}) {
     item: b.item,
     itemName: itemName(b),
     stringType: b.string_type,
-    stringPrice: b.string_price === null ? null : Number(b.string_price), // per racket, when booked
+    stringPrice: b.string_price === null ? null : Number(b.string_price), // racket 1's string, when booked
+    // Each racket's string + tension (racket 2 may differ; older 2-racket bookings used the same for both)
+    stringSets:
+      b.service !== "stringing"
+        ? []
+        : [
+            { stringType: b.string_type, stringPrice: b.string_price === null ? null : Number(b.string_price), tension: b.tension },
+            ...(units(b) > 1
+              ? [
+                  {
+                    stringType: b.string_type_2 ?? b.string_type,
+                    stringPrice: b.string_price_2 === null ? (b.string_price === null ? null : Number(b.string_price)) : Number(b.string_price_2),
+                    tension: b.tension_2 ?? b.tension,
+                  },
+                ]
+              : []),
+          ],
     tension: b.tension,
     rackets: units(b), // rackets in this drop-off (stringing; 1 for repairs)
     issue: b.issue,

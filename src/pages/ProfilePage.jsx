@@ -30,6 +30,7 @@ import {
 } from "../constants";
 import SchedulePicker from "../components/SchedulePicker";
 import { EMPTY_SCHEDULE, scheduleFee, scheduleFields, scheduleReady } from "../bookingSchedule";
+import { stringingSummary } from "../stringingText";
 import { TicketModal } from "../components/BookingTicket";
 import { hasTicket } from "../bookingTicket";
 import { loadSavedRecommendations, savedQuiz } from "../recommendation";
@@ -190,7 +191,7 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
   const at = flow.indexOf(b.status);
   const stopped = ["Cancelled", "Not repairable", "Declined"].includes(b.status);
   const lastNote = [...b.history].reverse().find((h) => h.note && h.byRole !== "customer" && h.status !== "Quoted");
-  const job = b.service === "stringing" ? [b.sport === "Tennis" ? "Tennis" : null, b.stringType, b.tension].filter(Boolean).join(" · ") : b.issue;
+  const job = b.service === "stringing" ? [b.sport === "Tennis" ? "Tennis" : null, stringingSummary(b)].filter(Boolean).join(" · ") : b.issue;
   const canCancel = ["Awaiting review", "Quoted", "Booked"].includes(b.status);
 
   async function cancel() {

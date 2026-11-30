@@ -261,6 +261,9 @@ CREATE TABLE bookings (
   string_type   VARCHAR(60)  NULL,
   string_price  DECIMAL(10, 2) NULL,           -- the string's price per racket when booked
   tension       VARCHAR(10)  NULL,
+  string_type_2 VARCHAR(60)  NULL,             -- racket 2's own string, price and tension (2-racket stringing)
+  string_price_2 DECIMAL(10, 2) NULL,
+  tension_2     VARCHAR(10)  NULL,
   rackets       TINYINT UNSIGNED NOT NULL DEFAULT 1, -- stringing: rackets in this drop-off (1 or SLOT_CAPACITY)
   issue         VARCHAR(100) NULL,
   notes         VARCHAR(500) NULL,

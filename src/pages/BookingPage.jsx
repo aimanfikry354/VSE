@@ -126,6 +126,10 @@ export default function BookingPage() {
   const [sport, setSport] = useState(draft?.sport ?? "Badminton");
   const [stringType, setStringType] = useState(draft?.stringType ?? presetString);
   const [tension, setTension] = useState(draft?.tension ?? presetTension);
+  // Racket 2 (when 2 rackets): its own string and tension; `racketTab` is the racket being chosen for (0 / 1)
+  const [stringType2, setStringType2] = useState(draft?.stringType2 ?? "");
+  const [tension2, setTension2] = useState(draft?.tension2 ?? "");
+  const [racketTab, setRacketTab] = useState(0);
   const [rackets, setRackets] = useState(draft?.rackets === 2 ? 2 : 1); // stringing: rackets in this drop-off
   const [issue, setIssue] = useState(draft?.issue ?? "");
   const [notes, setNotes] = useState(draft?.notes ?? "");
@@ -193,12 +197,19 @@ export default function BookingPage() {
   const itemWord = service.unit === "pair" ? "shoes" : "racket";
 
   const sportStrings = (strings ?? []).filter((s) => s.sport === sport);
-  const chosenString = sportStrings.find((s) => s.name === stringType && s.available);
-  const stringOk = Boolean(chosenString);
-  const stringPrice = chosenString?.price ?? 0;
-  const perRacket = STRINGING.fee + stringPrice; // labour + the string
-  const stringGone = strings !== null && stringType && !stringOk; // chosen (or pre-filled) but not available now
-  const detailsOk = isRepair ? issue && photos.length > 0 : stringOk && tension;
+  // Each racket's choice: racket 1 always, racket 2 when 2 rackets are booked
+  const offeredString = (name) => sportStrings.find((s) => s.name === name && s.available);
+  const sets = [{ stringType, tension, setString: setStringType, setTension }, { stringType: stringType2, tension: tension2, setString: setStringType2, setTension: setTension2 }]
+    .slice(0, rackets)
+    .map((s) => ({ ...s, offered: offeredString(s.stringType) }));
+  const active = sets[Math.min(racketTab, sets.length - 1)];
+  const stringOk = Boolean(sets[0].offered);
+  const stringPrice = sets[0].offered?.price ?? 0;
+  const allStringsOk = sets.every((s) => s.offered);
+  const stringsTotal = sets.reduce((sum, s) => sum + (s.offered?.price ?? 0), 0);
+  const stringGone = strings !== null && active.stringType && !active.offered; // chosen (or pre-filled) but not available now
+  const detailsOk = isRepair ? issue && photos.length > 0 : allStringsOk && sets.every((s) => s.tension);
+  const setText = (s) => (s.offered ? `${s.stringType} · ${s.tension || "tension?"}` : "—");
   const scheduleOk = scheduleReady(schedule);
   const paymentsOff = !isRepair && paymentsEnabled === false;
   const canSubmit = isRepair ? detailsOk : detailsOk && scheduleOk && !paymentsOff;
@@ -218,8 +229,12 @@ export default function BookingPage() {
         ["Sport", sport],
         ["Rackets", String(rackets)],
         ...itemRow,
-        ["String", stringOk ? `${stringType} · ${rm(stringPrice)}` : "—"],
-        ["Tension", tension || "—"],
+        ...(rackets > 1
+          ? sets.map((s, i) => [`Racket ${i + 1}`, s.offered ? `${setText(s)} · ${rm(s.offered.price)}` : "—"])
+          : [
+              ["String", stringOk ? `${stringType} · ${rm(stringPrice)}` : "—"],
+              ["Tension", tension || "—"],
+            ]),
         ["Drop-off", schedule.date && schedule.time ? `${fmtDay(schedule.date)} · ${schedule.time}` : "—"],
         ["Pick-up", schedule.date && schedule.time ? pickupSummary(schedule, fmtDay) : "—"],
       ];
@@ -296,6 +311,8 @@ export default function BookingPage() {
       clearPhotos();
       setStringType("");
       setTension("");
+      setStringType2("");
+      setTension2("");
     }
   }
 
@@ -303,6 +320,18 @@ export default function BookingPage() {
     setSport(s);
     setStringType("");
     setTension("");
+    setStringType2("");
+    setTension2("");
+  }
+
+  // Choosing 2 rackets starts racket 2 as a copy of racket 1 (then it can be changed); 1 racket goes back to racket 1
+  function chooseRackets(n) {
+    setRackets(n);
+    if (n === 2 && !stringType2) {
+      setStringType2(stringType);
+      setTension2(tension);
+    }
+    if (n === 1) setRacketTab(0);
   }
 
   // UC: Book a service — stringing is paid online, then booked; a repair is sent for review with its photos
@@ -348,6 +377,7 @@ export default function BookingPage() {
           stringType,
           tension,
           rackets,
+          ...(rackets === 2 ? { stringType2, tension2 } : {}),
           item: item.trim(),
           notes: notes.trim(),
           ...scheduleFields(schedule),
@@ -389,6 +419,8 @@ export default function BookingPage() {
       sport,
       stringType,
       tension,
+      stringType2,
+      tension2,
       rackets,
       issue,
       notes,
@@ -407,6 +439,9 @@ export default function BookingPage() {
     setRestored(false);
     setStringType("");
     setTension("");
+    setStringType2("");
+    setTension2("");
+    setRacketTab(0);
     setIssue("");
     setNotes("");
     setItem("");
@@ -422,11 +457,13 @@ export default function BookingPage() {
 
   const amountLabel = isRepair ? "Price" : stage === "confirmed" ? "Paid online" : "Pay online now";
   const pickupPrice = scheduleFee(schedule); // same day RM 5, a chosen day RM 3, "when it's ready" free
-  const amountValue = isRepair ? "After review" : rm(perRacket * rackets + pickupPrice);
+  const amountValue = isRepair ? "After review" : rm(STRINGING.fee * rackets + stringsTotal + pickupPrice);
   const amountNote = isRepair
     ? `Usually from ${rm(service.fee)}`
     : [
-        `${rackets > 1 ? `${rackets} × ` : ""}(${rm(STRINGING.fee)} labour${stringOk ? ` + ${rm(stringPrice)} string` : ""})`,
+        rackets > 1
+          ? `${rackets} × ${rm(STRINGING.fee)} labour${stringsTotal > 0 ? ` + ${rm(stringsTotal)} strings` : ""}`
+          : `(${rm(STRINGING.fee)} labour${stringOk ? ` + ${rm(stringPrice)} string` : ""})`,
         pickupPrice > 0 && `${rm(pickupPrice)} ${schedule.pickupMode === "same" ? "same-day pick-up" : "pick-up"}`,
       ]
         .filter(Boolean)
@@ -742,13 +779,13 @@ export default function BookingPage() {
               <span style={labelStyle}>How many rackets?</span>
               <div style={chipRow}>
                 {[1, 2].map((n) => (
-                  <Chip key={n} selected={rackets === n} onClick={() => setRackets(n)}>
-                    {n} racket{n > 1 ? "s" : ""}{stringOk ? ` · ${rm(perRacket * n)}` : ""}
+                  <Chip key={n} selected={rackets === n} onClick={() => chooseRackets(n)}>
+                    {n} racket{n > 1 ? "s" : ""}
                   </Chip>
                 ))}
               </div>
               <p style={{ fontSize: 12.5, color: T.muted, margin: "8px 0 0" }}>
-                Both get the same string and tension. Stringing 3 or more? Book another hour for the rest.
+                {rackets > 1 ? "Each racket can have its own string and tension (choose them below)." : "Bringing 2? Each can have its own string and tension."} Stringing 3 or more? Book another hour for the rest.
               </p>
             </div>
             <div>
@@ -778,13 +815,63 @@ export default function BookingPage() {
 
         <Section step={2} title="String & tension" hint={`Stringing is ${rm(STRINGING.fee)} labour per racket plus the string you pick. Then choose the tension that suits your level.`}>
           <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-            {presetString && stringOk && stringType === presetString && tension === presetTension && (
+            {rackets > 1 && (
+              <div role="tablist" aria-label="Racket" className="bk-racket-tabs" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                {sets.map((s, i) => {
+                  const on = active === s;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      role="tab"
+                      aria-selected={on}
+                      aria-label={`Racket ${i + 1}`}
+                      onClick={() => setRacketTab(i)}
+                      className="bk-racket-tab"
+                      style={{
+                        textAlign: "left",
+                        padding: "10px 12px",
+                        borderRadius: 12,
+                        border: `1.5px solid ${on ? T.brand : T.line}`,
+                        background: on ? T.brandSoft : T.surface,
+                        boxShadow: on ? `0 0 0 3px ${T.brandRing}` : "none",
+                        cursor: "pointer",
+                        font: "inherit",
+                      }}
+                    >
+                      <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 700, color: T.ink }}>
+                        <Icon name={s.offered && s.tension ? "check" : "racket"} size={15} style={{ color: s.offered && s.tension ? T.success : T.brand }} />
+                        Racket {i + 1}
+                      </span>
+                      <span style={{ display: "block", fontSize: 12, color: T.muted, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        {s.offered ? setText(s) : "Choose a string"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {rackets > 1 && racketTab === 1 && sets[0].offered && (stringType2 !== stringType || tension2 !== tension) && (
+              <button
+                type="button"
+                className="bk-btn-secondary"
+                onClick={() => {
+                  setStringType2(stringType);
+                  setTension2(tension);
+                }}
+                style={{ ...secondaryButton, width: "auto", alignSelf: "flex-start", padding: "8px 14px", fontSize: 13 }}
+              >
+                <Icon name="copy" size={15} />
+                Same as racket 1
+              </button>
+            )}
+            {racketTab === 0 && presetString && stringOk && stringType === presetString && tension === presetTension && (
               <Callout tone="info" icon="sparkles" title="Pre-filled from your racket recommendation">
                 You can still change the string or tension below.
               </Callout>
             )}
             <div>
-              <span style={labelStyle}>String</span>
+              <span style={labelStyle}>{rackets > 1 ? `String for racket ${racketTab + 1}` : "String"}</span>
               {stringsError ? (
                 <Callout tone="danger" icon="alert">{stringsError}</Callout>
               ) : strings === null ? (
@@ -796,19 +883,19 @@ export default function BookingPage() {
               ) : (
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 10 }}>
                   {sportStrings.map((s) => (
-                    <StringCard key={s.id} brand={s.brand} name={s.name} price={s.price} available={s.available} selected={s.available && stringType === s.name} onClick={() => setStringType(s.name)} />
+                    <StringCard key={s.id} brand={s.brand} name={s.name} price={s.price} available={s.available} selected={s.available && active.stringType === s.name} onClick={() => active.setString(s.name)} />
                   ))}
                 </div>
               )}
               {stringGone && (
                 <div style={{ marginTop: 10 }}>
                   <Callout tone="warning" icon="alert">
-                    {stringType} isn't available right now. Please choose another string.
+                    {active.stringType} isn't available right now. Please choose another string.
                   </Callout>
                 </div>
               )}
             </div>
-            <TensionGuide sport={sport} value={tension} onChange={setTension} />
+            <TensionGuide sport={sport} value={active.tension} onChange={active.setTension} label={rackets > 1 ? `Tension for racket ${racketTab + 1}` : "Tension"} />
             <Field
               multiline
               rows={2}
@@ -1200,12 +1287,12 @@ function StringCard({ brand, name, price, available, selected, onClick }) {
 }
 
 // Tension by playing level: each row is a level from the guide with its tensions to pick from
-function TensionGuide({ sport, value, onChange }) {
+function TensionGuide({ sport, value, onChange, label = "Tension" }) {
   const guide = TENSION_GUIDE[sport];
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap", marginBottom: 8 }}>
-        <span style={{ ...labelStyle, marginBottom: 0 }}>Tension</span>
+        <span style={{ ...labelStyle, marginBottom: 0 }}>{label}</span>
         <span style={{ fontSize: 12, color: T.muted }}>In lbs · lower = more power, higher = more control</span>
       </div>
       <div role="group" aria-label="Tension guide" style={{ display: "flex", flexDirection: "column", gap: 8 }}>

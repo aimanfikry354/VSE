@@ -3,6 +3,7 @@
 // looks the same everywhere. `b` is a booking from the API (GET /api/bookings/mine, loadBookings() shape).
 import { SERVICES } from "./constants";
 import { paidWith } from "./payments/paymentText";
+import { racketSets } from "./stringingText";
 import { T } from "./theme";
 
 // Bookings with a drop-off time have a ticket (a repair still waiting for its price doesn't)
@@ -28,7 +29,9 @@ export function ticketRows(b) {
     if (b.sport) rows.push(["Sport", b.sport]);
     if (b.rackets > 1) rows.push(["Rackets", String(b.rackets)]);
     if (b.item) rows.push(["Racket", b.item]);
-    rows.push(["String", b.stringType || "—"], ["Tension", b.tension || "—"]);
+    const sets = racketSets(b);
+    if (sets.length > 1) sets.forEach((s, i) => rows.push([`Racket ${i + 1}`, [s.stringType, s.tension].filter(Boolean).join(" · ") || "—"]));
+    else rows.push(["String", b.stringType || "—"], ["Tension", b.tension || "—"]);
   }
   if (b.priority) rows.push(["Priority", "Same-day pick-up"]);
   if (b.pickupFee > 0) rows.push(["Pick-up fee", rm(b.pickupFee)]);

@@ -14,6 +14,7 @@ import { BookingStatus, SearchBox, SectionHeader, StatTile, Table, TableWrap, Td
 import { fmtDateTime, relativeDay, rm } from "./format";
 import { StringsPanel } from "./StringsPanel";
 import { paidWith } from "../payments/paymentText";
+import { racketSets, stringingSummary } from "../stringingText";
 
 const REVIEW = ["Awaiting review", "Quoted"];
 const BOARD = ["Booked", "Received", "In progress", "Ready"];
@@ -49,7 +50,7 @@ function alertFor(b) {
 }
 
 function jobLine(b) {
-  if (b.service === "stringing") return [b.sport === "Tennis" ? "Tennis" : null, b.item, b.stringType, b.tension].filter(Boolean).join(" · ");
+  if (b.service === "stringing") return [b.sport === "Tennis" ? "Tennis" : null, b.item, stringingSummary(b)].filter(Boolean).join(" · ");
   return [b.item, b.issue].filter(Boolean).join(" · ");
 }
 
@@ -414,7 +415,7 @@ function BookingDrawer({ booking: b, store, onClose }) {
       <dl style={{ margin: "0 0 1.25rem", display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 14px", fontSize: 14 }}>
         {[
           ["Item", b.item || "Not given"],
-          ...(b.service === "stringing" ? [["Sport", b.sport || "Badminton"], ["Rackets", String(b.rackets || 1)], ["String", b.stringType], ["Tension", b.tension]] : [["Repair", b.issue]]),
+          ...(b.service === "stringing" ? [["Sport", b.sport || "Badminton"], ["Rackets", String(b.rackets || 1)], ...(racketSets(b).length > 1 ? racketSets(b).map((s, i) => [`Racket ${i + 1}`, `${s.stringType} · ${s.tension}`]) : [["String", b.stringType], ["Tension", b.tension]])] : [["Repair", b.issue]]),
           ...(b.notes ? [["Customer notes", b.notes]] : []),
           ...(b.slot ? [["Drop-off", slotText(b)]] : []),
           ...(b.pickup
