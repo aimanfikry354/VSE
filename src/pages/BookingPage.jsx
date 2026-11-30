@@ -244,14 +244,17 @@ export default function BookingPage() {
         ["Sport", sport],
         ["Rackets", String(rackets)],
         ...itemRow,
+        // Each racket's string, then its notes right under it (only when the customer wrote something)
         ...(rackets > 1
-          ? sets.map((s, i) => [`Racket ${i + 1}`, s.offered ? `${setText(s)} · ${rm(s.offered.price)}` : "—"])
+          ? sets.flatMap((s, i) => [
+              [`Racket ${i + 1}`, s.offered ? `${setText(s)} · ${rm(s.offered.price)}` : "—"],
+              ...(s.notes.trim() ? [[`Notes · racket ${i + 1}`, s.notes.trim()]] : []),
+            ])
           : [
               ["String", stringOk ? `${stringType} · ${rm(stringPrice)}` : "—"],
               ["Tension", tension || "—"],
+              ...(notes.trim() ? [["Notes", notes.trim()]] : []),
             ]),
-        // What the customer asked for, per racket (only when they wrote something)
-        ...sets.flatMap((s, i) => (s.notes.trim() ? [[rackets > 1 ? `Notes · racket ${i + 1}` : "Notes", s.notes.trim()]] : [])),
         ["Drop-off", schedule.date && schedule.time ? `${fmtDay(schedule.date)} · ${schedule.time}` : "—"],
         ["Pick-up", schedule.date && schedule.time ? pickupSummary(schedule, fmtDay) : "—"],
       ];

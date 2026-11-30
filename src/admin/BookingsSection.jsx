@@ -415,12 +415,9 @@ function BookingDrawer({ booking: b, store, onClose }) {
       <dl style={{ margin: "0 0 1.25rem", display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 14px", fontSize: 14 }}>
         {[
           ["Item", b.item || "Not given"],
-          ...(b.service === "stringing" ? [["Sport", b.sport || "Badminton"], ["Rackets", String(b.rackets || 1)], ...(racketSets(b).length > 1 ? racketSets(b).map((s, i) => [`Racket ${i + 1}`, `${s.stringType} · ${s.tension}`]) : [["String", b.stringType], ["Tension", b.tension]])] : [["Repair", b.issue]]),
-          ...(racketSets(b).length > 1
-            ? racketSets(b).flatMap((s, i) => (s.notes ? [[`Notes · racket ${i + 1}`, s.notes]] : []))
-            : b.notes
-              ? [["Customer notes", b.notes]]
-              : []),
+          ...(b.service === "stringing" ? [["Sport", b.sport || "Badminton"], ["Rackets", String(b.rackets || 1)], ...(racketSets(b).length > 1 ? racketSets(b).flatMap((s, i) => [[`Racket ${i + 1}`, `${s.stringType} · ${s.tension}`], ...(s.notes ? [[`Notes · racket ${i + 1}`, s.notes]] : [])]) : [["String", b.stringType], ["Tension", b.tension]])] : [["Repair", b.issue]]),
+          // Each racket's notes are right under its string; one racket (or a repair) keeps "Customer notes"
+          ...(racketSets(b).length <= 1 && b.notes ? [["Customer notes", b.notes]] : []),
           ...(b.slot ? [["Drop-off", slotText(b)]] : []),
           ...(b.pickup
             ? [["Pick-up", `${b.pickup.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}${b.pickupTime ? ` at ${b.pickupTime}` : " (any time)"}${b.priority ? " · priority" : ""}`]]
