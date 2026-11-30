@@ -216,17 +216,6 @@ export default function BookingPage() {
   const detailsOk = isRepair ? issue && photos.length > 0 : allStringsOk && sets.every((s) => s.tension);
   const setText = (s) => (s.offered ? `${s.stringType} · ${s.tension || "tension?"}` : "—");
   const scheduleOk = scheduleReady(schedule);
-  // What still stops the customer from paying, e.g. ["a string for racket 2", "a drop-off date and time"]
-  const missing = isRepair
-    ? []
-    : [
-        ...sets.flatMap((s, i) => {
-          const which = rackets > 1 ? ` for racket ${i + 1}` : "";
-          return [!s.offered && `a string${which}`, !s.tension && `a tension${which}`].filter(Boolean);
-        }),
-        !(schedule.date && schedule.time) && "a drop-off date and time",
-        !scheduleOk && schedule.date && schedule.time && schedule.pickupMode === "choose" && "a pick-up day and time",
-      ].filter(Boolean);
   const paymentsOff = !isRepair && paymentsEnabled === false;
   const canSubmit = isRepair ? detailsOk : detailsOk && scheduleOk && !paymentsOff;
 
@@ -748,13 +737,6 @@ export default function BookingPage() {
               {ctaLabel}
               <Icon name="arrowRight" size={18} />
             </button>
-            {!isRepair && missing.length > 0 && (
-              <div style={{ marginTop: 12 }} role="status">
-                <Callout tone="warning" icon="alert" title="Before you can pay">
-                  Choose {missing.length > 1 ? `${missing.slice(0, -1).join(", ")} and ${missing.at(-1)}` : missing[0]}.
-                </Callout>
-              </div>
-            )}
             {isRepair && photos.length === 0 && !restoringPhotos && (
               <div style={{ marginTop: 12 }}>
                 <Callout tone="warning" icon="camera">
