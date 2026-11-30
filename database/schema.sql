@@ -248,7 +248,8 @@ CREATE TABLE bookings (
   quote_note    VARCHAR(255) NULL,
   quoted_at     TIMESTAMP    NULL,
   quoted_by     INT          NULL,
-  fee           DECIMAL(10, 2) NOT NULL,       -- stringing fee, or the accepted repair price
+  fee           DECIMAL(10, 2) NOT NULL,       -- stringing fee, or the accepted repair price (incl. pickup_fee)
+  pickup_fee    DECIMAL(10, 2) NOT NULL DEFAULT 0, -- part of fee for the chosen pick-up (PICKUP_FEES)
   extra_charge  DECIMAL(10, 2) NOT NULL DEFAULT 0, -- e.g. extra grommets, added by staff
   status        ENUM('Awaiting review', 'Quoted', 'Not repairable', 'Declined', 'Booked', 'Received', 'In progress', 'Ready', 'Collected', 'Cancelled') NOT NULL DEFAULT 'Booked',
   payment_status ENUM('Unpaid', 'Paid', 'Refunded') NOT NULL DEFAULT 'Unpaid',

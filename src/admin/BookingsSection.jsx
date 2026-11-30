@@ -390,6 +390,7 @@ function BookingDrawer({ booking: b, store, onClose }) {
               <strong style={{ color: T.ink, fontSize: 16 }}>{rm(b.total)}</strong>
               <span style={{ display: "block", fontSize: 12, color: T.muted, marginTop: 2 }}>
                 {b.isRepair ? "Quoted" : "Fee"} {rm(b.fee)}
+                {b.pickupFee > 0 && ` (incl. ${rm(b.pickupFee)} pick-up)`}
                 {b.extraCharge > 0 && ` + extra ${rm(b.extraCharge)}`}
               </span>
               <div style={{ marginTop: 6, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 4 }}>

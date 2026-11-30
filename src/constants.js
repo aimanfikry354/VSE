@@ -46,6 +46,11 @@ export function slotMinutes(slot) {
 // Same-day pick-up (a priority job): ready SAME_DAY_MINUTES after drop-off, at the first opening hour from then
 // ("11:00 AM" → "1:00 PM" over lunch); null when that is after closing (a 7 PM drop-off)
 export const SAME_DAY_MINUTES = 60;
+// What the pick-up choice costs, once per booking (on top of the service): "when it's ready" is free
+export const PICKUP_FEES = { later: 0, same: 5, choose: 3 };
+// The pick-up choice from the dates ("YYYY-MM-DD" strings): none, the drop-off day, or a later day
+export const pickupModeOf = (dropOffDate, pickupDate) => (!pickupDate ? "later" : pickupDate === dropOffDate ? "same" : "choose");
+export const pickupFee = (dropOffDate, pickupDate) => PICKUP_FEES[pickupModeOf(dropOffDate, pickupDate)];
 export const sameDayPickupTime = (dropOff) => BOOKING_SLOTS.find((s) => slotMinutes(s) >= slotMinutes(dropOff) + SAME_DAY_MINUTES) ?? null;
 
 // A job's way through the workshop; "Cancelled" can end it early

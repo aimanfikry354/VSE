@@ -2,6 +2,8 @@
 // { date: Date|null, time: string|null, pickupMode: "later" | "same" | "choose", pickup: Date|null, pickupTime: string|null }
 // Pick-up is optional: "later" (we tell the customer when it's ready), "same" (same day, a priority job, ready
 // SAME_DAY_MINUTES after drop-off) or "choose" (a later day + time).
+import { PICKUP_FEES } from "./constants";
+
 export const EMPTY_SCHEDULE = { date: null, time: null, pickupMode: "later", pickup: null, pickupTime: null };
 
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -14,6 +16,9 @@ export function scheduleFields(s) {
   if (s.pickupMode !== "later" && s.pickup && s.pickupTime) Object.assign(fields, { pickupDate: isoDay(s.pickup), pickupTime: s.pickupTime });
   return fields;
 }
+
+// The pick-up fee for the current choice (0 until a drop-off is chosen)
+export const scheduleFee = (s) => (s.date && s.time ? PICKUP_FEES[s.pickupMode] ?? 0 : 0);
 
 // "Wed, 2 Dec · 3:00 PM", "Same day · from 3:00 PM" or "When it's ready (we'll tell you)"
 export function pickupSummary(s, fmtDay) {

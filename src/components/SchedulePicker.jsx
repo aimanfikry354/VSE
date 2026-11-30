@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth/AuthContext";
-import { BOOKING_SLOTS, SAME_DAY_MINUTES, SLOT_CAPACITY, sameDayPickupTime, slotMinutes } from "../constants";
+import { BOOKING_SLOTS, PICKUP_FEES, SAME_DAY_MINUTES, SLOT_CAPACITY, sameDayPickupTime, slotMinutes } from "../constants";
 import { T, TONES, eyebrowStyle } from "../theme";
 import Icon from "./Icon";
 
@@ -138,6 +138,7 @@ export default function SchedulePicker({ rackets = 1, minDays = 0, value, onChan
               selected={value.pickupMode === "later"}
               icon="bell"
               title="When it's ready"
+              price={PICKUP_FEES.later}
               text="No time needed. We'll notify you to collect."
               onClick={() => onChange(withPickup(value, "later"))}
             />
@@ -148,6 +149,7 @@ export default function SchedulePicker({ rackets = 1, minDays = 0, value, onChan
                 icon="clock"
                 title="Same day"
                 badge="Priority"
+                price={PICKUP_FEES.same}
                 text={
                   sameDayTime
                     ? `Ready from ${sameDayTime}, ${SAME_DAY_MINUTES / 60} hour after your drop-off.`
@@ -160,6 +162,7 @@ export default function SchedulePicker({ rackets = 1, minDays = 0, value, onChan
               selected={value.pickupMode === "choose"}
               icon="calendar"
               title="Choose a day & time"
+              price={PICKUP_FEES.choose}
               text={`From ${longDay(firstPickup)}, any opening hour.`}
               onClick={() => onChange(withPickup(value, "choose"))}
             />
@@ -187,7 +190,7 @@ export default function SchedulePicker({ rackets = 1, minDays = 0, value, onChan
   );
 }
 
-function PickupMode({ selected, disabled, icon, title, badge, text, onClick }) {
+function PickupMode({ selected, disabled, icon, title, badge, price, text, onClick }) {
   return (
     <button
       type="button"
@@ -219,6 +222,7 @@ function PickupMode({ selected, disabled, icon, title, badge, text, onClick }) {
         {badge && !disabled && <span className="sp-badge">{badge}</span>}
       </span>
       <span style={{ fontSize: 12.5, lineHeight: 1.45, color: disabled ? T.faint : T.muted }}>{text}</span>
+      <span style={{ marginTop: "auto", fontSize: 13, fontWeight: 700, color: disabled ? T.faint : price ? T.ink : T.success }}>{price ? `+ RM ${price.toFixed(2)}` : "Free"}</span>
     </button>
   );
 }

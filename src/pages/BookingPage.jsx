@@ -15,7 +15,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth/AuthContext";
 import { clearDraft, loadDraftPhotos, readDraft, saveDraft, saveDraftPhotos } from "../bookingDraft";
-import { EMPTY_SCHEDULE, pickupSummary, scheduleFields, scheduleReady } from "../bookingSchedule";
+import { EMPTY_SCHEDULE, pickupSummary, scheduleFee, scheduleFields, scheduleReady } from "../bookingSchedule";
 import { MAX_REPAIR_PHOTOS, SERVICES, SLOT_CAPACITY, isRepairService } from "../constants";
 import { T, cardStyle, eyebrowStyle, primaryButton, secondaryButton } from "../theme";
 import Icon from "../components/Icon";
@@ -418,8 +418,13 @@ export default function BookingPage() {
   }
 
   const amountLabel = isRepair ? "Price" : stage === "confirmed" ? "Paid online" : "Pay online now";
-  const amountValue = isRepair ? "After review" : rm(STRINGING.fee * rackets);
-  const amountNote = isRepair ? `Usually from ${rm(service.fee)}` : rackets > 1 ? `${rackets} × ${rm(STRINGING.fee)}` : null;
+  const pickupPrice = scheduleFee(schedule); // same day RM 5, a chosen day RM 3, "when it's ready" free
+  const amountValue = isRepair ? "After review" : rm(STRINGING.fee * rackets + pickupPrice);
+  const amountNote = isRepair
+    ? `Usually from ${rm(service.fee)}`
+    : rackets > 1 || pickupPrice > 0
+      ? [`${rackets} × ${rm(STRINGING.fee)}`, pickupPrice > 0 && `${rm(pickupPrice)} ${schedule.pickupMode === "same" ? "same-day pick-up" : "pick-up"}`].filter(Boolean).join(" + ")
+      : null;
   const ctaLabel = submitting ? (isRepair ? "Sending…" : "Booking…") : !isLoggedIn ? "Continue" : isRepair ? "Send for review" : "Continue to payment";
 
   // ===================================================================

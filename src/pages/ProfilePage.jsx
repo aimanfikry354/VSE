@@ -29,7 +29,7 @@ import {
   postcodeOk,
 } from "../constants";
 import SchedulePicker from "../components/SchedulePicker";
-import { EMPTY_SCHEDULE, scheduleFields, scheduleReady } from "../bookingSchedule";
+import { EMPTY_SCHEDULE, scheduleFee, scheduleFields, scheduleReady } from "../bookingSchedule";
 import { TicketModal } from "../components/BookingTicket";
 import { hasTicket } from "../bookingTicket";
 import { loadSavedRecommendations, savedQuiz } from "../recommendation";
@@ -412,6 +412,7 @@ function QuoteOffer({ booking: b, token, onChange }) {
   const [saving, setSaving] = useState(false);
   const q = b.quote;
   const ready = scheduleReady(schedule);
+  const toPay = Number(q?.amount || 0) + scheduleFee(schedule); // the price + the pick-up fee
 
   if (q?.expired) {
     return (
@@ -492,7 +493,7 @@ function QuoteOffer({ booking: b, token, onChange }) {
                 Back
               </Button>
               <Button iconRight="arrowRight" disabled={!ready || saving} onClick={accept}>
-                {saving ? "Checking…" : ready ? `Accept & pay ${money(q.amount)}` : "Choose drop-off and pick-up"}
+                {saving ? "Checking…" : ready ? `Accept & pay ${money(toPay)}` : "Choose drop-off and pick-up"}
               </Button>
             </div>
           </>

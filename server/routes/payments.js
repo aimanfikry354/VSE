@@ -18,6 +18,7 @@ import { Router } from "express";
 import { MIN_CARD_PAYMENT } from "../../src/constants.js";
 import { pool, withTransaction } from "../db.js";
 import { HttpError, requireAuth, requireRole, route, text } from "../lib/http.js";
+import { pickupFee } from "../../src/constants.js";
 import { acceptQuote, checkSchedule, checkSlot, insertBooking, loadBookings, paidColumns, quotedRepair, stringingRequest } from "../lib/bookings.js";
 import { code, createOrder, loadOrders, orderPlacedNotice, parseOrderRequest, priceOrder } from "../lib/orders.js";
 import { pointsBalance } from "../lib/points.js";
@@ -53,7 +54,9 @@ async function checkRequest(userId, body) {
       const b = await quotedRepair(pool, code, userId, { lock: false });
       const schedule = checkSchedule(body, b.quote_days || 0);
       await checkSlot(pool, schedule.date, schedule.time, userId, 1, { lock: false });
-      return { payload: { code, schedule, fee: Number(b.fee) }, amount: Number(b.fee), description: `Repair ${code}` };
+      // The repair price + the pick-up fee (same day / a chosen day)
+      const amount = Math.round((Number(b.fee) + pickupFee(schedule.date, schedule.pickup)) * 100) / 100;
+      return { payload: { code, schedule, fee: Number(b.fee) }, amount, description: `Repair ${code}` };
     }
     default:
       throw new HttpError(400, "Unknown payment.");
@@ -155,7 +158,7 @@ export async function completePayment(intentId, { userId = null } = {}) {
         sendEmail = made.sendEmail;
       } else {
         const b = await quotedRepair(db, payload.code, row.user_id);
-        if (Number(b.fee) !== Number(row.amount)) throw new HttpError(409, "The price of this repair changed while you were paying.");
+        if (Math.round((Number(b.fee) + pickupFee(payload.schedule.date, payload.schedule.pickup ?? null)) * 100) / 100 !== Number(row.amount)) throw new HttpError(409, "The price of this repair changed while you were paying.");
         sendEmail = (await acceptQuote(db, b, payload.schedule, payment, row.user_id)).sendEmail;
         ref = payload.code;
       }

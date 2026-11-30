@@ -31,6 +31,7 @@ export function ticketRows(b) {
     rows.push(["String", b.stringType || "—"], ["Tension", b.tension || "—"]);
   }
   if (b.priority) rows.push(["Priority", "Same-day pick-up"]);
+  if (b.pickupFee > 0) rows.push(["Pick-up fee", rm(b.pickupFee)]);
   if (b.customer) rows.push(["Name", b.customer]);
   if (b.paymentStatus === "Refunded") rows.push(["Payment", `${rm(b.paidOnline)} refunded`]);
   else if (b.paidOnline > 0) rows.push(["Paid online", `${rm(b.paidOnline)} · ${paidWith(b)}`]);

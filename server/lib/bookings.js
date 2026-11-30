@@ -13,6 +13,7 @@ import {
   SLOT_CAPACITY,
   STRING_SPORTS,
   isRepairService,
+  pickupFee,
   sameDayPickupTime,
   slotMinutes,
 } from "../../src/constants.js";
@@ -134,7 +135,8 @@ export async function stringingRequest(db, body, userId) {
     pickup_date: pickup,
     pickup_time: pickupTime,
     status: "Booked",
-    fee: Math.round(service.fee * rackets * 100) / 100,
+    pickup_fee: pickupFee(date, pickup),
+    fee: Math.round((service.fee * rackets + pickupFee(date, pickup)) * 100) / 100,
   };
 }
 
@@ -179,20 +181,24 @@ export async function quotedRepair(db, code, userId, { lock = true } = {}) {
 export async function acceptQuote(db, b, schedule, payment, userId) {
   await checkSlot(db, schedule.date, schedule.time, b.user_id, 1);
   const paid = paidColumns(payment);
-  await db.query("UPDATE bookings SET status = 'Booked', slot_date = ?, slot_time = ?, pickup_date = ?, pickup_time = ?, ? WHERE id = ?", [
+  const extra = pickupFee(schedule.date, schedule.pickup ?? null);
+  const fee = Math.round((Number(b.fee) + extra) * 100) / 100; // the repair price + the pick-up fee
+  await db.query("UPDATE bookings SET status = 'Booked', slot_date = ?, slot_time = ?, pickup_date = ?, pickup_time = ?, fee = ?, pickup_fee = ?, ? WHERE id = ?", [
     schedule.date,
     schedule.time,
     schedule.pickup ?? null,
     schedule.pickupTime ?? null,
+    fee,
+    extra,
     paid,
     b.id,
   ]);
   await db.query("INSERT INTO booking_status_history (booking_id, status, note, changed_by) VALUES (?, 'Booked', ?, ?)", [
     b.id,
-    `Accepted and paid RM ${Number(b.fee).toFixed(2)} online`,
+    `Accepted and paid RM ${fee.toFixed(2)} online${extra ? ` (incl. RM ${extra.toFixed(2)} pick-up)` : ""}`,
     userId,
   ]);
-  const sendEmail = await notifyCustomer(db, { ...b, ...paid, slot_date: schedule.date, slot_time: schedule.time, pickup_date: schedule.pickup ?? null, pickup_time: schedule.pickupTime ?? null }, "Booked");
+  const sendEmail = await notifyCustomer(db, { ...b, ...paid, fee, pickup_fee: extra, slot_date: schedule.date, slot_time: schedule.time, pickup_date: schedule.pickup ?? null, pickup_time: schedule.pickupTime ?? null }, "Booked");
   return { sendEmail };
 }
 
@@ -385,7 +391,8 @@ export async function loadBookings(db, { userId = null, code = null } = {}) {
     quote: b.quoted_at
       ? { amount: b.quote_amount, days: b.quote_days, note: b.quote_note, at: b.quoted_at, expiresAt: quoteExpiresAt(b), expired: quoteExpired(b) }
       : null,
-    fee: b.fee,
+    fee: b.fee, // incl. pickupFee
+    pickupFee: Number(b.pickup_fee || 0),
     extraCharge: b.extra_charge,
     total: Number(b.fee) + Number(b.extra_charge),
     status: b.status,
