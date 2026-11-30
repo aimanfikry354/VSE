@@ -2,6 +2,8 @@
 // The role stored on the account decides what they can do afterwards.
 //   POST /api/auth/register   new customer account
 //   POST /api/auth/login      any role
+//   GET  /api/auth/google/config   { clientId } for the "Continue with Google" button (null when not set up)
+//   POST /api/auth/google     { credential } (Google ID token) → signs in or creates a customer account
 //   GET  /api/auth/me         current account
 //   PUT  /api/auth/me         update name / phone (delivery addresses: routes/addresses.js)
 //   POST /api/auth/password/code   email a 6-digit code to change the password (needs the current password)
@@ -22,6 +24,7 @@ import { HttpError, email, newPassword, requireAuth, route, text } from "../lib/
 import { mailConfigured, sendMail } from "../lib/mail.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
 import { createToken } from "../lib/token.js";
+import { googleAccount, googleClientId, verifyGoogleToken } from "../lib/google.js";
 
 const router = Router();
 
@@ -83,6 +86,30 @@ router.post(
     await pool.query("UPDATE users SET last_login_at = NOW() WHERE id = ?", [user.id]);
     if (user.role !== "customer") await logActivity(pool, user.id, "Login", `${user.name} signed in`);
     res.json(session(user));
+  })
+);
+
+// ---------------------------------------------------------------------------
+// Continue with Google (customers): see lib/google.js
+// ---------------------------------------------------------------------------
+
+router.get(
+  "/google/config",
+  route(async (req, res) => {
+    res.json({ clientId: googleClientId() });
+  })
+);
+
+router.post(
+  "/google",
+  route(async (req, res) => {
+    const profile = await verifyGoogleToken(req.body.credential);
+    let account;
+    await withTransaction(async (db) => {
+      account = await googleAccount(db, profile);
+    });
+    const [[user]] = await pool.query(`SELECT ${PROFILE_COLUMNS} FROM users WHERE id = ?`, [account.id]);
+    res.status(account.created ? 201 : 200).json({ ...session(user), created: account.created });
   })
 );
 

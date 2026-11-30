@@ -73,13 +73,23 @@ export default function AuthProvider({ children }) {
     [apply]
   );
 
+  // "Continue with Google": `credential` is the ID token from Google's button; the API checks it with Google
+  const loginWithGoogle = useCallback(
+    async (credential) => {
+      const next = await api.post("/auth/google", { credential });
+      apply(next);
+      return next.user;
+    },
+    [apply]
+  );
+
   const logout = useCallback(() => apply(null), [apply]);
 
   // After a profile update
   const setUser = useCallback((user) => apply(session ? { ...session, user } : null), [apply, session]);
 
   return (
-    <AuthContext.Provider value={{ user: session?.user ?? null, token: session?.token ?? null, status, login, register, logout, setUser }}>
+    <AuthContext.Provider value={{ user: session?.user ?? null, token: session?.token ?? null, status, login, loginWithGoogle, register, logout, setUser }}>
       {children}
     </AuthContext.Provider>
   );

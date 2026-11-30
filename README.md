@@ -14,6 +14,7 @@ Customers can browse and buy equipment, book stringing or repair services, and t
 - Create an account (with a show/hide button on every password box; signing out asks "Sign out?" first, and warns that the cart will be emptied), add a profile photo, track orders, edit account details and keep up to 5 delivery addresses (entered step by step: street, area, postcode, city, state, country), then pick one at checkout.
 - **Changing your password** (customers in My account, staff in the admin) needs your current password and a **6-digit code emailed to you** (works once, for 10 minutes, 5 tries), and you get a "password changed" email afterwards.
 - Every update about an order or booking appears in the website's notification bell **and** is emailed: order placed (receipt), packed, shipped (courier + tracking number), ready for pickup, received (with a review invite), points earned from a review, cancelled/refunded, and every booking step.
+- **Continue with Google** on the sign-in page (customers): one click with a Google account, no password. The first time it creates the customer account (or links an existing one with the same email). Shown once `GOOGLE_CLIENT_ID` is set in `server/.env` (see `database/SETUP.md`); staff keep signing in with their password.
 - **Forgot password?** on the sign-in page emails a one-time link (valid 30 minutes) to choose a new password. It works for customers, staff and the boss.
 - Take the racket recommendation quiz: a 3-step questionnaire with weighted scoring that suggests matching badminton rackets. Past results are listed under **My account → Recommendations** with the racket's photo and today's price; open one to see your answers again and your best match from the shop today.
 - **Racket stringing** (badminton or tennis): **RM 10 labour per racket + the string you choose**. Each string card shows its brand, price and whether it is in stock (starting prices: Luxilon ALU Power RM 109 from Wilson Malaysia's official store; the others are estimates staff can change) and a tension from a **tension guide** by playing level (badminton: Beginner 20–22 lbs, Beginner – Intermediate 23–24, Intermediate 25–26 (recommended), Advanced 27–28, Professional / Advanced 29–30; tennis: 40–45 power & comfort, 46–50 balanced (recommended), 51–55 control, 56–60 firm; 48–52 suggested for beginner to intermediate), **1 or 2 rackets** (labour + string each; with 2, *Racket 1 / Racket 2* tabs let each racket have its own optional model name, string, tension and notes (shown under each racket in the booking summary); racket 2 starts empty and the payment button stays disabled until both rackets have a string and tension; *Same as racket 1* copies it), a **drop-off** (calendar + time) and an **optional pick-up**: *When it's ready* (we notify you, free), *Same day* (ready 1 hour after drop-off, shown to staff as a **priority** job, **+RM 5**) or *Choose a day & time* (**+RM 3**). The pick-up fee is charged once per booking, for repairs too. Then pay online with Stripe.
@@ -116,7 +117,7 @@ server/
 database/
   schema.sql     all tables (generated, don't edit by hand)
   seed.sql       brands, categories and suppliers
-  migrations/    SQL to bring an older database up to date (002-bookings.sql … 018-racket-names.sql)
+  migrations/    SQL to bring an older database up to date (002-bookings.sql … 019-google-sign-in.sql)
   SETUP.md       database setup guide
 scripts/         create-env, create-boss (also creates the staff account), export-catalog
 docker-compose.yml   the MySQL 8 container
@@ -150,7 +151,7 @@ There are 26 tables in five groups:
 
 Done:
 - Shop and catalogue
-- Customer accounts, with profile photos and forgot password by email (customers, staff and the boss)
+- Customer accounts (email + password, or Continue with Google), with profile photos and forgot password by email (customers, staff and the boss)
 - Orders and a full checkout page with Stripe payments and refunds (orders, stringing bookings and repair prices)
 - Racket recommendation quiz
 - Shipping with courier tracking numbers, "Order received", product reviews with photos and video, and points (daily visit + reviews) to spend at checkout

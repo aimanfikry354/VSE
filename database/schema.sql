@@ -30,6 +30,7 @@ CREATE TABLE users (
   address        VARCHAR(500),                -- default delivery address (customers), from user_addresses, in one line
   points         INT NOT NULL DEFAULT 0,      -- customer's points balance (history in point_transactions)
   avatar_url     VARCHAR(255) NULL,           -- profile photo, /uploads/avatars/<random>.jpg
+  google_id      VARCHAR(64) NULL UNIQUE,     -- "Continue with Google" (customers): the Google account id
   is_active      TINYINT(1) NOT NULL DEFAULT 1,
   created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   last_login_at  TIMESTAMP NULL

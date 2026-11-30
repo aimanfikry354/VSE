@@ -90,6 +90,7 @@ docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < databas
 docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/016-second-racket.sql
 docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/017-racket-notes.sql
 docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/018-racket-names.sql
+docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/019-google-sign-in.sql
 ```
 or open each file in Workbench (as root) and run it.
 
@@ -173,3 +174,14 @@ Payments go through Stripe. Put your Stripe **test** keys in `server/.env` (`STR
 `STRIPE_SECRET_KEY=sk_test_…`, from dashboard.stripe.com → Test mode → Developers → API keys) and restart the API.
 Then pay with test card `4242 4242 4242 4242`, any future expiry, any CVC: no real money is taken, and only the
 card's last 4 digits are stored.
+
+**Continue with Google** (optional, customers): the sign-in page shows Google's button once `server/.env` has a
+`GOOGLE_CLIENT_ID`. To get one (free):
+
+1. Open console.cloud.google.com and create a project (e.g. "VSE Sport Centre").
+2. **APIs & Services → OAuth consent screen**: choose **External**, fill in the app name and your email, save.
+   While it is in "Testing", add the Google accounts you will test with under **Test users**.
+3. **APIs & Services → Credentials → Create credentials → OAuth client ID**, type **Web application**.
+   Under **Authorised JavaScript origins** add `http://localhost:5173` (later also your real site address).
+4. Copy the **Client ID** (ends in `.apps.googleusercontent.com`) into `server/.env` as `GOOGLE_CLIENT_ID=…`
+   and restart the API (`npm run dev:all`). No client secret is needed.

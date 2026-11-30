@@ -1,12 +1,14 @@
 // One sign-in page for everyone. Customers register here; boss and worker accounts are created by
 // the boss in the admin. After signing in, the account's role decides where you go.
 // "Forgot password?" (also ?mode=forgot) emails a reset link to any account; the link opens /reset-password.
+// "Continue with Google" (customers) signs in, or creates the account, with one click — see GoogleSignIn.jsx.
 import { useState } from "react";
 import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { destinationFor, useAuth } from "../auth/AuthContext";
 import { T, cardStyle } from "../theme";
 import Icon from "../components/Icon";
+import GoogleSignIn from "../components/GoogleSignIn";
 import { Button, Callout, Field, Logo, Tabs } from "../components/ui";
 
 const BENEFITS = [
@@ -23,7 +25,7 @@ function safeNext(next) {
 export default function AccountPage() {
   const [searchParams] = useSearchParams();
   const next = safeNext(searchParams.get("next"));
-  const { user, login, register } = useAuth();
+  const { user, login, loginWithGoogle, register } = useAuth();
   const [isRegister, setIsRegister] = useState(searchParams.get("mode") === "register");
   const [forgot, setForgot] = useState(searchParams.get("mode") === "forgot");
   const resetEmail = useLocation().state?.resetEmail; // back here after choosing a new password
@@ -67,6 +69,19 @@ export default function AccountPage() {
     } catch (err) {
       // UC-1 Exception E.1: Invalid Credentials
       setError(err.message || "Invalid email or password.");
+      setLoading(false);
+    }
+  }
+
+  // Google's button hands us an ID token; the API checks it and signs in (or creates) the customer account
+  async function handleGoogle(credential) {
+    setError("");
+    setLoading(true);
+    try {
+      const account = await loginWithGoogle(credential);
+      navigate(destinationFor(account, next), { replace: true });
+    } catch (err) {
+      setError(err.message || "Google sign-in failed. Please try again.");
       setLoading(false);
     }
   }
@@ -182,6 +197,13 @@ export default function AccountPage() {
                   <Callout tone="danger" icon="alert">{error}</Callout>
                 </div>
               )}
+
+              <GoogleSignIn
+                mode={isRegister ? "signup" : "signin"}
+                onCredential={handleGoogle}
+                onError={setError}
+                divider={isRegister ? "or sign up with email" : "or sign in with email"}
+              />
 
               <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                 {isRegister && (
