@@ -76,7 +76,6 @@ export default function ProductsPage() {
   const [sort, setSort] = useState("featured");
   const [showFilters, setShowFilters] = useState(false);
   const [quickView, setQuickView] = useState(null);
-  const { cartCount, openCart } = useShop();
   const { status: catalogStatus } = useCatalog();
   const { products: PRODUCTS, brands: BRAND_LIST } = useCatalog();
   const BRANDS_BY_NAME = [...BRAND_LIST].sort((a, b) => a.name.localeCompare(b.name));
@@ -119,12 +118,6 @@ export default function ProductsPage() {
         eyebrow="Shop"
         title="Badminton & tennis equipment"
         subtitle={PRODUCTS.length ? `${PRODUCTS.length} product${PRODUCTS.length === 1 ? "" : "s"} — rackets, strings, shoes, bags and more.` : "Rackets, strings, shoes, bags and more."}
-        actions={
-          <Button variant="secondary" icon="cart" onClick={openCart}>
-            Cart
-            {cartCount > 0 && <CountPill n={cartCount} />}
-          </Button>
-        }
       />
 
       <div className="pr-layout" style={{ display: "grid", gridTemplateColumns: "250px minmax(0, 1fr)", gap: "1.5rem", alignItems: "start" }}>
