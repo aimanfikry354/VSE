@@ -1,5 +1,5 @@
 // Book a service. Two separate paths, as the work and the timing differ:
-//   • Racket stringing — choose sport, string and tension, a drop-off time and a pick-up date, then pay online
+//   • Racket stringing — choose sport, string and tension, a drop-off and a pick-up (day + time each), then pay online
 //     with Stripe (stage "pay"; POST /api/payments/intent + complete) and it's booked. The strings come from GET /api/bookings/strings
 //     (staff switch them available / out of stock in Admin → Service bookings → Strings).
 //   • Repair (badminton racket, tennis racket or shoes) — send photos of the damage first, with no date. Staff
@@ -17,6 +17,7 @@ import { MAX_REPAIR_PHOTOS, SERVICES, isRepairService } from "../constants";
 import { T, cardStyle, eyebrowStyle, primaryButton, secondaryButton } from "../theme";
 import Icon from "../components/Icon";
 import SchedulePicker from "../components/SchedulePicker";
+import { TicketModal } from "../components/BookingTicket";
 import { Callout, Chip, Field, IconBadge, Stepper } from "../components/ui";
 import StripePayment from "../payments/StripePayment";
 import { startPayment } from "../payments/stripeClient";
@@ -37,7 +38,9 @@ function draftDay(iso) {
 function restoredSchedule(saved) {
   const date = draftDay(saved?.date);
   const pickup = date && draftDay(saved?.pickup);
-  return date ? { date, time: saved.time || null, pickup: pickup && pickup >= date ? pickup : null } : { date: null, time: null, pickup: null };
+  return date
+    ? { date, time: saved.time || null, pickup: pickup && pickup >= date ? pickup : null, pickupTime: pickup && pickup >= date ? saved.pickupTime || null : null }
+    : { date: null, time: null, pickup: null, pickupTime: null };
 }
 
 // A chosen photo: the file plus a preview URL (the file itself is uploaded when the request is sent)
@@ -117,6 +120,7 @@ export default function BookingPage() {
   const [payIntent, setPayIntent] = useState(null); // stringing: the Stripe payment for the checked booking
   const paymentsEnabled = usePaymentsEnabled(); // false: no Stripe keys, so stringing can't be paid
   const [booking, setBooking] = useState(null); // the saved booking from the API
+  const [showTicket, setShowTicket] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [savingDraft, setSavingDraft] = useState(false);
@@ -167,7 +171,7 @@ export default function BookingPage() {
   const stringOk = sportStrings.some((s) => s.name === stringType && s.available);
   const stringGone = strings !== null && stringType && !stringOk; // chosen (or pre-filled) but not available now
   const detailsOk = isRepair ? issue && photos.length > 0 : stringOk && tension;
-  const scheduleOk = schedule.date && schedule.time && schedule.pickup;
+  const scheduleOk = schedule.date && schedule.time && schedule.pickup && schedule.pickupTime;
   const paymentsOff = !isRepair && paymentsEnabled === false;
   const canSubmit = isRepair ? detailsOk : detailsOk && scheduleOk && !paymentsOff;
 
@@ -188,7 +192,7 @@ export default function BookingPage() {
         ["String", stringOk ? stringType : "—"],
         ["Tension", tension || "—"],
         ["Drop-off", schedule.date && schedule.time ? `${fmtDay(schedule.date)} · ${schedule.time}` : "—"],
-        ["Pick-up", schedule.pickup ? fmtDay(schedule.pickup) : "—"],
+        ["Pick-up", schedule.pickup && schedule.pickupTime ? `${fmtDay(schedule.pickup)} · ${schedule.pickupTime}` : "—"],
       ];
     }
     return [
@@ -296,6 +300,7 @@ export default function BookingPage() {
       form.append("date", isoDay(schedule.date));
       form.append("time", schedule.time);
       form.append("pickupDate", isoDay(schedule.pickup));
+      form.append("pickupTime", schedule.pickupTime);
     }
     try {
       const res = await api.upload("/bookings", form, { token });
@@ -322,6 +327,7 @@ export default function BookingPage() {
           date: isoDay(schedule.date),
           time: schedule.time,
           pickupDate: isoDay(schedule.pickup),
+          pickupTime: schedule.pickupTime,
         },
         token
       );
@@ -364,7 +370,7 @@ export default function BookingPage() {
       notes,
       item,
       hasPhotos,
-      schedule: isRepair || !schedule.date ? null : { date: isoDay(schedule.date), time: schedule.time, pickup: schedule.pickup ? isoDay(schedule.pickup) : null },
+      schedule: isRepair || !schedule.date ? null : { date: isoDay(schedule.date), time: schedule.time, pickup: schedule.pickup ? isoDay(schedule.pickup) : null, pickupTime: schedule.pickupTime },
     });
     navigate(`/account?next=${encodeURIComponent("/booking")}`);
   }
@@ -378,7 +384,8 @@ export default function BookingPage() {
     setNotes("");
     setItem("");
     clearPhotos();
-    setSchedule({ date: null, time: null, pickup: null });
+    setSchedule({ date: null, time: null, pickup: null, pickupTime: null });
+    setShowTicket(false);
     setStage("form");
     setBooking(null);
     setPayIntent(null);
@@ -510,13 +517,23 @@ export default function BookingPage() {
               </>
             ) : (
               <p style={{ color: T.muted, fontSize: 13, textAlign: "center", margin: "1.25rem 0", lineHeight: 1.6 }}>
-                Bring your racket at the drop-off time and show this code. Collect it from {fmtDay(schedule.pickup, { weekday: "long", day: "numeric", month: "long" })}{" "}
+                Bring your racket at the drop-off time and show this code. Collect it on {fmtDay(schedule.pickup, { weekday: "long", day: "numeric", month: "long" })} at {schedule.pickupTime}{" "}
                 — it's already paid{booking?.cardLast4 ? ` (card ending ${booking.cardLast4})` : ""}. We'll notify you at every step — follow it under{" "}
                 <strong>My Profile → History</strong>.
               </p>
             )}
 
-            <button className="bk-btn-primary" onClick={() => navigate(`/profile?tab=history&booking=${booking?.code ?? ""}`)} style={primaryButton(false)}>
+            {!isRepair && booking && (
+              <button className="bk-btn-primary" onClick={() => setShowTicket(true)} style={{ ...primaryButton(false), marginBottom: 10 }}>
+                <Icon name="ticket" size={18} />
+                View &amp; download ticket
+              </button>
+            )}
+            <button
+              className={isRepair ? "bk-btn-primary" : "bk-btn-secondary"}
+              onClick={() => navigate(`/profile?tab=history&booking=${booking?.code ?? ""}`)}
+              style={isRepair ? primaryButton(false) : secondaryButton}
+            >
               {isRepair ? "Follow this request" : "Track this booking"}
               <Icon name="arrowRight" size={18} />
             </button>
@@ -525,6 +542,7 @@ export default function BookingPage() {
             </button>
           </div>
         </div>
+        {showTicket && booking && <TicketModal booking={booking} onClose={() => setShowTicket(false)} />}
       </div>
     );
   }

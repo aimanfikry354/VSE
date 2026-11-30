@@ -164,8 +164,8 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     await afterChange();
   }
 
-  async function changePickup(code, pickupDate, note) {
-    await api.post(`/admin/bookings/${encodeURIComponent(code)}/pickup`, { pickupDate: isoDay(pickupDate), note }, opts);
+  async function changePickup(code, pickupDate, pickupTime, note) {
+    await api.post(`/admin/bookings/${encodeURIComponent(code)}/pickup`, { pickupDate: isoDay(pickupDate), pickupTime, note }, opts);
     await afterChange();
   }
 

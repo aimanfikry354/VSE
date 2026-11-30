@@ -16,8 +16,9 @@ Customers can browse and buy equipment, book stringing or repair services, and t
 - Every update about an order or booking appears in the website's notification bell **and** is emailed: order placed (receipt), packed, shipped (courier + tracking number), ready for pickup, received (with a review invite), points earned from a review, cancelled/refunded, and every booking step.
 - **Forgot password?** on the sign-in page emails a one-time link (valid 30 minutes) to choose a new password. It works for customers, staff and the boss.
 - Take the racket recommendation quiz: a 3-step questionnaire with weighted scoring that suggests matching badminton rackets. Past results are listed under **My account → Recommendations** with the racket's photo and today's price; open one to see your answers again and your best match from the shop today.
-- **Racket stringing** (badminton or tennis): choose a string (only the ones the shop has in stock) and tension, a drop-off time slot (2 jobs per slot) and a pick-up day, then pay online with Stripe.
-- **Repairs** (badminton racket, tennis racket, shoes): send up to 5 photos of the damage first, with no date. The shop replies with a price and how many days it takes; accept it, pick your drop-off time and pick-up day and pay online, or decline it. Extra work found during the job is paid at the counter; cancelling a paid booking refunds it.
+- **Racket stringing** (badminton or tennis): choose a string (only the ones the shop has in stock) and tension, a **drop-off** and a **pick-up**, each picked the same way (a calendar, then a time; 2 drop-offs per slot; a same-day pick-up must be after the drop-off), then pay online with Stripe.
+- **Booking ticket:** every booked job has a ticket (code, drop-off, pick-up, string or repair, payment). Open it with the **Ticket** button on the booking in My Profile → History (or right after booking) and **download** it as an image (`VSE-XXXXXX-ticket.png`) to keep on your phone or computer.
+- **Repairs** (badminton racket, tennis racket, shoes): send up to 5 photos of the damage first, with no date. The shop replies with a price and how many days it takes; accept it, pick your drop-off and pick-up (day + time) and pay online, or decline it. Extra work found during the job is paid at the counter; cancelling a paid booking refunds it.
 - Follow each booking in **My Profile → History** (repairs: Photos sent → Price → Booked → Dropped off → Being worked on → Ready → Collected) and get a notification in the top-bar bell, plus an email, whenever the shop updates it.
 
 **Admin portal**, with one sign-in for everyone; the account's role decides what it can see:
@@ -25,7 +26,7 @@ Customers can browse and buy equipment, book stringing or repair services, and t
 | Role | Shown as | Can do |
 |---|---|---|
 | Boss | Admin 1 | Overview dashboard, sales report (revenue, profit, best sellers), activity log (including every price change and who made it), control the staff account (set its password, lock or unlock it). **Do staff work** switches to the staff menu without signing out. |
-| Staff | Admin 2 · Staff | Daily tasks, pack and ship orders, a **Service bookings** page (price repairs from their photos or mark them not repairable, a workshop board to move jobs along in one click, change the pick-up date, add a note or extra charge, mark collected and paid, and a **Strings** list per sport to add strings and switch them available / out of stock), and one **Products & stock** page: stock per option, restock, stock and price history, add (quick-add form; pick a brand or type a new one; up to 8 photos per product), duplicate, edit (including prices and photos) and remove products. Staff **cannot** see sales figures. |
+| Staff | Admin 2 · Staff | Daily tasks, pack and ship orders, a **Service bookings** page (price repairs from their photos or mark them not repairable, a workshop board to move jobs along in one click, change the pick-up day and time, add a note or extra charge, mark collected and paid, and a **Strings** list per sport to add strings and switch them available / out of stock), and one **Products & stock** page: stock per option, restock, stock and price history, add (quick-add form; pick a brand or type a new one; up to 8 photos per product), duplicate, edit (including prices and photos) and remove products. Staff **cannot** see sales figures. |
 
 ## Tech stack
 
@@ -114,7 +115,7 @@ server/
 database/
   schema.sql     all tables (generated, don't edit by hand)
   seed.sql       brands, categories and suppliers
-  migrations/    SQL to bring an older database up to date (002-bookings.sql … 011-email-codes.sql)
+  migrations/    SQL to bring an older database up to date (002-bookings.sql … 012-pickup-time.sql)
   SETUP.md       database setup guide
 scripts/         create-env, create-boss (also creates the staff account), export-catalog
 docker-compose.yml   the MySQL 8 container
@@ -127,7 +128,7 @@ There are 26 tables in five groups:
 - **Users:** `users`, for customers, staff and the boss, with a `role` column (and the customer's points balance); `point_transactions` (every point earned or spent, never twice for the same thing); `email_codes` (the 6-digit codes for changing a password: only a hash, when it expires, tries); `user_addresses` (each customer's saved delivery addresses, up to 5, one of them the default); `password_resets` (forgot-password links: only a hash of each link, when it expires and whether it was used).
 - **Catalogue:** `products`, `product_variants` (stock per option), `product_specs`, `product_images` (extra photos for the gallery), `brands`, `categories`, `suppliers`, `racket_fit` (quiz data).
 - **Sales:** `orders` (with the Stripe payment reference, courier and tracking number, and points used), `product_reviews` + `review_media` (one review per product per order, with photos and a video), `order_items` (price and cost copied at the time of sale), `stock_movements` (every stock change), `payments` (each Stripe payment in progress and what it is for; the order or booking is created once it succeeds).
-- **Services:** `bookings` (stringing and repairs: drop-off slot, pick-up day, the repair price and its status), `booking_photos`, `booking_status_history` (every step, who and when), `string_options` (strings for stringing and whether they're in stock), `notifications` (the customer's bell).
+- **Services:** `bookings` (stringing and repairs: drop-off slot, pick-up day and time, the repair price and its status), `booking_photos`, `booking_status_history` (every step, who and when), `string_options` (strings for stringing and whether they're in stock), `notifications` (the customer's bell).
 - **Admin:** `price_history` (every price change and who made it), `activity_log`.
 
 ## Security notes
@@ -152,7 +153,7 @@ Done:
 - Orders and a full checkout page with Stripe payments and refunds (orders, stringing bookings and repair prices)
 - Racket recommendation quiz
 - Shipping with courier tracking numbers, "Order received", product reviews with photos and video, and points (daily visit + reviews) to spend at checkout
-- Service bookings: stringing with drop-off and pick-up, repair requests priced from photos (accept / decline), slot limits, a staff workshop board, customer History tracker, notifications and email
+- Service bookings: stringing with drop-off and pick-up (day + time each), a downloadable booking ticket, repair requests priced from photos (accept / decline), slot limits, a staff workshop board, customer History tracker, notifications and email
 - Admin portal: products & stock, orders, bookings, sales report, activity log, staff account controls
 
 Next:

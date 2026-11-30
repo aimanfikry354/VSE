@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
 import { T, cardStyle } from "../theme";
 import { Button, Callout, IconBadge } from "../components/ui";
+import { TicketModal } from "../components/BookingTicket";
 import { useAuth } from "../auth/AuthContext";
 import { completePayment } from "../payments/stripeClient";
 import { paidWith } from "../payments/paymentText";
@@ -16,6 +17,7 @@ export default function PaymentCompletePage() {
   // Read once, then take Stripe's parameters out of the address bar
   const [intentId] = useState(() => searchParams.get("payment_intent"));
   const [failed] = useState(() => searchParams.get("redirect_status") === "failed");
+  const [showTicket, setShowTicket] = useState(false);
   const [state, setState] = useState(() => (!intentId || failed ? { phase: "failed" } : { phase: "checking" }));
 
   useEffect(() => {
@@ -80,7 +82,15 @@ export default function PaymentCompletePage() {
             <p style={textStyle}>
               {r.booking.serviceLabel} · code <strong style={{ color: T.ink }}>{r.booking.code}</strong> · {money(r.booking.paidOnline)} paid with {paidWith(r.booking)}.
             </p>
-            <Button to={`/profile?tab=history&booking=${r.booking.code}`}>Track this booking</Button>
+            <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+              <Button icon="ticket" onClick={() => setShowTicket(true)}>
+                View &amp; download ticket
+              </Button>
+              <Button variant="secondary" to={`/profile?tab=history&booking=${r.booking.code}`}>
+                Track this booking
+              </Button>
+            </div>
+            {showTicket && <TicketModal booking={r.booking} onClose={() => setShowTicket(false)} />}
           </>
         )}
 

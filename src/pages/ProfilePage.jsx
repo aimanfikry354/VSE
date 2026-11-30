@@ -29,6 +29,8 @@ import {
   postcodeOk,
 } from "../constants";
 import SchedulePicker from "../components/SchedulePicker";
+import { TicketModal } from "../components/BookingTicket";
+import { hasTicket } from "../bookingTicket";
 import { loadSavedRecommendations, savedQuiz } from "../recommendation";
 import { useCatalog } from "../data/CatalogContext";
 import { finalPrice } from "../data/catalog";
@@ -180,6 +182,7 @@ const fmtDay = (iso, opts = { weekday: "short", day: "numeric", month: "short" }
 function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
   const [open, setOpen] = useState(!compact);
   const [cancelling, setCancelling] = useState(false);
+  const [showTicket, setShowTicket] = useState(false);
   const service = SERVICES.find((s) => s.id === b.service);
   const flow = b.isRepair ? REPAIR_FLOW : BOOKING_FLOW;
   const reached = Object.fromEntries(b.history.map((h) => [h.status, h.at]));
@@ -216,7 +219,22 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <strong style={{ fontSize: 15, color: T.ink }}>{b.serviceLabel}</strong>
-            <BookingStatus status={b.status === "Quoted" && b.quote?.expired ? "Price expired" : b.status} />
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <BookingStatus status={b.status === "Quoted" && b.quote?.expired ? "Price expired" : b.status} />
+              {hasTicket(b) && (
+                <button
+                  type="button"
+                  className="pf-ticket-btn"
+                  onClick={() => setShowTicket(true)}
+                  aria-label={`Show the ticket for ${b.code}`}
+                  title="Show and download your ticket"
+                  style={ticketButton}
+                >
+                  <Icon name="ticket" size={16} />
+                  Ticket
+                </button>
+              )}
+            </span>
           </div>
           <p style={{ margin: "3px 0 0", fontSize: 13, color: T.muted }}>
             <span style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", color: T.text }}>{b.code}</span> · {b.item || (service?.unit === "pair" ? "Shoes" : "Racket")}
@@ -228,7 +246,7 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
                 <span>
                   Drop-off {fmtDay(b.date)}, {b.time}
                 </span>
-                {b.pickupDate && <span>Pick-up from {fmtDay(b.pickupDate)}</span>}
+                {b.pickupDate && <span>{b.pickupTime ? `Pick-up ${fmtDay(b.pickupDate)}, ${b.pickupTime}` : `Pick-up from ${fmtDay(b.pickupDate)}`}</span>}
               </>
             ) : (
               <span>Sent {fmtShort(b.createdAt)}</span>
@@ -375,6 +393,7 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
           </div>
         </>
       )}
+      {showTicket && <TicketModal booking={b} onClose={() => setShowTicket(false)} />}
     </article>
   );
 }
@@ -384,12 +403,12 @@ function QuoteOffer({ booking: b, token, onChange }) {
   const [mode, setMode] = useState(null); // null | "accept" | "pay" | "decline"
   const [intent, setIntent] = useState(null); // the Stripe payment once the chosen time is checked
   const paymentsOff = usePaymentsEnabled() === false; // no Stripe keys: the price can't be paid yet
-  const [schedule, setSchedule] = useState({ date: null, time: null, pickup: null });
+  const [schedule, setSchedule] = useState({ date: null, time: null, pickup: null, pickupTime: null });
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const q = b.quote;
-  const ready = schedule.date && schedule.time && schedule.pickup;
+  const ready = schedule.date && schedule.time && schedule.pickup && schedule.pickupTime;
 
   if (q?.expired) {
     return (
@@ -406,7 +425,7 @@ function QuoteOffer({ booking: b, token, onChange }) {
     setError("");
     setSaving(true);
     try {
-      setIntent(await startPayment({ purpose: "repair", code: b.code, date: isoDay(schedule.date), time: schedule.time, pickupDate: isoDay(schedule.pickup) }, token));
+      setIntent(await startPayment({ purpose: "repair", code: b.code, date: isoDay(schedule.date), time: schedule.time, pickupDate: isoDay(schedule.pickup), pickupTime: schedule.pickupTime }, token));
       setMode("pay");
     } catch (err) {
       setError(err.message);
@@ -479,7 +498,7 @@ function QuoteOffer({ booking: b, token, onChange }) {
         {mode === "pay" && intent && (
           <>
             <p style={{ margin: 0, fontSize: 14, color: T.text }}>
-              Drop-off <strong>{fmtDay(isoDay(schedule.date))}</strong> at <strong>{schedule.time}</strong> · pick-up from <strong>{fmtDay(isoDay(schedule.pickup))}</strong>
+              Drop-off <strong>{fmtDay(isoDay(schedule.date))}</strong> at <strong>{schedule.time}</strong> · pick-up <strong>{fmtDay(isoDay(schedule.pickup))}</strong> at <strong>{schedule.pickupTime}</strong>
             </p>
             <StripePayment
               intent={intent}
@@ -528,9 +547,27 @@ function fmtShort(d) {
 
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
+// The ticket button on a booking card (opens <TicketModal>)
+const ticketButton = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 5,
+  padding: "4px 10px",
+  borderRadius: 999,
+  border: `1.5px solid ${T.brand}`,
+  background: T.brandSoft,
+  color: T.brand,
+  fontSize: 12,
+  fontWeight: 700,
+  cursor: "pointer",
+};
+
 const toggleLink = { marginTop: 10, padding: 0, border: "none", background: "none", color: T.brand, fontSize: 13, fontWeight: 600, cursor: "pointer" };
 
 const HISTORY_CSS = `
+  .pf-ticket-btn { transition: background .12s ease, color .12s ease; }
+  .pf-ticket-btn:hover { background: ${T.brand} !important; color: #fff !important; }
+  .pf-ticket-btn:focus-visible { outline: 2px solid ${T.brand}; outline-offset: 2px; }
   @media (max-width: 560px) {
     .pf-track-label { font-size: 10px !important; }
     .pf-track-date { display: none !important; }

@@ -59,12 +59,15 @@ export async function fullSlots(db, date, repair) {
   return rows.filter((r) => r.n >= SLOT_CAPACITY).map((r) => r.slot_time);
 }
 
-// Checks the drop-off time and pick-up date the customer chose; `minDays` is how long the job takes
+// Checks the drop-off and pick-up (day + time) the customer chose; `minDays` is how long the job takes.
+// A same-day pick-up must be at a later time than the drop-off.
 export function checkSchedule(body, minDays) {
   const date = isoDate(body.date, "Drop-off date");
   const time = text(body.time, "Drop-off time", { max: 10 });
   const pickup = isoDate(body.pickupDate, "Pick-up date");
+  const pickupTime = text(body.pickupTime, "Pick-up time", { max: 10 });
   if (!BOOKING_SLOTS.includes(time)) throw new HttpError(400, "Choose one of the listed drop-off times.");
+  if (!BOOKING_SLOTS.includes(pickupTime)) throw new HttpError(400, "Choose one of the listed pick-up times.");
   const now = localNow();
   if (isSunday(date)) throw new HttpError(400, "We're closed on Sundays. Choose another drop-off day.");
   if (date < now.date || (date === now.date && slotMinutes(time) <= now.minutes)) throw new HttpError(400, "That time has already passed. Choose a later slot.");
@@ -74,7 +77,8 @@ export function checkSchedule(body, minDays) {
     throw new HttpError(400, minDays === 0 ? "Pick-up can't be before drop-off." : `This repair takes about ${minDays} day${minDays === 1 ? "" : "s"}, so pick up on or after that.`);
   }
   if (daysBetween(date, pickup) > MAX_PICKUP_AFTER) throw new HttpError(400, `Choose a pick-up date within ${MAX_PICKUP_AFTER} days of drop-off.`);
-  return { date, time, pickup };
+  if (pickup === date && slotMinutes(pickupTime) <= slotMinutes(time)) throw new HttpError(400, "For a same-day pick-up, choose a time after your drop-off.");
+  return { date, time, pickup, pickupTime };
 }
 
 // Is there still room at that drop-off time? lock: lock the slot's bookings so two customers can't
@@ -88,12 +92,12 @@ export async function checkSlot(db, date, time, repair, { lock = true } = {}) {
 }
 
 // A stringing booking from the form, checked (sport, available string, schedule, slot) and priced.
-// body: { sport, stringType, tension, item?, notes?, date, time, pickupDate }
+// body: { sport, stringType, tension, item?, notes?, date, time, pickupDate, pickupTime }
 export async function stringingRequest(db, body) {
   const service = serviceById("stringing");
   const sport = STRING_SPORTS.includes(body.sport) ? body.sport : null;
   if (!sport) throw new HttpError(400, "Choose badminton or tennis.");
-  const { date, time, pickup } = checkSchedule(body, 0);
+  const { date, time, pickup, pickupTime } = checkSchedule(body, 0);
   const stringType = text(body.stringType, "String type", { max: 60 });
   const [[offered]] = await db.query("SELECT is_available FROM string_options WHERE sport = ? AND name = ?", [sport, stringType]);
   if (!offered) throw new HttpError(400, "Choose one of the listed strings.");
@@ -109,6 +113,7 @@ export async function stringingRequest(db, body) {
     slot_date: date,
     slot_time: time,
     pickup_date: pickup,
+    pickup_time: pickupTime,
     status: "Booked",
     fee: service.fee,
   };
@@ -151,14 +156,15 @@ export async function quotedRepair(db, code, userId, { lock = true } = {}) {
 }
 
 // Accepting a repair price, in the caller's transaction: books the drop-off and pick-up and records the
-// payment. schedule: { date, time, pickup }. Returns { sendEmail }.
+// payment. schedule: { date, time, pickup, pickupTime }. Returns { sendEmail }.
 export async function acceptQuote(db, b, schedule, payment, userId) {
   await checkSlot(db, schedule.date, schedule.time, true);
   const paid = paidColumns(payment);
-  await db.query("UPDATE bookings SET status = 'Booked', slot_date = ?, slot_time = ?, pickup_date = ?, ? WHERE id = ?", [
+  await db.query("UPDATE bookings SET status = 'Booked', slot_date = ?, slot_time = ?, pickup_date = ?, pickup_time = ?, ? WHERE id = ?", [
     schedule.date,
     schedule.time,
     schedule.pickup,
+    schedule.pickupTime ?? null,
     paid,
     b.id,
   ]);
@@ -167,7 +173,7 @@ export async function acceptQuote(db, b, schedule, payment, userId) {
     `Accepted and paid RM ${Number(b.fee).toFixed(2)} online`,
     userId,
   ]);
-  const sendEmail = await notifyCustomer(db, { ...b, ...paid, slot_date: schedule.date, slot_time: schedule.time, pickup_date: schedule.pickup }, "Booked");
+  const sendEmail = await notifyCustomer(db, { ...b, ...paid, slot_date: schedule.date, slot_time: schedule.time, pickup_date: schedule.pickup, pickup_time: schedule.pickupTime ?? null }, "Booked");
   return { sendEmail };
 }
 
@@ -206,6 +212,8 @@ export function itemName(b) {
 
 const fmtDay = (date) => new Date(`${date}T12:00:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 const fmtSlot = (date, time) => `${fmtDay(date)} at ${time}`;
+// "Wednesday 2 December at 3:00 PM", or "from Wednesday 2 December" for older bookings without a time
+const fmtPickup = (b) => (b.pickup_time ? fmtSlot(b.pickup_date, b.pickup_time) : `from ${fmtDay(b.pickup_date)}`);
 const rm = (n) => `RM ${Number(n).toFixed(2)}`;
 
 // What the customer is told for each status. `b` is a booking row (snake_case from MySQL).
@@ -214,7 +222,7 @@ function messageFor(status, b) {
   const total = Number(b.fee) + Number(b.extra_charge || 0);
   const paid = Number(b.paid_online || 0);
   const due = amountDue(b);
-  const pickup = b.pickup_date ? ` Pick-up from ${fmtDay(b.pickup_date)}.` : "";
+  const pickup = b.pickup_date ? ` Pick-up ${fmtPickup(b)}.` : "";
   switch (status) {
     case "Awaiting review":
       return {
@@ -238,7 +246,7 @@ function messageFor(status, b) {
         }`,
       };
     case "Pick-up changed":
-      return { title: "New pick-up date", message: `Your ${item} (${b.booking_code}) will be ready to collect from ${fmtDay(b.pickup_date)}.` };
+      return { title: "New pick-up time", message: `Your ${item} (${b.booking_code}) will be ready to collect ${fmtPickup(b)}.` };
     case "Received":
       return { title: `We've received your ${item}`, message: `Your ${item} (${b.booking_code}) is in our workshop queue.${pickup}` };
     case "In progress":
@@ -346,6 +354,7 @@ export async function loadBookings(db, { userId = null, code = null } = {}) {
     date: b.slot_date, // drop-off; null while a repair waits for its quote
     time: b.slot_time,
     pickupDate: b.pickup_date,
+    pickupTime: b.pickup_time, // null on bookings made before pick-up times
     quote: b.quoted_at
       ? { amount: b.quote_amount, days: b.quote_days, note: b.quote_note, at: b.quoted_at, expiresAt: quoteExpiresAt(b), expired: quoteExpired(b) }
       : null,

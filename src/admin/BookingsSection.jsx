@@ -8,7 +8,7 @@ import { useState } from "react";
 import { T, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
 import { Badge, Button, Callout, Drawer, EmptyState, Field, Tabs } from "../components/ui";
-import { QUOTE_VALID_DAYS, SERVICES } from "../constants";
+import { BOOKING_SLOTS, QUOTE_VALID_DAYS, SERVICES } from "../constants";
 import { BOOKING_FLOW, TODAY } from "./adminData";
 import { BookingStatus, SearchBox, SectionHeader, StatTile, Table, TableWrap, Td, Th } from "./AdminUI";
 import { fmtDateTime, relativeDay, rm } from "./format";
@@ -218,7 +218,7 @@ function BookingCard({ booking: b, busy, onOpen, onMove }) {
             </span>
             {b.pickup && (
               <span style={meta}>
-                <Icon name="bag" size={13} /> Pick-up {shortDay(b.pickup)}
+                <Icon name="bag" size={13} /> Pick-up {shortDay(b.pickup)}{b.pickupTime ? `, ${b.pickupTime}` : ""}
               </span>
             )}
           </>
@@ -400,7 +400,7 @@ function BookingDrawer({ booking: b, store, onClose }) {
           ...(b.service === "stringing" ? [["Sport", b.sport || "Badminton"], ["String", b.stringType], ["Tension", b.tension]] : [["Repair", b.issue]]),
           ...(b.notes ? [["Customer notes", b.notes]] : []),
           ...(b.slot ? [["Drop-off", slotText(b)]] : []),
-          ...(b.pickup ? [["Pick-up", b.pickup.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })]] : []),
+          ...(b.pickup ? [["Pick-up", `${b.pickup.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}${b.pickupTime ? ` at ${b.pickupTime}` : " (any time)"}`]] : []),
           ["Sent", fmtDateTime(b.createdAt)],
         ].map(([k, v]) => (
           <div key={k} style={{ display: "contents" }}>
@@ -629,10 +629,11 @@ function QuotePanel({ booking: b, store }) {
   );
 }
 
-// The day the customer plans to collect; staff can move it when the workshop is busy or a part is late
+// When the customer plans to collect (day + time); staff can move it when the workshop is busy or a part is late
 function PickupPanel({ booking: b, store }) {
   const [editing, setEditing] = useState(false);
   const [date, setDate] = useState(b.pickupDate || "");
+  const [time, setTime] = useState(b.pickupTime || "");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -644,7 +645,7 @@ function PickupPanel({ booking: b, store }) {
     if (new Date(`${date}T12:00:00`).getDay() === 0) return setError("The shop is closed on Sundays.");
     setSaving(true);
     try {
-      await store.changePickup(b.code, new Date(`${date}T12:00:00`), note.trim() || undefined);
+      await store.changePickup(b.code, new Date(`${date}T12:00:00`), time || undefined, note.trim() || undefined);
       setEditing(false);
       setNote("");
     } catch (err) {
@@ -658,7 +659,10 @@ function PickupPanel({ booking: b, store }) {
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: T.subtle, border: `1px solid ${T.line}`, borderRadius: 12, padding: "0.7rem 0.9rem", marginBottom: "1.25rem" }}>
         <span style={{ fontSize: 14, color: T.text, display: "inline-flex", alignItems: "center", gap: 8 }}>
           <Icon name="bag" size={16} style={{ color: T.brand }} />
-          Pick-up: <strong style={{ color: T.ink }}>{b.pickup ? b.pickup.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : "not set"}</strong>
+          Pick-up:{" "}
+          <strong style={{ color: T.ink }}>
+            {b.pickup ? `${b.pickup.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}${b.pickupTime ? `, ${b.pickupTime}` : ""}` : "not set"}
+          </strong>
         </span>
         <Button size="sm" variant="ghost" icon="calendar" onClick={() => setEditing(true)}>
           Change
@@ -670,6 +674,17 @@ function PickupPanel({ booking: b, store }) {
     <div style={{ background: T.subtle, border: `1px solid ${T.line}`, borderRadius: 12, padding: "0.9rem", marginBottom: "1.25rem", display: "flex", flexDirection: "column", gap: 10 }}>
       {error && <Callout tone="danger" icon="alert">{error}</Callout>}
       <Field label="New pick-up date" type="date" min={minDate} value={date} onChange={(e) => setDate(e.target.value)} />
+      <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13, fontWeight: 600, color: T.text }}>
+        Pick-up time
+        <select value={time} onChange={(e) => setTime(e.target.value)} style={selectStyle}>
+          <option value="">Any time (11 AM – 7 PM)</option>
+          {BOOKING_SLOTS.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+      </label>
       <Field label="Reason (optional, sent to the customer)" placeholder="e.g. The replacement grommets arrive on Thursday." value={note} onChange={(e) => setNote(e.target.value)} />
       <div style={{ display: "flex", gap: 8 }}>
         <Button variant="secondary" onClick={() => setEditing(false)} style={{ flex: 1 }}>
@@ -682,6 +697,8 @@ function PickupPanel({ booking: b, store }) {
     </div>
   );
 }
+
+const selectStyle = { padding: "10px 12px", borderRadius: 10, border: `1px solid ${T.line}`, background: T.surface, color: T.ink, fontSize: 14, fontWeight: 500 };
 
 // A compact progress line: the repair flow starts with the photo review and the price
 function StatusTrack({ booking: b }) {

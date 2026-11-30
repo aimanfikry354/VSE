@@ -1,7 +1,8 @@
-// Drop-off date + time and pick-up date, used by the booking page (stringing) and by My Profile → History when
-// a customer accepts a repair price. Full drop-off times come from GET /api/bookings/slots (stringing and repairs
-// are counted separately). Pick-up is a day only: collect any time in opening hours, at least `minDays` after
-// drop-off. The value is { date: Date|null, time: string|null, pickup: Date|null }.
+// Drop-off and pick-up, each chosen the same way (a calendar + time slots). Used by the booking page
+// (stringing) and by My Profile → History when a customer accepts a repair price. Full drop-off times come from
+// GET /api/bookings/slots (stringing and repairs are counted separately). Pick-up is at least `minDays` after
+// drop-off (within MAX_PICKUP_AFTER days, no Sundays); a same-day pick-up must be later than the drop-off time.
+// The value is { date: Date|null, time: string|null, pickup: Date|null, pickupTime: string|null }.
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { BOOKING_SLOTS, SLOT_CAPACITY } from "../constants";
@@ -10,8 +11,8 @@ import Icon from "./Icon";
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WEEKDAY_LABELS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
-const PICKUP_CHOICES = 8; // opening days offered for pick-up
 const MAX_DAYS_AHEAD = 60;
+const MAX_PICKUP_AFTER = 30; // days between drop-off and pick-up (same rule as the server)
 
 // Group time slots into Morning / Afternoon / Evening for easier scanning
 function slotPeriod(slot) {
@@ -35,20 +36,21 @@ function slotMinutes(slot) {
 
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const sameDay = (a, b) => Boolean(a && b) && a.toDateString() === b.toDateString();
+const longDay = (d) => d.toLocaleDateString("en-MY", { weekday: "long", day: "numeric", month: "long" });
 
-// The first PICKUP_CHOICES opening days from `minDays` after drop-off (Sundays skipped)
-function pickupOptions(dropOff, minDays) {
-  const out = [];
-  for (let d = addDays(dropOff, minDays); out.length < PICKUP_CHOICES; d = addDays(d, 1)) if (d.getDay() !== 0) out.push(d);
-  return out;
+// The first opening day a pick-up can be on (Sundays skipped)
+function firstPickupDay(dropOff, minDays) {
+  let d = addDays(dropOff, minDays);
+  while (d.getDay() === 0) d = addDays(d, 1);
+  return d;
 }
 
 export default function SchedulePicker({ kind = "stringing", minDays = 0, value, onChange, compact = false }) {
-  const today = new Date();
-  const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const now = new Date();
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const lastDay = addDays(todayMidnight, MAX_DAYS_AHEAD);
-  const [viewYear, setViewYear] = useState(value.date?.getFullYear() ?? today.getFullYear());
-  const [viewMonth, setViewMonth] = useState(value.date?.getMonth() ?? today.getMonth());
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
   const [fullSlots, setFullSlots] = useState([]);
   const [slotsLoading, setSlotsLoading] = useState(false);
 
@@ -76,10 +78,101 @@ export default function SchedulePicker({ kind = "stringing", minDays = 0, value,
     };
   }, [initialDate, kind]);
 
-  function pickDate(date) {
-    onChange({ date, time: null, pickup: pickupOptions(date, minDays)[0] });
+  // Drop-off
+  const dropOffDayOff = (d) => d.getDay() === 0 || d < todayMidnight || d > lastDay;
+  function dropOffTimeOff(slot) {
+    if (slotsLoading) return "loading";
+    if (sameDay(value.date, now) && slotMinutes(slot) <= nowMinutes) return "Passed";
+    if (fullSlots.includes(slot)) return "Full";
+    return null;
+  }
+  function pickDropOffDay(date) {
+    onChange({ date, time: null, pickup: firstPickupDay(date, minDays), pickupTime: null });
     loadSlots(date);
   }
+  function pickDropOffTime(time) {
+    // A same-day pick-up time that is no longer after the drop-off is cleared
+    const keep = value.pickupTime && !(sameDay(value.pickup, value.date) && slotMinutes(value.pickupTime) <= slotMinutes(time));
+    onChange({ ...value, time, pickupTime: keep ? value.pickupTime : null });
+  }
+
+  // Pick-up
+  const firstPickup = value.date ? firstPickupDay(value.date, minDays) : null;
+  const lastPickup = value.date ? addDays(value.date, MAX_PICKUP_AFTER) : null;
+  const pickupDayOff = (d) => !value.date || d.getDay() === 0 || d < firstPickup || d > lastPickup;
+  function pickupTimeOff(slot) {
+    if (sameDay(value.pickup, value.date) && value.time && slotMinutes(slot) <= slotMinutes(value.time)) return "Too early";
+    if (sameDay(value.pickup, now) && slotMinutes(slot) <= nowMinutes) return "Passed";
+    return null;
+  }
+  const pickupReady = Boolean(value.date && value.time);
+
+  return (
+    <div className="sp-root" style={{ display: "flex", flexDirection: "column", gap: "1.75rem" }}>
+      <DayTimePicker
+        compact={compact}
+        icon="calendar"
+        title="Drop-off"
+        hint="When you'll bring your racket in."
+        day={value.date}
+        time={value.time}
+        dayOff={dropOffDayOff}
+        timeOff={dropOffTimeOff}
+        onDay={pickDropOffDay}
+        onTime={pickDropOffTime}
+        emptyText="Pick a date to see available times"
+        legend={`Full (${SLOT_CAPACITY} jobs) or passed`}
+      />
+
+      <div style={{ borderTop: `1px dashed ${T.line}` }} />
+
+      {pickupReady ? (
+        <DayTimePicker
+          key={isoDay(value.date)}
+          compact={compact}
+          icon="bag"
+          title="Pick-up"
+          hint={
+            minDays > 0
+              ? `This repair takes about ${minDays} day${minDays === 1 ? "" : "s"}, so the earliest pick-up is ${longDay(firstPickup)}.`
+              : "When you'll collect it. Same day is fine, after your drop-off time."
+          }
+          day={value.pickup}
+          time={value.pickupTime}
+          dayOff={pickupDayOff}
+          timeOff={pickupTimeOff}
+          onDay={(pickup) => onChange({ ...value, pickup, pickupTime: null })}
+          onTime={(pickupTime) => onChange({ ...value, pickupTime })}
+          emptyText="Pick a day to see collection times"
+          legend="Too early or passed"
+        />
+      ) : (
+        <SectionTitle icon="bag" title="Pick-up" hint="Choose your drop-off date and time first." />
+      )}
+
+      <style>{SCHEDULE_CSS}</style>
+    </div>
+  );
+}
+
+function SectionTitle({ icon, title, hint }) {
+  return (
+    <div>
+      <p style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 16, fontWeight: 700, color: T.ink, margin: 0 }}>
+        <Icon name={icon} size={17} style={{ color: T.brand }} />
+        {title}
+      </p>
+      {hint && <p style={{ fontSize: 13, color: T.muted, margin: "4px 0 0" }}>{hint}</p>}
+    </div>
+  );
+}
+
+// One calendar + its time slots. dayOff(date) → true when the day can't be chosen; timeOff(slot) → a reason
+// ("Full", "Passed"…), "loading", or null when the time can be chosen.
+function DayTimePicker({ compact, icon, title, hint, day, time, dayOff, timeOff, onDay, onTime, emptyText, legend }) {
+  const today = new Date();
+  const [viewYear, setViewYear] = useState(day?.getFullYear() ?? today.getFullYear());
+  const [viewMonth, setViewMonth] = useState(day?.getMonth() ?? today.getMonth());
 
   function changeMonth(delta) {
     const d = new Date(viewYear, viewMonth + delta, 1);
@@ -91,10 +184,11 @@ export default function SchedulePicker({ kind = "stringing", minDays = 0, value,
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
   const cells = [];
   for (let i = 0; i < startWeekday; i++) cells.push(null);
-  for (let day = 1; day <= daysInMonth; day++) cells.push(new Date(viewYear, viewMonth, day));
+  for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(viewYear, viewMonth, d));
 
   return (
-    <div className="sp-root" style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <SectionTitle icon={icon} title={title} hint={hint} />
       <div className="sp-schedule" style={{ display: "grid", gridTemplateColumns: compact ? "1fr" : "minmax(0, 1.1fr) minmax(0, 1fr)", gap: "1.75rem" }}>
         {/* Calendar */}
         <div>
@@ -103,10 +197,10 @@ export default function SchedulePicker({ kind = "stringing", minDays = 0, value,
               {MONTH_NAMES[viewMonth]} {viewYear}
             </span>
             <div style={{ display: "flex", gap: 6 }}>
-              <button type="button" className="sp-nav" onClick={() => changeMonth(-1)} style={navArrowStyle} aria-label="Previous month">
+              <button type="button" className="sp-nav" onClick={() => changeMonth(-1)} style={navArrowStyle} aria-label={`${title}: previous month`}>
                 <Icon name="chevronLeft" size={16} />
               </button>
-              <button type="button" className="sp-nav" onClick={() => changeMonth(1)} style={navArrowStyle} aria-label="Next month">
+              <button type="button" className="sp-nav" onClick={() => changeMonth(1)} style={navArrowStyle} aria-label={`${title}: next month`}>
                 <Icon name="chevronRight" size={16} />
               </button>
             </div>
@@ -122,18 +216,18 @@ export default function SchedulePicker({ kind = "stringing", minDays = 0, value,
             {cells.map((date, idx) => {
               if (!date) return <div key={idx} />;
               const isSunday = date.getDay() === 0;
-              const disabled = isSunday || date < todayMidnight || date > lastDay;
-              const selected = value.date?.toDateString() === date.toDateString();
-              const isToday = date.toDateString() === today.toDateString();
+              const disabled = dayOff(date);
+              const selected = sameDay(day, date);
+              const isToday = sameDay(date, today);
               return (
                 <button
                   key={idx}
                   type="button"
                   className="sp-day"
                   aria-pressed={selected}
-                  aria-label={date.toDateString()}
+                  aria-label={`${title} ${date.toDateString()}`}
                   disabled={disabled}
-                  onClick={() => pickDate(date)}
+                  onClick={() => onDay(date)}
                   style={{
                     position: "relative",
                     height: 40,
@@ -168,15 +262,13 @@ export default function SchedulePicker({ kind = "stringing", minDays = 0, value,
           </div>
         </div>
 
-        {/* Drop-off times */}
+        {/* Times */}
         <div>
-          <p style={{ fontSize: 15, fontWeight: 600, color: T.ink, margin: "0 0 12px", lineHeight: "28px" }}>
-            {value.date ? `Drop-off · ${value.date.toLocaleDateString("en-MY", { weekday: "long", day: "numeric", month: "long" })}` : "Drop-off time"}
-          </p>
-          {!value.date ? (
+          <p style={{ fontSize: 15, fontWeight: 600, color: T.ink, margin: "0 0 12px", lineHeight: "28px" }}>{day ? `${title} · ${longDay(day)}` : `${title} time`}</p>
+          {!day ? (
             <div style={emptyBox}>
               <Icon name="calendar" size={26} style={{ color: T.faint }} />
-              Pick a date to see available times
+              {emptyText}
             </div>
           ) : (
             <>
@@ -185,17 +277,18 @@ export default function SchedulePicker({ kind = "stringing", minDays = 0, value,
                   <p style={{ ...eyebrowStyle, marginBottom: 8 }}>{group.label}</p>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(92px, 1fr))", gap: 8 }}>
                     {group.slots.map((slot) => {
-                      const passed = value.date.toDateString() === today.toDateString() && slotMinutes(slot) <= today.getHours() * 60 + today.getMinutes();
-                      const off = slotsLoading || passed || fullSlots.includes(slot);
-                      const active = value.time === slot;
+                      const reason = timeOff(slot);
+                      const off = Boolean(reason);
+                      const active = time === slot;
                       return (
                         <button
                           key={slot}
                           type="button"
                           className="sp-slot"
                           aria-pressed={active}
+                          aria-label={`${title} ${slot}`}
                           disabled={off}
-                          onClick={() => onChange({ ...value, time: slot })}
+                          onClick={() => onTime(slot)}
                           style={{
                             background: off ? T.subtle : active ? T.brand : T.surface,
                             color: off ? T.faint : active ? "#fff" : T.text,
@@ -208,7 +301,7 @@ export default function SchedulePicker({ kind = "stringing", minDays = 0, value,
                           }}
                         >
                           <span style={{ textDecoration: off ? "line-through" : "none" }}>{slot}</span>
-                          {off && !slotsLoading && <span style={{ display: "block", fontSize: 10, marginTop: 1 }}>{passed ? "Passed" : "Full"}</span>}
+                          {off && reason !== "loading" && <span style={{ display: "block", fontSize: 10, marginTop: 1 }}>{reason}</span>}
                         </button>
                       );
                     })}
@@ -218,57 +311,12 @@ export default function SchedulePicker({ kind = "stringing", minDays = 0, value,
               <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 12, color: T.muted, marginTop: 4 }}>
                 <LegendDot color={T.surface} border={T.lineStrong} label="Available" />
                 <LegendDot color={T.brand} border={T.brand} label="Selected" />
-                <LegendDot color={T.subtle} border={T.line} label={`Full (${SLOT_CAPACITY} jobs) or passed`} />
+                <LegendDot color={T.subtle} border={T.line} label={legend} />
               </div>
             </>
           )}
         </div>
       </div>
-
-      {/* Pick-up day */}
-      <div>
-        <p style={{ fontSize: 15, fontWeight: 600, color: T.ink, margin: "0 0 4px" }}>Pick-up date</p>
-        <p style={{ fontSize: 13, color: T.muted, margin: "0 0 10px" }}>
-          {minDays > 0
-            ? `This repair takes about ${minDays} day${minDays === 1 ? "" : "s"}. Collect any time between 11 AM and 7 PM.`
-            : "Same day is fine. Collect any time between 11 AM and 7 PM."}
-        </p>
-        {!value.date ? (
-          <p style={{ fontSize: 13, color: T.faint, margin: 0 }}>Choose a drop-off date first.</p>
-        ) : (
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {pickupOptions(value.date, minDays).map((d) => {
-              const active = value.pickup?.toDateString() === d.toDateString();
-              return (
-                <button
-                  key={d.toDateString()}
-                  type="button"
-                  className="sp-slot"
-                  aria-pressed={active}
-                  onClick={() => onChange({ ...value, pickup: d })}
-                  style={{
-                    minWidth: 78,
-                    background: active ? T.brand : T.surface,
-                    color: active ? "#fff" : T.text,
-                    border: `1.5px solid ${active ? T.brand : T.line}`,
-                    borderRadius: 10,
-                    padding: "8px 10px",
-                    cursor: "pointer",
-                    textAlign: "center",
-                  }}
-                >
-                  <span style={{ display: "block", fontSize: 11, opacity: 0.8 }}>
-                    {d.toDateString() === value.date.toDateString() ? "Same day" : d.toLocaleDateString("en-GB", { weekday: "short" })}
-                  </span>
-                  <span style={{ display: "block", fontSize: 14, fontWeight: 600 }}>{d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      <style>{SCHEDULE_CSS}</style>
     </div>
   );
 }

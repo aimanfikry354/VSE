@@ -15,7 +15,7 @@ import multer from "multer";
 import { logActivity, pool, withTransaction } from "../db.js";
 import { HttpError, email, isoDate, money, newPassword, positiveInt, requireAuth, requireRole, route, text } from "../lib/http.js";
 import { brandSlug } from "../../src/data/catalog.js";
-import { MAX_PRODUCT_PHOTOS } from "../../src/constants.js";
+import { BOOKING_SLOTS, MAX_PRODUCT_PHOTOS } from "../../src/constants.js";
 import { STRING_SPORTS, isFinished, isRepairService, loadBookings, loadStrings, nextStatus, notifyCustomer, refundBooking } from "../lib/bookings.js";
 import { loadOrders, notifyOrderCustomer, randomTracking } from "../lib/orders.js";
 import { awardPoints } from "../lib/points.js";
@@ -168,11 +168,13 @@ router.post(
   })
 );
 
-// body: { pickupDate, note? } — when the workshop is busy or a part is late
+// body: { pickupDate, pickupTime?, note? } — when the workshop is busy or a part is late
 router.post(
   "/bookings/:code/pickup",
   route(async (req, res) => {
     const pickup = isoDate(req.body.pickupDate, "Pick-up date");
+    const pickupTime = text(req.body.pickupTime, "Pick-up time", { max: 10, optional: true });
+    if (pickupTime && !BOOKING_SLOTS.includes(pickupTime)) throw new HttpError(400, "Choose one of the listed pick-up times.");
     const note = text(req.body.note, "Note", { max: 255, optional: true });
     if (new Date(`${pickup}T12:00:00`).getDay() === 0) throw new HttpError(400, "The shop is closed on Sundays.");
     let sendEmail;
@@ -181,15 +183,15 @@ router.post(
       if (!b) throw new HttpError(404, "Booking not found.");
       if (!["Booked", "Received", "In progress", "Ready"].includes(b.status)) throw new HttpError(409, "Only booked jobs that aren't collected yet have a pick-up date.");
       if (pickup < b.slot_date) throw new HttpError(400, "Pick-up can't be before the drop-off date.");
-      if (pickup === b.pickup_date) throw new HttpError(400, "That's already the pick-up date.");
-      await db.query("UPDATE bookings SET pickup_date = ? WHERE id = ?", [pickup, b.id]);
+      if (pickup === b.pickup_date && (pickupTime || null) === b.pickup_time) throw new HttpError(400, "That's already the pick-up time.");
+      await db.query("UPDATE bookings SET pickup_date = ?, pickup_time = ? WHERE id = ?", [pickup, pickupTime, b.id]);
       await db.query("INSERT INTO booking_status_history (booking_id, status, note, changed_by) VALUES (?, 'Pick-up changed', ?, ?)", [
         b.id,
-        [`Pick-up ${pickup}`, note].filter(Boolean).join(" — "),
+        [`Pick-up ${pickup}${pickupTime ? ` ${pickupTime}` : ""}`, note].filter(Boolean).join(" — "),
         req.user.id,
       ]);
-      await logActivity(db, req.user.id, "Booking", `${b.booking_code}: pick-up date ${b.pickup_date || "none"} → ${pickup}`);
-      sendEmail = await notifyCustomer(db, { ...b, pickup_date: pickup }, "Pick-up changed", note);
+      await logActivity(db, req.user.id, "Booking", `${b.booking_code}: pick-up ${[b.pickup_date, b.pickup_time].filter(Boolean).join(" ") || "none"} → ${[pickup, pickupTime].filter(Boolean).join(" ")}`);
+      sendEmail = await notifyCustomer(db, { ...b, pickup_date: pickup, pickup_time: pickupTime }, "Pick-up changed", note);
     });
     sendEmail();
     res.json({ ok: true });

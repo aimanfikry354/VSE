@@ -241,6 +241,7 @@ CREATE TABLE bookings (
   slot_date     DATE         NULL,             -- drop-off; NULL while a repair waits for its quote
   slot_time     VARCHAR(10)  NULL,             -- "11:00 AM" … "7:00 PM"
   pickup_date   DATE         NULL,             -- when the customer plans to collect (staff can move it)
+  pickup_time   VARCHAR(10)  NULL,             -- collection time (one of BOOKING_SLOTS); NULL on older bookings
   quote_amount  DECIMAL(10, 2) NULL,           -- repair price sent by staff
   quote_days    TINYINT UNSIGNED NULL,         -- working days the repair needs
   quote_note    VARCHAR(255) NULL,
