@@ -24,7 +24,7 @@ export const COLORS = {
 // Stringing: `fee` is the labour per racket, and the chosen string's price (string_options.price) is added on top.
 // For repairs `fee` is only the "from" price, as staff quote each job from its photos.
 export const SERVICES = [
-  { id: "stringing", label: "Add String", icon: "string", fee: 15.0, desc: "Labour + your chosen string", unit: "racket" },
+  { id: "stringing", label: "Add String", icon: "string", fee: 10.0, desc: "Labour + your chosen string", unit: "racket" },
   { id: "racketRepair", label: "Repair Badminton Racket", icon: "racket", fee: 15.0, desc: "Frame, grommet, handle", unit: "racket" },
   { id: "shoesRepair", label: "Repair Badminton Shoes", icon: "shoe", fee: 20.0, desc: "Sole, stitching, insole", unit: "pair" },
   { id: "tennisRepair", label: "Repair Tennis Racket", icon: "tennis", fee: 20.0, desc: "Frame, grommet, grip", unit: "racket" },
