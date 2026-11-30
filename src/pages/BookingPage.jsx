@@ -67,13 +67,32 @@ const PHOTO_HINTS = {
   tennisRepair: "Show the whole racket and a close-up of the damaged area from 2 sides.",
 };
 
-// Tensions per sport (badminton values match the racket quiz links: ?string=…&tension=…). The strings
-// themselves are managed by staff and loaded from the API.
-const TENSIONS = {
-  Badminton: ["20 lbs", "22 lbs", "24 lbs", "26 lbs", "28 lbs", "30 lbs", "32 lbs"],
-  Tennis: ["44 lbs", "48 lbs", "50 lbs", "52 lbs", "54 lbs", "56 lbs", "58 lbs"],
+// Tension guide per sport: each level offers its own tensions (badminton covers the racket quiz's even values
+// 20–30 lbs, so ?string=…&tension=… links still match). The strings themselves are managed by staff and loaded
+// from the API.
+const lbs = (from, to, step = 1) => Array.from({ length: (to - from) / step + 1 }, (_, i) => `${from + i * step} lbs`);
+const TENSION_GUIDE = {
+  Badminton: {
+    levels: [
+      { level: "Beginner", values: lbs(20, 22), benefit: "Easier to get power and a big rebound" },
+      { level: "Beginner – Intermediate", values: lbs(23, 24), benefit: "A balance of power and control" },
+      { level: "Intermediate", values: lbs(25, 26), benefit: "Better control, suits an attacking game", recommended: true },
+      { level: "Advanced", values: lbs(27, 28), benefit: "More precise once your strokes are consistent" },
+      { level: "Professional / Advanced", values: lbs(29, 30), benefit: "Needs good technique and accurate hitting" },
+    ],
+    tip: "24–26 lbs is a good starting point for intermediate players.",
+  },
+  Tennis: {
+    levels: [
+      { level: "Beginner", values: lbs(44, 48, 2), benefit: "More power and a softer, arm-friendly feel" },
+      { level: "Intermediate", values: lbs(50, 54, 2), benefit: "A balance of power and control", recommended: true },
+      { level: "Advanced", values: lbs(56, 58, 2), benefit: "More control for fast, full swings" },
+    ],
+    tip: "50–54 lbs suits most club players.",
+  },
 };
-const TENSION_HINT = { Badminton: "Not sure? 24–26 lbs suits most club players.", Tennis: "Not sure? 50–54 lbs suits most club players." };
+const TENSIONS = Object.fromEntries(Object.entries(TENSION_GUIDE).map(([sport, g]) => [sport, g.levels.flatMap((l) => l.values)]));
+const rangeLabel = (values) => (values.length > 1 ? `${parseInt(values[0], 10)}–${values.at(-1)}` : values[0]);
 
 const STEPS = {
   stringing: ["Service", "String", "Drop-off & pick-up", "Pay", "Booked"],
@@ -722,15 +741,15 @@ export default function BookingPage() {
           </div>
         </Section>
 
-        <Section step={2} title="String & tension" hint={TENSION_HINT[sport]}>
-          <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+        <Section step={2} title="String & tension" hint="Pick a string, then the tension that suits your level.">
+          <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
             {presetString && stringOk && stringType === presetString && tension === presetTension && (
               <Callout tone="info" icon="sparkles" title="Pre-filled from your racket recommendation">
                 You can still change the string or tension below.
               </Callout>
             )}
             <div>
-              <span style={labelStyle}>String type</span>
+              <span style={labelStyle}>String</span>
               {stringsError ? (
                 <Callout tone="danger" icon="alert">{stringsError}</Callout>
               ) : strings === null ? (
@@ -740,12 +759,9 @@ export default function BookingPage() {
                   No {sport.toLowerCase()} strings are on offer right now. Please call the shop.
                 </Callout>
               ) : (
-                <div style={chipRow}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 10 }}>
                   {sportStrings.map((s) => (
-                    <Chip key={s.id} selected={s.available && stringType === s.name} disabled={!s.available} onClick={() => setStringType(s.name)}>
-                      {s.name}
-                      {!s.available && <span style={{ fontSize: 11, fontWeight: 600 }}>· Out of stock</span>}
-                    </Chip>
+                    <StringCard key={s.id} name={s.name} available={s.available} selected={s.available && stringType === s.name} onClick={() => setStringType(s.name)} />
                   ))}
                 </div>
               )}
@@ -757,16 +773,7 @@ export default function BookingPage() {
                 </div>
               )}
             </div>
-            <div>
-              <span style={labelStyle}>Tension</span>
-              <div style={chipRow}>
-                {TENSIONS[sport].map((t) => (
-                  <Chip key={t} selected={tension === t} onClick={() => setTension(t)}>
-                    {t}
-                  </Chip>
-                ))}
-              </div>
-            </div>
+            <TensionGuide sport={sport} value={tension} onChange={setTension} />
             <Field
               multiline
               rows={2}
@@ -1099,6 +1106,132 @@ function NextStep({ n, done, title, text }) {
   );
 }
 
+// A string to choose: a card with its stock status (out-of-stock strings can't be picked)
+function StringCard({ name, available, selected, onClick }) {
+  return (
+    <button
+      type="button"
+      className="bk-string"
+      aria-pressed={selected}
+      disabled={!available}
+      onClick={onClick}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        padding: "11px 12px",
+        textAlign: "left",
+        borderRadius: 12,
+        border: `1.5px solid ${selected ? T.brand : T.line}`,
+        background: selected ? T.brandSoft : available ? T.surface : T.subtle,
+        boxShadow: selected ? `0 0 0 3px ${T.brandRing}` : "none",
+        cursor: available ? "pointer" : "not-allowed",
+        transition: "border-color .12s ease, background .12s ease",
+      }}
+    >
+      <span
+        style={{
+          width: 34,
+          height: 34,
+          borderRadius: 10,
+          flexShrink: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: selected ? T.brand : T.brandSoft,
+          color: selected ? "#fff" : available ? T.brand : T.faint,
+        }}
+      >
+        <Icon name={selected ? "check" : "string"} size={17} strokeWidth={selected ? 2.5 : 1.75} />
+      </span>
+      <span style={{ minWidth: 0 }}>
+        <span style={{ display: "block", fontSize: 14, fontWeight: 600, color: available ? T.ink : T.faint }}>{name}</span>
+        <span style={{ display: "block", fontSize: 12, marginTop: 1, color: available ? T.success : T.faint }}>{available ? "In stock" : "Out of stock"}</span>
+      </span>
+    </button>
+  );
+}
+
+// Tension by playing level: each row is a level from the guide with its tensions to pick from
+function TensionGuide({ sport, value, onChange }) {
+  const guide = TENSION_GUIDE[sport];
+  return (
+    <div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap", marginBottom: 8 }}>
+        <span style={{ ...labelStyle, marginBottom: 0 }}>Tension</span>
+        <span style={{ fontSize: 12, color: T.muted }}>Lower = more power · higher = more control</span>
+      </div>
+      <div role="group" aria-label="Tension guide" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {guide.levels.map((l) => {
+          const active = l.values.includes(value);
+          return (
+            <div
+              key={l.level}
+              className="bk-tension-row"
+              data-active={active}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "minmax(150px, 0.9fr) minmax(0, 1.3fr) auto",
+                alignItems: "center",
+                gap: 14,
+                padding: "11px 14px",
+                borderRadius: 12,
+                border: `1.5px solid ${active ? T.brand : T.line}`,
+                background: active ? T.brandSoft : T.surface,
+              }}
+            >
+              <div>
+                <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: T.ink }}>{rangeLabel(l.values)}</p>
+                <p style={{ margin: "2px 0 0", fontSize: 12, fontWeight: 600, color: T.brand, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  {l.level}
+                  {l.recommended && (
+                    <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", color: T.success, background: T.successSoft, borderRadius: 999, padding: "2px 7px" }}>
+                      Recommended
+                    </span>
+                  )}
+                </p>
+              </div>
+              <p style={{ margin: 0, fontSize: 13, color: T.text, lineHeight: 1.45 }}>{l.benefit}</p>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {l.values.map((t) => {
+                  const on = value === t;
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      className="bk-lbs"
+                      aria-pressed={on}
+                      aria-label={`${t} (${l.level})`}
+                      onClick={() => onChange(t)}
+                      style={{
+                        minWidth: 64,
+                        padding: "7px 10px",
+                        borderRadius: 999,
+                        border: `1.5px solid ${on ? T.brand : T.line}`,
+                        background: on ? T.brand : T.surface,
+                        color: on ? "#fff" : T.text,
+                        fontSize: 13,
+                        fontWeight: on ? 700 : 500,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {t}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <p style={{ display: "flex", alignItems: "center", gap: 6, margin: "10px 0 0", fontSize: 13, color: T.muted }}>
+        <Icon name="info" size={15} style={{ color: T.brand, flexShrink: 0 }} />
+        Not sure? {guide.tip}
+      </p>
+    </div>
+  );
+}
+
 function Section({ step, title, hint, children }) {
   return (
     <section style={{ ...cardStyle, padding: "1.5rem" }}>
@@ -1267,6 +1400,13 @@ const BOOKING_CSS = `
   .bk-btn-primary:not(:disabled):active { transform: translateY(1px); }
   .bk-btn-secondary:hover { background: ${T.subtle} !important; color: ${T.ink} !important; }
   .bk-drop:hover { border-color: ${T.brand} !important; }
+  .bk-string[aria-pressed="false"]:not(:disabled):hover { border-color: ${T.brand} !important; }
+  .bk-lbs[aria-pressed="false"]:hover { border-color: ${T.brand} !important; color: ${T.brand} !important; }
+  .bk-tension-row { transition: border-color .12s ease, background .12s ease; }
+  .bk-tension-row[data-active="false"]:hover { border-color: ${T.lineStrong} !important; }
+  @media (max-width: 640px) {
+    .bk-tension-row { grid-template-columns: 1fr !important; gap: 8px !important; }
+  }
 
   .bk-fade { animation: bk-fade 0.3s ease both; }
   .bk-pop { animation: bk-pop 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25) both; }

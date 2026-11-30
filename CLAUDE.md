@@ -173,7 +173,7 @@ There is no test framework configured.
   - Weighted scoring in `scoreRacket()`: each criterion awards up to `max` points, and the match % is the share of all points.
   - To add a question, add it to `QUIZ_STEPS` and give it a criterion in `scoreRacket()`.
 - **Cross-page URL params:**
-  - `/booking?service=stringing&string=…&tension=…` pre-fills the booking form (`service` can be any `SERVICES` id; repairs open the repair path). The string must be an available one in `string_options` (otherwise the page shows a warning); the tension must match `TENSIONS` in `BookingPage`. The booking page loads `/bookings/strings` on open and again on focus / tab shown.
+  - `/booking?service=stringing&string=…&tension=…` pre-fills the booking form (`service` can be any `SERVICES` id; repairs open the repair path). The string must be an available one in `string_options` (otherwise the page shows a warning); the tension must match `TENSIONS` in `BookingPage` (built from `TENSION_GUIDE`: the levels, their tensions, benefit and tip per sport, shown by `<TensionGuide>`; strings are `<StringCard>`s). The booking page loads `/bookings/strings` on open and again on focus / tab shown.
   - `/products?search=…&sport=…&category=…&brand=…` pre-fills the shop filters.
   - `/account?mode=register&next=/path` opens registration and returns afterwards (only same-site paths, never `/admin` for customers).
 - **Use-case references:** comments such as `UC-1 Normal Flow` / `Exception E.1` tie code to the project's use-case specification. Keep them when editing those flows.
