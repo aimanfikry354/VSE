@@ -21,7 +21,7 @@ import { T, TONES, cardStyle, eyebrowStyle, primaryButton, secondaryButton } fro
 import Icon from "../components/Icon";
 import SchedulePicker from "../components/SchedulePicker";
 import { TicketModal } from "../components/BookingTicket";
-import { Callout, Chip, Field, IconBadge, Stepper } from "../components/ui";
+import { Callout, Chip, Field, IconBadge } from "../components/ui";
 import StripePayment from "../payments/StripePayment";
 import { startPayment } from "../payments/stripeClient";
 import { usePaymentsEnabled } from "../payments/usePayments";
@@ -99,10 +99,6 @@ const TENSION_GUIDE = {
 const TENSIONS = Object.fromEntries(Object.entries(TENSION_GUIDE).map(([sport, g]) => [sport, g.levels.flatMap((l) => l.values)]));
 const rangeLabel = (values) => (values.length > 1 ? `${parseInt(values[0], 10)}–${values.at(-1)}` : values[0]);
 
-const STEPS = {
-  stringing: ["Service", "String", "Drop-off & pick-up", "Pay", "Booked"],
-  repair: ["Service", "Photos", "Price from the shop", "Book a date"],
-};
 
 const fmtDay = (d, opts = { weekday: "short", day: "numeric", month: "short" }) => d.toLocaleDateString("en-MY", opts);
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -218,13 +214,6 @@ export default function BookingPage() {
   const scheduleOk = scheduleReady(schedule);
   const paymentsOff = !isRepair && paymentsEnabled === false;
   const canSubmit = isRepair ? detailsOk : detailsOk && scheduleOk && !paymentsOff;
-
-  // Which step of the progress bar is active
-  let currentStep;
-  if (stage === "confirmed") currentStep = isRepair ? 2 : STEPS.stringing.length;
-  else if (stage === "pay") currentStep = 3;
-  else if (!detailsOk) currentStep = 1;
-  else currentStep = isRepair ? 1 : 2;
 
   // Rows that describe the job (used in the summary and the ticket)
   function detailRows() {
@@ -1103,7 +1092,7 @@ export default function BookingPage() {
               display: "flex",
               alignItems: "center",
               gap: 8,
-              margin: "0 0 0.75rem",
+              margin: 0,
               padding: "7px 12px",
               borderRadius: 10,
               background: TONES.info.bg,
@@ -1119,9 +1108,6 @@ export default function BookingPage() {
             </span>
           </p>
         )}
-        <div style={{ ...cardStyle, padding: "1rem 1.25rem" }}>
-          <Stepper steps={STEPS[mode]} current={currentStep} />
-        </div>
       </header>
 
       <div key={`${stage}-${mode}`} className="bk-fade">
