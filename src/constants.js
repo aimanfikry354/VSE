@@ -72,6 +72,11 @@ export const BOOKING_ENDED = ["Collected", "Cancelled", "Not repairable", "Decli
 
 export const isRepairService = (serviceId) => serviceId !== "stringing";
 
+// Missed drop-off (stringing): the labour (SERVICES stringing fee per racket) is kept because the hour was held for
+// the customer; staff cancel the booking as a no-show and refund the rest (the strings and any pick-up fee).
+export const noShowKept = (rackets, paid) => Math.min(Number(paid) || 0, SERVICES.find((s) => s.id === "stringing").fee * (rackets || 1));
+export const noShowRefund = (rackets, paid) => Math.max(0, Math.round(((Number(paid) || 0) - noShowKept(rackets, paid)) * 100) / 100);
+
 // A repair with a fixed time (SERVICES `duration`, e.g. "1–3 months"): no pick-up date, the shop notifies the customer
 export const fixedRepairTime = (serviceId) => SERVICES.find((s) => s.id === serviceId)?.duration ?? null;
 // How long a repair takes, as text: the fixed time, else the days staff gave with the price

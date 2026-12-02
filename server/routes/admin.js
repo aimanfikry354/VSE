@@ -16,7 +16,7 @@ import { logActivity, pool, withTransaction } from "../db.js";
 import { HttpError, email, isoDate, money, newPassword, positiveInt, requireAuth, requireRole, route, text } from "../lib/http.js";
 import { brandSlug } from "../../src/data/catalog.js";
 import { BOOKING_SLOTS, MAX_PRODUCT_PHOTOS, fixedRepairTime, repairTimeText } from "../../src/constants.js";
-import { STRING_SPORTS, isFinished, isRepairService, loadBookings, loadStrings, nextStatus, notifyCustomer, refundBooking } from "../lib/bookings.js";
+import { STRING_SPORTS, isFinished, isRepairService, loadBookings, loadStrings, nextStatus, noShowBooking, notifyCustomer, refundBooking } from "../lib/bookings.js";
 import { loadOrders, notifyOrderCustomer, randomTracking } from "../lib/orders.js";
 import { awardPoints } from "../lib/points.js";
 import { MAX_REVIEW_POINTS } from "../../src/constants.js";
@@ -234,6 +234,28 @@ router.post(
     });
     sendEmail();
     res.json({ ok: true });
+  })
+);
+
+// Missed drop-off (stringing still Booked after its drop-off time): cancel it as a no-show, keep the labour and
+// refund the strings + pick-up fee. body: { note? }
+router.post(
+  "/bookings/:code/no-show",
+  route(async (req, res) => {
+    const note = text(req.body.note, "Note", { max: 255, optional: true });
+    let sendEmail;
+    let result;
+    await withTransaction(async (db) => {
+      const [[b]] = await db.query("SELECT * FROM bookings WHERE booking_code = ? FOR UPDATE", [req.params.code]);
+      if (!b) throw new HttpError(404, "Booking not found.");
+      result = await noShowBooking(db, b);
+      const historyNote = [`No-show · ${rm(result.kept)} labour kept${result.refunded > 0 ? ` · ${rm(result.refunded)} refunded` : ""}`, note].filter(Boolean).join(" — ");
+      await db.query("INSERT INTO booking_status_history (booking_id, status, note, changed_by) VALUES (?, 'Cancelled', ?, ?)", [b.id, historyNote, req.user.id]);
+      await logActivity(db, req.user.id, "Booking", `${b.booking_code}: Booked → Cancelled — ${historyNote}`);
+      sendEmail = await notifyCustomer(db, b, "Cancelled", note);
+    });
+    sendEmail();
+    res.json(result);
   })
 );
 

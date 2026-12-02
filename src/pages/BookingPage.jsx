@@ -497,7 +497,14 @@ export default function BookingPage() {
         <div style={{ ...cardStyle, padding: "1.5rem 1.75rem", order: 1 }}>
           <p style={{ ...eyebrowStyle, color: T.brand }}>Last step</p>
           <h2 style={{ fontSize: 22, fontWeight: 700, color: T.ink, margin: "6px 0 4px" }}>Pay for your stringing</h2>
-          <p style={{ fontSize: 14, color: T.muted, margin: "0 0 1.25rem" }}>Your time is checked. It&apos;s booked as soon as the payment goes through.</p>
+          <p style={{ fontSize: 14, color: T.muted, margin: "0 0 1rem" }}>Your time is checked. It&apos;s booked as soon as the payment goes through.</p>
+          <div className="bk-noshow-pay" style={{ marginBottom: "1.25rem" }}>
+            <Callout tone="warning" icon="alert" title="Please come at your drop-off time">
+              If you don&apos;t bring your {rackets > 1 ? "rackets" : "racket"} in on {fmtDay(schedule.date)} at {schedule.time}, the {rm(STRINGING.fee * rackets)} labour
+              {rackets > 1 ? ` (${rackets} × ${rm(STRINGING.fee)})` : ""} is kept because the hour is held for you. We then cancel the booking and refund the other{" "}
+              {rm(Math.max(0, Number(payIntent.amount) - STRINGING.fee * rackets))} (string{pickupPrice > 0 ? " and pick-up" : ""}).
+            </Callout>
+          </div>
           <StripePayment
             intent={payIntent}
             onPaid={(result) => booked(result.booking)}
@@ -1112,6 +1119,29 @@ export default function BookingPage() {
             <Icon name="info" size={15} style={{ flexShrink: 0 }} />
             <span>
               <strong>Max {SLOT_CAPACITY} rackets per drop-off hour</strong>, one customer per hour. 3 or more? Book another hour.
+            </span>
+          </p>
+        )}
+        {stage === "form" && (
+          <p
+            className="bk-hour-note bk-noshow-note"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              margin: "8px 0 0",
+              padding: "7px 12px",
+              borderRadius: 10,
+              background: TONES.warning.bg,
+              border: `1px solid ${TONES.warning.border}`,
+              color: TONES.warning.color,
+              fontSize: 13,
+              lineHeight: 1.4,
+            }}
+          >
+            <Icon name="alert" size={15} style={{ flexShrink: 0 }} />
+            <span>
+              <strong>Missed your stringing drop-off?</strong> The {rm(STRINGING.fee)} labour per racket is kept, as the hour was held for you. We cancel the booking and refund the string price.
             </span>
           </p>
         )}

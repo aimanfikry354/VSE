@@ -14,6 +14,8 @@ import {
   STRING_SPORTS,
   fixedRepairTime,
   isRepairService,
+  noShowKept,
+  noShowRefund,
   pickupFee,
   repairTimeText,
   sameDayPickupTime,
@@ -232,8 +234,34 @@ export async function acceptQuote(db, b, schedule, payment, userId) {
 export async function refundBooking(db, b) {
   if (!(Number(b.paid_online) > 0) || b.payment_status === "Refunded") return false;
   await refundPayment(b.payment_ref, `refund-booking-${b.id}`);
-  await db.query("UPDATE bookings SET payment_status = 'Refunded', refunded_at = NOW() WHERE id = ?", [b.id]);
+  await db.query("UPDATE bookings SET payment_status = 'Refunded', refunded_at = NOW(), refund_amount = paid_online WHERE id = ?", [b.id]);
   return true;
+}
+
+// Has the booked drop-off time gone by? (a missed drop-off can then be marked as a no-show)
+export function dropOffPassed(b) {
+  if (!b.slot_date || !b.slot_time) return false;
+  const now = localNow();
+  return b.slot_date < now.date || (b.slot_date === now.date && slotMinutes(b.slot_time) <= now.minutes);
+}
+
+// The customer didn't bring their stringing in (status Booked, drop-off time passed): cancel it as a no-show,
+// keep the labour (noShowKept) and refund the rest through Stripe, in the caller's transaction (rolled back if
+// Stripe refuses). Returns { kept, refunded }.
+export async function noShowBooking(db, b) {
+  if (b.service !== "stringing") throw new HttpError(400, "Only stringing bookings can be marked as a no-show.");
+  if (b.status !== "Booked") throw new HttpError(409, `This booking is ${b.status.toLowerCase()}, so it isn't a no-show.`);
+  if (!dropOffPassed(b)) throw new HttpError(409, "The drop-off time hasn't passed yet.");
+  const paid = b.payment_status === "Paid" ? Number(b.paid_online || 0) : 0;
+  const kept = noShowKept(units(b), paid);
+  const refunded = noShowRefund(units(b), paid);
+  if (refunded > 0) await refundPayment(b.payment_ref, `noshow-booking-${b.id}`, refunded);
+  await db.query(
+    `UPDATE bookings SET status = 'Cancelled', no_show = 1${refunded > 0 ? ", payment_status = 'Refunded', refunded_at = NOW(), refund_amount = ?" : ""} WHERE id = ?`,
+    refunded > 0 ? [refunded, b.id] : [b.id]
+  );
+  Object.assign(b, { no_show: 1, refund_amount: refunded });
+  return { kept, refunded };
 }
 
 // What is still owed at the counter (an extra charge, or everything for a booking not paid online)
@@ -322,6 +350,13 @@ function messageFor(status, b) {
         message: `You collected your ${item} (${b.booking_code})${paid > 0 ? "" : ` and paid ${rm(total)}`}. See you on court!`,
       };
     case "Cancelled": {
+      if (b.no_show) {
+        const back = Number(b.refund_amount || 0);
+        return {
+          title: "Missed drop-off: booking cancelled",
+          message: `You didn't bring your ${item} in for ${b.booking_code} on ${fmtSlot(b.slot_date, b.slot_time)}, so it's cancelled. The ${rm(paid - back)} labour is kept (the hour was held for you)${back > 0 ? `; ${rm(back)} for the strings${Number(b.pickup_fee) > 0 ? " and pick-up" : ""} is being refunded (5-10 working days)` : ""}.`,
+        };
+      }
       const refund = paid > 0 ? ` Your ${rm(paid)} payment is being refunded; it usually reaches your card or bank within 5–10 working days.` : "";
       return {
         title: "Booking cancelled",
@@ -449,6 +484,9 @@ export async function loadBookings(db, { userId = null, code = null } = {}) {
     amountDue: b.status === "Collected" || b.status === "Cancelled" ? 0 : amountDue(b),
     paidAt: b.paid_at,
     refundedAt: b.refunded_at,
+    refundAmount: b.refund_amount === null || b.refund_amount === undefined ? null : Number(b.refund_amount),
+    noShow: Boolean(b.no_show),
+    dropOffPassed: dropOffPassed(b), // stringing still Booked after this → staff can mark a no-show
     createdAt: b.created_at,
     updatedAt: b.updated_at,
     photos: (photosBy[b.id] || []).map((p) => p.url),

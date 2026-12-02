@@ -290,6 +290,8 @@ CREATE TABLE bookings (
   card_last4    CHAR(4) NULL,
   paid_at       TIMESTAMP NULL,
   refunded_at   TIMESTAMP NULL,
+  refund_amount DECIMAL(10, 2) NULL,           -- what was refunded (all, or the rest after a no-show)
+  no_show       TINYINT(1) NOT NULL DEFAULT 0, -- stringing cancelled because the customer missed the drop-off
   created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_bookings_user FOREIGN KEY (user_id) REFERENCES users(id),

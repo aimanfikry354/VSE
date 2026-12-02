@@ -8,7 +8,7 @@ import { useState } from "react";
 import { T, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
 import { Badge, Button, Callout, Drawer, EmptyState, Field, Tabs } from "../components/ui";
-import { BOOKING_ENDED, BOOKING_SLOTS, QUOTE_VALID_DAYS, SERVICES, fixedRepairTime } from "../constants";
+import { BOOKING_ENDED, BOOKING_SLOTS, QUOTE_VALID_DAYS, SERVICES, fixedRepairTime, noShowKept, noShowRefund } from "../constants";
 import { BOOKING_FLOW, TODAY } from "./adminData";
 import { BookingStatus, SearchBox, SectionHeader, StatTile, Table, TableWrap, Td, Th } from "./AdminUI";
 import { fmtDateTime, relativeDay, rm } from "./format";
@@ -396,7 +396,9 @@ function BookingDrawer({ booking: b, store, onClose }) {
               </span>
               <div style={{ marginTop: 6, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
                 {b.paymentStatus === "Refunded" ? (
-                  <Badge tone="warning">Refunded {rm(b.paidOnline)} · {paidWith(b)}</Badge>
+                  <Badge tone="warning">
+                    Refunded {rm(b.refundAmount ?? b.paidOnline)} · {paidWith(b)}
+                  </Badge>
                 ) : b.paidOnline > 0 ? (
                   <Badge tone="success" icon="check">Paid online {rm(b.paidOnline)} · {paidWith(b)}</Badge>
                 ) : b.paymentStatus === "Paid" ? (
@@ -470,6 +472,16 @@ function BookingDrawer({ booking: b, store, onClose }) {
         ))}
       </ol>
 
+      {b.service === "stringing" && b.status === "Booked" && b.dropOffPassed && <NoShowPanel booking={b} store={store} onDone={onClose} />}
+      {b.noShow && (
+        <div style={{ marginBottom: "1rem" }}>
+          <Callout tone="warning" icon="alert" title="No-show">
+            The customer missed the drop-off. {rm(Math.max(0, b.paidOnline - (b.refundAmount || 0)))} labour kept
+            {b.refundAmount > 0 ? `, ${rm(b.refundAmount)} refunded` : ""}.
+          </Callout>
+        </div>
+      )}
+
       {canCancel && (
         <div style={{ borderTop: `1px solid ${T.line}`, paddingTop: "1rem", display: "flex", flexDirection: "column", gap: 12 }}>
           {error && <Callout tone="danger" icon="alert">{error}</Callout>}
@@ -539,6 +551,53 @@ function BookingDrawer({ booking: b, store, onClose }) {
         </Callout>
       )}
     </Drawer>
+  );
+}
+
+// Stringing still "Booked" after its drop-off time: the customer didn't come. Cancel it as a no-show: the labour
+// is kept (the hour was held), the strings and any pick-up fee are refunded through Stripe.
+function NoShowPanel({ booking: b, store, onDone }) {
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const paid = b.paymentStatus === "Paid" ? b.paidOnline : 0;
+  const kept = noShowKept(b.rackets, paid);
+  const refund = noShowRefund(b.rackets, paid);
+
+  async function confirm() {
+    setError("");
+    setSaving(true);
+    try {
+      await store.markNoShow(b.code);
+      onDone();
+    } catch (err) {
+      setError(err.message);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div style={{ marginBottom: "1rem", display: "flex", flexDirection: "column", gap: 10 }}>
+      <Callout tone="warning" icon="clock" title="Drop-off time has passed">
+        Not received yet. If {b.customer.split(" ")[0]} didn&apos;t come, mark it as a no-show: {rm(kept)} labour is kept and {rm(refund)} (string
+        {b.pickupFee > 0 ? " and pick-up" : ""}) is refunded{paid > 0 ? ` to ${paidWith(b)}` : ""}.
+      </Callout>
+      {error && <Callout tone="danger" icon="alert">{error}</Callout>}
+      {open ? (
+        <div style={{ display: "flex", gap: 8 }}>
+          <Button variant="secondary" onClick={() => setOpen(false)} style={{ flex: 1 }}>
+            Back
+          </Button>
+          <Button variant="danger" icon="x" disabled={saving} onClick={confirm} style={{ flex: 1 }}>
+            {saving ? "Cancelling…" : `Cancel · refund ${rm(refund)}`}
+          </Button>
+        </div>
+      ) : (
+        <Button variant="secondary" icon="alert" onClick={() => setOpen(true)} full>
+          Mark as no-show…
+        </Button>
+      )}
+    </div>
   );
 }
 

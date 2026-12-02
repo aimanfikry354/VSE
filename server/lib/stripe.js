@@ -20,11 +20,11 @@ export function requireStripe() {
 // True for a real Stripe payment; orders from before Stripe have simulated PAY-… references
 export const isStripeRef = (ref) => typeof ref === "string" && ref.startsWith("pi_");
 
-// Refunds a payment in full. The idempotency key makes a retry (or a second click) return the same refund.
-export async function refundPayment(intentId, idempotencyKey) {
+// Refunds a payment in full, or `amount` RM of it. The idempotency key makes a retry (or a second click) return the same refund.
+export async function refundPayment(intentId, idempotencyKey, amount = null) {
   if (!isStripeRef(intentId)) return null;
   try {
-    return await requireStripe().refunds.create({ payment_intent: intentId }, { idempotencyKey });
+    return await requireStripe().refunds.create({ payment_intent: intentId, ...(amount ? { amount: toSen(amount) } : {}) }, { idempotencyKey });
   } catch (err) {
     if (err.code === "charge_already_refunded") return null;
     console.error(`Stripe refund failed for ${intentId}:`, err.message);

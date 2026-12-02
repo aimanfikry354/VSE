@@ -158,6 +158,13 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     await afterChange();
   }
 
+  // Missed stringing drop-off: cancel as a no-show (labour kept, the rest refunded) → { kept, refunded }
+  async function markNoShow(code, note) {
+    const result = await api.post(`/admin/bookings/${encodeURIComponent(code)}/no-show`, { note }, opts);
+    await afterChange();
+    return result;
+  }
+
   // Repairs: { amount, days, note } sends a price; { repairable: false, note } says it can't be fixed
   async function quoteBooking(code, body) {
     await api.post(`/admin/bookings/${encodeURIComponent(code)}/quote`, body, opts);
@@ -276,6 +283,7 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     saveProduct,
     deleteProduct,
     updateBooking,
+    markNoShow,
     quoteBooking,
     changePickup,
     addString,

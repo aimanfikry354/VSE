@@ -193,7 +193,8 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
   const stopped = ["Cancelled", "Not repairable", "Declined"].includes(b.status);
   const lastNote = [...b.history].reverse().find((h) => h.note && h.byRole !== "customer" && h.status !== "Quoted");
   const job = b.service === "stringing" ? [b.sport === "Tennis" ? "Tennis" : null, stringingSummary(b)].filter(Boolean).join(" · ") : b.issue;
-  const canCancel = ["Awaiting review", "Quoted", "Booked"].includes(b.status);
+  // A stringing drop-off that has passed is settled by the shop (no-show: labour kept, the rest refunded)
+  const canCancel = ["Awaiting review", "Quoted", "Booked"].includes(b.status) && !(b.service === "stringing" && b.dropOffPassed);
 
   async function cancel() {
     const what = b.date ? `booking ${b.code} on ${fmtDay(b.date)} at ${b.time}` : `repair request ${b.code}`;
@@ -361,7 +362,8 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
             <span style={{ fontSize: 13, color: T.muted }}>
               {b.paymentStatus === "Refunded" ? (
                 <>
-                  Refunded <strong style={{ color: T.ink }}>{money(b.paidOnline)}</strong> to {paidWith(b)}
+                  Refunded <strong style={{ color: T.ink }}>{money(b.refundAmount ?? b.paidOnline)}</strong> to {paidWith(b)}
+                  {b.noShow && <> · missed drop-off, {money(Math.max(0, b.paidOnline - (b.refundAmount || 0)))} labour kept</>}
                 </>
               ) : b.paidOnline > 0 ? (
                 <>

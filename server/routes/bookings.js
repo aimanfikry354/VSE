@@ -31,6 +31,7 @@ import {
   loadStrings,
   notifyCustomer,
   refundBooking,
+  dropOffPassed,
   serviceById,
 } from "../lib/bookings.js";
 
@@ -154,6 +155,10 @@ router.post(
       const b = await ownBooking(db, req);
       if (!["Awaiting review", "Quoted", "Booked"].includes(b.status)) {
         throw new HttpError(409, "This booking can no longer be cancelled online — your item is already with us. Please contact the shop.");
+      }
+      // A missed stringing drop-off is the shop's to settle: the labour is kept, the rest refunded (no-show)
+      if (b.service === "stringing" && b.status === "Booked" && dropOffPassed(b)) {
+        throw new HttpError(409, "Your drop-off time has passed, so this booking can't be cancelled online. The shop cancels it and refunds the string price; the stringing labour is kept.");
       }
       refunded = await refundBooking(db, b);
       await db.query("UPDATE bookings SET status = 'Cancelled' WHERE id = ?", [b.id]);
