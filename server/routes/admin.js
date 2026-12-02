@@ -138,7 +138,7 @@ router.post(
     const note = text(req.body.note, "Note", { max: 255, optional: true });
     const amount = repairable ? money(req.body.amount, "Price") : null;
     const [[svc]] = await pool.query("SELECT service FROM bookings WHERE booking_code = ?", [req.params.code]);
-    const fixedTime = svc ? fixedRepairTime(svc.service) : null; // e.g. "1–3 months": no days to enter
+    const fixedTime = svc ? fixedRepairTime(svc.service) : null; // e.g. "2–3 weeks": no days to enter
     const days = repairable && !fixedTime ? positiveInt(req.body.days, "Days needed") : null;
     if (repairable && amount <= 0) throw new HttpError(400, "Price must be more than RM 0.");
     if (repairable && !fixedTime && days > 30) throw new HttpError(400, "Days needed must be 30 or fewer.");

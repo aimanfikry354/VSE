@@ -607,7 +607,7 @@ function QuotePanel({ booking: b, store }) {
   const hasQuote = b.status === "Quoted" && !b.quote?.expired;
   const [editing, setEditing] = useState(!hasQuote);
   const [amount, setAmount] = useState(b.quote ? String(b.quote.amount) : "");
-  const fixedTime = fixedRepairTime(b.service); // shoes 1–3 days, badminton rackets 1–3 months: no days to enter
+  const fixedTime = fixedRepairTime(b.service); // shoes 1–3 days, badminton rackets 2–3 weeks: no days to enter
   const [days, setDays] = useState(b.quote?.days ? String(b.quote.days) : "2");
   const [note, setNote] = useState("");
   const [refusing, setRefusing] = useState(false);

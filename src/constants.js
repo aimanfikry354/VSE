@@ -26,7 +26,7 @@ export const COLORS = {
 export const SERVICES = [
   { id: "stringing", label: "Add String", icon: "string", fee: 10.0, desc: "Labour + your chosen string", unit: "racket" },
   // `duration`: a fixed repair time. These jobs have no pick-up choice: the shop notifies the customer when it's ready.
-  { id: "racketRepair", label: "Repair Badminton Racket", icon: "racket", fee: 40.0, desc: "Cracked frame, up to 2 cracks", unit: "racket", duration: "1–3 months" },
+  { id: "racketRepair", label: "Repair Badminton Racket", icon: "racket", fee: 40.0, desc: "Cracked frame, up to 2 cracks", unit: "racket", duration: "2–3 weeks" },
   { id: "shoesRepair", label: "Shoes Repair", icon: "shoe", fee: 20.0, desc: "Sole, stitching, insole", unit: "pair", duration: "1–3 days" },
 ];
 
@@ -84,7 +84,7 @@ export const isRepairService = (serviceId) => serviceId !== "stringing";
 export const noShowKept = (rackets, paid) => Math.min(Number(paid) || 0, SERVICES.find((s) => s.id === "stringing").fee * (rackets || 1));
 export const noShowRefund = (rackets, paid) => Math.max(0, Math.round(((Number(paid) || 0) - noShowKept(rackets, paid)) * 100) / 100);
 
-// A repair with a fixed time (SERVICES `duration`, e.g. "1–3 months"): no pick-up date, the shop notifies the customer
+// A repair with a fixed time (SERVICES `duration`, e.g. "2–3 weeks"): no pick-up date, the shop notifies the customer
 export const fixedRepairTime = (serviceId) => SERVICES.find((s) => s.id === serviceId)?.duration ?? null;
 // How long a repair takes, as text: the fixed time, else the days staff gave with the price
 export const repairTimeText = (serviceId, days) => fixedRepairTime(serviceId) ?? (days ? `about ${days} day${days === 1 ? "" : "s"}` : null);

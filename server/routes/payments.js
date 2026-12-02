@@ -53,7 +53,7 @@ async function checkRequest(userId, body) {
     case "repair": {
       const code = text(body.code, "Booking", { max: 20 });
       const b = await quotedRepair(pool, code, userId, { lock: false });
-      // Repairs with a fixed time (shoes 1–3 days, badminton rackets 1–3 months): drop-off only, we notify when ready
+      // Repairs with a fixed time (shoes 1–3 days, badminton rackets 2–3 weeks): drop-off only, we notify when ready
       const schedule = fixedRepairTime(b.service) ? checkSchedule({ date: body.date, time: body.time }, 0) : checkSchedule(body, b.quote_days || 0);
       await checkSlot(pool, schedule.date, schedule.time, userId, 1, { lock: false });
       await checkBookingStock(pool, b); // the new string / grip are still in stock
