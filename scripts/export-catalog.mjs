@@ -7,7 +7,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BRANDS, CATEGORIES } from "../src/data/catalog.js";
 import { SUPPLIERS, supplierFor } from "../src/admin/adminData.js";
-import { DEFAULT_STRINGS, STRING_SPORTS } from "../src/constants.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dbDir = join(root, "database");
@@ -260,12 +259,18 @@ CREATE TABLE bookings (
   sport         VARCHAR(10)  NULL,             -- stringing: 'Badminton' / 'Tennis'
   item          VARCHAR(100) NULL,             -- racket / shoe brand and model, as the customer typed it
   item_2        VARCHAR(100) NULL,             -- racket 2's own model name (2-racket stringing)
-  string_type   VARCHAR(60)  NULL,
+  string_type   VARCHAR(200) NULL,             -- "Yonex BG80 (White)": stringing, or a racket repair's new string
   string_price  DECIMAL(10, 2) NULL,           -- the string's price per racket when booked
+  string_variant_id INT NULL,                  -- the product option (colour) it comes from (Products & stock)
   tension       VARCHAR(10)  NULL,
-  string_type_2 VARCHAR(60)  NULL,             -- racket 2's own string, price and tension (2-racket stringing)
+  string_type_2 VARCHAR(200) NULL,             -- racket 2's own string, price and tension (2-racket stringing)
   string_price_2 DECIMAL(10, 2) NULL,
+  string_variant_id_2 INT NULL,
   tension_2     VARCHAR(10)  NULL,
+  grip_type     VARCHAR(200) NULL,             -- racket repair: a new grip, "Venson VG002 Overgrip (Black)"
+  grip_price    DECIMAL(10, 2) NULL,
+  grip_variant_id INT NULL,
+  stock_taken   TINYINT(1) NOT NULL DEFAULT 0, -- the strings / grip were taken out of stock (paid); put back on cancel
   rackets       TINYINT UNSIGNED NOT NULL DEFAULT 1, -- stringing: rackets in this drop-off (1 or SLOT_CAPACITY)
   issue         VARCHAR(100) NULL,
   notes         VARCHAR(500) NULL,
@@ -295,7 +300,10 @@ CREATE TABLE bookings (
   created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_bookings_user FOREIGN KEY (user_id) REFERENCES users(id),
-  CONSTRAINT fk_bookings_quoted_by FOREIGN KEY (quoted_by) REFERENCES users(id)
+  CONSTRAINT fk_bookings_quoted_by FOREIGN KEY (quoted_by) REFERENCES users(id),
+  CONSTRAINT fk_bookings_string_variant FOREIGN KEY (string_variant_id) REFERENCES product_variants(id) ON DELETE SET NULL,
+  CONSTRAINT fk_bookings_string_variant_2 FOREIGN KEY (string_variant_id_2) REFERENCES product_variants(id) ON DELETE SET NULL,
+  CONSTRAINT fk_bookings_grip_variant FOREIGN KEY (grip_variant_id) REFERENCES product_variants(id) ON DELETE SET NULL
 );
 
 -- Up to 5 photos per repair request (files in server/uploads/bookings/)
@@ -422,20 +430,6 @@ CREATE TABLE email_codes (
   CONSTRAINT fk_email_codes_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
--- Strings offered for the stringing service. Staff add them and switch them available / out of stock;
--- the booking page only lets customers pick available ones. Bookings keep the name as text.
-CREATE TABLE string_options (
-  id            INT AUTO_INCREMENT PRIMARY KEY,
-  sport         ENUM('Badminton', 'Tennis') NOT NULL,
-  brand         VARCHAR(40)  NOT NULL DEFAULT '', -- e.g. "Yonex" (staff can add any brand)
-  name          VARCHAR(60)  NOT NULL,          -- brand and model, e.g. "Yonex BG80"
-  price         DECIMAL(10, 2) NOT NULL DEFAULT 0, -- RM per string set, added to the stringing labour
-  is_available  TINYINT(1)   NOT NULL DEFAULT 1,
-  created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_string_sport_name (sport, name)
-);
-
 -- Messages for the customer's notification bell
 CREATE TABLE notifications (
   id          INT AUTO_INCREMENT PRIMARY KEY,
@@ -487,7 +481,6 @@ USE vse_sport_centre;
 ${insert("suppliers", ["id", "name"], SUPPLIERS.map((name, i) => [i + 1, name]))}
 ${insert("brands", ["id", "slug", "name", "country", "supplier_id"], BRANDS.map((b, i) => [i + 1, b.id, b.name, b.country, supplierId(supplierFor(b.id))]))}
 ${insert("categories", ["id", "slug", "name"], CATEGORIES.map((c, i) => [i + 1, c.id, c.name]))}
-${insert("string_options", ["sport", "brand", "name", "price"], STRING_SPORTS.flatMap((sport) => DEFAULT_STRINGS[sport].map((s) => [sport, s.brand, s.name, s.price])))}
 INSERT INTO activity_log (user_id, type, message) VALUES (NULL, 'System', 'Database created');
 `;
 

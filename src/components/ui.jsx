@@ -97,6 +97,29 @@ const inputStyle = {
   transition: "border-color .15s ease, box-shadow .15s ease",
 };
 
+// A dropdown with the same look as Field. options: [{ value, label, disabled? }]
+export function Select({ label, hint, options, value, onChange, style, ...selectProps }) {
+  return (
+    <label style={{ display: "block", ...style }}>
+      {label && <span style={labelStyle}>{label}</span>}
+      <select
+        className="ui-input"
+        value={value ?? ""}
+        onChange={(e) => onChange(e.target.value)}
+        {...selectProps}
+        style={{ ...inputStyle, cursor: "pointer", appearance: "auto" }}
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value} disabled={o.disabled}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      {hint && <span style={{ display: "block", fontSize: 12, color: T.muted, marginTop: 6 }}>{hint}</span>}
+    </label>
+  );
+}
+
 // Password fields get a show/hide button on the right
 export function Field({ label, icon, hint, multiline, style, inputStyle: inputOverride, ...inputProps }) {
   const Tag = multiline ? "textarea" : "input";

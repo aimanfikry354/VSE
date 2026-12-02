@@ -3,7 +3,7 @@
 //   POST /api/payments/intent     check what is being paid for, fix its price and start a Stripe PaymentIntent
 //                                 body: { purpose: "order", items, delivery, address, usePoints? }  (points paying
 //                                       everything: the order is placed at once → { completed, amount: 0 })
-//                                     | { purpose: "stringing", sport, stringType, tension, rackets, stringType2?, tension2?, notes2?, item?, item2?, notes?, date, time, pickupDate?, pickupTime? }
+//                                     | { purpose: "stringing", sport, stringVariant, tension, rackets, stringVariant2?, tension2?, notes2?, item?, item2?, notes?, date, time, pickupDate?, pickupTime? }
 //                                     | { purpose: "repair", code, date, time, pickupDate?, pickupTime? }
 //                                 → { clientSecret, paymentId, amount }
 //   POST /api/payments/complete   body: { paymentIntentId } — after the browser confirmed the payment (or came
@@ -22,6 +22,7 @@ import { fixedRepairTime, pickupFee } from "../../src/constants.js";
 import { acceptQuote, checkSchedule, checkSlot, insertBooking, loadBookings, paidColumns, quotedRepair, stringingRequest } from "../lib/bookings.js";
 import { code, createOrder, loadOrders, orderPlacedNotice, parseOrderRequest, priceOrder } from "../lib/orders.js";
 import { pointsBalance } from "../lib/points.js";
+import { checkBookingStock } from "../lib/serviceStock.js";
 import { CURRENCY, paymentDetails, publishableKey, refundPayment, requireStripe, stripeEnabled, toSen } from "../lib/stripe.js";
 
 const router = Router();
@@ -55,6 +56,7 @@ async function checkRequest(userId, body) {
       // Repairs with a fixed time (shoes 1–3 days, badminton rackets 1–3 months): drop-off only, we notify when ready
       const schedule = fixedRepairTime(b.service) ? checkSchedule({ date: body.date, time: body.time }, 0) : checkSchedule(body, b.quote_days || 0);
       await checkSlot(pool, schedule.date, schedule.time, userId, 1, { lock: false });
+      await checkBookingStock(pool, b); // the new string / grip are still in stock
       // The repair price + the pick-up fee (same day / a chosen day)
       const amount = Math.round((Number(b.fee) + pickupFee(schedule.date, schedule.pickup)) * 100) / 100;
       return { payload: { code, schedule, fee: Number(b.fee) }, amount, description: `Repair ${code}` };

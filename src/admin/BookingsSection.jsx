@@ -1,7 +1,7 @@
 // Service bookings — the workshop board for staff (and the boss in "Do staff work").
 // Repairs arrive as photos first: in "Photo review" staff send a price (or say it can't be repaired), and the
 // customer accepts it and picks a drop-off time. Stringing is booked straight onto the board.
-// The Strings tab (StringsPanel.jsx) is where staff add strings and switch them available / out of stock.
+// The "Strings & grips" tab (StringsPanel.jsx) shows the string / grip stock customers choose from (Products & stock).
 // Jobs then move Booked → Received → In progress → Ready → Collected, one click at a time; every change is saved
 // with who/when/note and the customer gets a notification (website bell + email). See server/lib/bookings.js.
 import { useState } from "react";
@@ -58,7 +58,7 @@ function jobLine(b) {
 const slotText = (b) => (b.slot ? `${shortDay(b.slot)} · ${b.time}` : "No drop-off yet");
 const sortTime = (b) => b.slot ?? b.createdAt;
 
-export function BookingsSection({ store }) {
+export function BookingsSection({ store, go }) {
   const toReviewCount = store.bookings.filter((b) => b.status === "Awaiting review").length;
   const [view, setView] = useState(toReviewCount ? "review" : "board");
   const [search, setSearch] = useState("");
@@ -116,7 +116,7 @@ export function BookingsSection({ store }) {
             { id: "review", label: "Photo review", count: reviewing.filter(matches).length },
             { id: "board", label: "Workshop board", count: active.filter(matches).length },
             { id: "finished", label: "Finished", count: finished.length },
-            { id: "strings", label: "Strings" },
+            { id: "strings", label: "Strings & grips" },
           ]}
           active={view}
           onChange={setView}
@@ -137,7 +137,7 @@ export function BookingsSection({ store }) {
       </div>
 
       {view === "strings" ? (
-        <StringsPanel store={store} />
+        <StringsPanel store={store} go={go} />
       ) : store.bookings.length === 0 ? (
         <TableWrap>
           <EmptyState icon="calendar" title="No bookings yet" text="Stringing bookings and repair requests from the Book Service page appear here." />
@@ -418,7 +418,7 @@ function BookingDrawer({ booking: b, store, onClose }) {
       <dl style={{ margin: "0 0 1.25rem", display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 14px", fontSize: 14 }}>
         {[
           ...(racketSets(b).length > 1 ? [] : [["Item", b.item || "Not given"]]),
-          ...(b.service === "stringing" ? [["Sport", b.sport || "Badminton"], ["Rackets", String(b.rackets || 1)], ...(racketSets(b).length > 1 ? racketSets(b).flatMap((s, i) => [[`Racket ${i + 1}`, `${s.stringType} · ${s.tension}`], ...(s.item ? [[`Model · racket ${i + 1}`, s.item]] : []), ...(s.notes ? [[`Notes · racket ${i + 1}`, s.notes]] : [])]) : [["String", b.stringType], ["Tension", b.tension]])] : [["Repair", b.issue]]),
+          ...(b.service === "stringing" ? [["Sport", b.sport || "Badminton"], ["Rackets", String(b.rackets || 1)], ...(racketSets(b).length > 1 ? racketSets(b).flatMap((s, i) => [[`Racket ${i + 1}`, `${s.stringType} · ${s.tension}`], ...(s.item ? [[`Model · racket ${i + 1}`, s.item]] : []), ...(s.notes ? [[`Notes · racket ${i + 1}`, s.notes]] : [])]) : [["String", b.stringType], ["Tension", b.tension]])] : [["Repair", b.issue], ...(b.stringType ? [["New string", `${b.stringType} · ${rm(b.stringPrice)}`]] : []), ...(b.gripType ? [["New grip", `${b.gripType} · ${rm(b.gripPrice)}`]] : [])]),
           // Each racket's notes are right under its string; one racket (or a repair) keeps "Customer notes"
           ...(racketSets(b).length <= 1 && b.notes ? [["Customer notes", b.notes]] : []),
           ...(b.slot ? [["Drop-off", slotText(b)]] : []),
@@ -666,7 +666,16 @@ function QuotePanel({ booking: b, store }) {
           {error && <Callout tone="danger" icon="alert">{error}</Callout>}
           {!refusing && (
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              <Field label="Repair price (RM)" type="number" min="0" step="0.50" placeholder="e.g. 45.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              <Field
+                label="Repair price (RM)"
+                type="number"
+                min="0"
+                step="0.50"
+                placeholder="e.g. 45.00"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                hint={b.addonsTotal > 0 ? `+ ${rm(b.addonsTotal)} for the new ${[b.stringType && "string", b.gripType && "grip"].filter(Boolean).join(" and ")}, added automatically` : undefined}
+              />
               {fixedTime ? (
                 <div style={{ fontSize: 13, color: T.muted, alignSelf: "end", paddingBottom: 10 }}>
                   Takes {fixedTime}. The customer gets no pick-up date: mark it Ready to notify them.

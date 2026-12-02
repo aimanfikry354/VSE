@@ -25,6 +25,7 @@ import { randomBytes } from "node:crypto";
 import { HttpError, isoDate, text } from "./http.js";
 import { sendMail } from "./mail.js";
 import { refundPayment } from "./stripe.js";
+import { pickVariant, returnBookingStock, takeBookingStock } from "./serviceStock.js";
 
 export { BOOKING_FLOW, BOOKING_SLOTS, MAX_REPAIR_PHOTOS, QUOTE_VALID_DAYS, REPAIR_FLOW, SERVICES, SLOT_CAPACITY, STRING_SPORTS, isRepairService };
 
@@ -111,22 +112,21 @@ export async function checkSlot(db, date, time, userId, rackets = 1, { lock = tr
 }
 
 // A stringing booking from the form, checked (sport, available string, schedule, slot) and priced per racket.
-// body: { sport, stringType, tension, rackets (1–SLOT_CAPACITY), stringType2 + tension2 (required for 2 rackets: each
-// racket's string is chosen on its own), item?, item2? (racket 2's model), notes?, notes2? (racket 2's notes), date, time, pickupDate?, pickupTime? }
+// body: { sport, stringVariant (the string product's colour option, Products & stock), tension, rackets (1–SLOT_CAPACITY),
+// stringVariant2 + tension2 (required for 2 rackets: each racket's string is chosen on its own), item?, item2? (racket 2's
+// model), notes?, notes2? (racket 2's notes), date, time, pickupDate?, pickupTime? }
 export async function stringingRequest(db, body, userId) {
   const service = serviceById("stringing");
   const sport = STRING_SPORTS.includes(body.sport) ? body.sport : null;
   if (!sport) throw new HttpError(400, "Choose badminton or tennis.");
   const { date, time, pickup, pickupTime } = checkSchedule(body, 0);
-  // Each racket's string must be listed and available; its price is the one in the list now
-  async function offeredString(name, label) {
-    const stringType = text(name, label, { max: 60 });
-    const [[row]] = await db.query("SELECT is_available, price FROM string_options WHERE sport = ? AND name = ?", [sport, stringType]);
-    if (!row) throw new HttpError(400, "Choose one of the listed strings.");
-    if (!row.is_available) throw new HttpError(409, `${stringType} is out of stock right now. Please choose another string.`);
-    return { stringType, price: Number(row.price) };
-  }
-  const first = await offeredString(body.stringType, "String type");
+  // Each racket's string is a colour of a string product for this sport that is in stock; its price is the shop price now
+  const offeredString = async (id, label) => {
+    if (!id) throw new HttpError(400, label === "String" ? "Choose a string and its colour." : "Choose a string for racket 2.");
+    const v = await pickVariant(db, id, { category: "string", sport, label });
+    return { stringType: v.text, price: v.price, variantId: v.variantId };
+  };
+  const first = await offeredString(body.stringVariant, "String");
   const stringType = first.stringType;
   const offered = { price: first.price };
   const tension = text(body.tension, "Tension", { max: 10 });
@@ -137,9 +137,14 @@ export async function stringingRequest(db, body, userId) {
   await checkSlot(db, date, time, userId, rackets, { lock: false });
   // Racket 2: its own string and tension, or the same as racket 1
   // Racket 2: its own string and tension, both required
-  if (rackets === 2 && !body.stringType2) throw new HttpError(400, "Choose a string for racket 2.");
+  if (rackets === 2 && !body.stringVariant2) throw new HttpError(400, "Choose a string for racket 2.");
   if (rackets === 2 && !body.tension2) throw new HttpError(400, "Choose a tension for racket 2.");
-  const second = rackets === 2 ? await offeredString(body.stringType2, "Racket 2 string") : null;
+  const second = rackets === 2 ? await offeredString(body.stringVariant2, "Racket 2 string") : null;
+  // Both rackets with the same colour need 2 sets in stock
+  if (second && second.variantId === first.variantId) {
+    const [[v]] = await db.query("SELECT stock FROM product_variants WHERE id = ?", [first.variantId]);
+    if (v.stock < 2) throw new HttpError(409, `Only 1 set of ${first.stringType} is left. Choose another string or colour for racket 2.`);
+  }
   const tension2 = rackets === 2 ? text(body.tension2, "Racket 2 tension", { max: 10 }) : null;
   const strings = Number(offered.price) + (second ? second.price : 0);
   return {
@@ -149,9 +154,11 @@ export async function stringingRequest(db, body, userId) {
     item_2: rackets === 2 ? text(body.item2, "Racket 2 model", { max: 100, optional: true }) : null,
     string_type: stringType,
     string_price: Number(offered.price),
+    string_variant_id: first.variantId,
     tension,
     string_type_2: second?.stringType ?? null,
     string_price_2: second?.price ?? null,
+    string_variant_id_2: second?.variantId ?? null,
     tension_2: tension2,
     rackets,
     notes: text(body.notes, "Notes", { max: 500, optional: true }),
@@ -191,7 +198,9 @@ export async function insertBooking(db, userId, fields, photoUrls = []) {
   for (const url of photoUrls) await db.query("INSERT INTO booking_photos (booking_id, url) VALUES (?, ?)", [r.insertId, url]);
   await db.query("INSERT INTO booking_status_history (booking_id, status, changed_by) VALUES (?, ?, ?)", [r.insertId, fields.status, userId]);
   const [[saved]] = await db.query("SELECT * FROM bookings WHERE id = ?", [r.insertId]);
-  return { code, sendEmail: await notifyCustomer(db, saved, fields.status) };
+  // Paid (stringing): its strings leave the stock now
+  if (saved.payment_status === "Paid") await takeBookingStock(db, saved, userId);
+  return { code, id: r.insertId, sendEmail: await notifyCustomer(db, saved, fields.status) };
 }
 
 // A customer's quoted repair, locked, that can still be accepted; throws otherwise
@@ -220,6 +229,7 @@ export async function acceptQuote(db, b, schedule, payment, userId) {
     paid,
     b.id,
   ]);
+  await takeBookingStock(db, b, userId); // the new string / grip the customer asked for
   await db.query("INSERT INTO booking_status_history (booking_id, status, note, changed_by) VALUES (?, 'Booked', ?, ?)", [
     b.id,
     `Accepted and paid RM ${fee.toFixed(2)} online${extra ? ` (incl. RM ${extra.toFixed(2)} pick-up)` : ""}`,
@@ -256,6 +266,7 @@ export async function noShowBooking(db, b) {
   const kept = noShowKept(units(b), paid);
   const refunded = noShowRefund(units(b), paid);
   if (refunded > 0) await refundPayment(b.payment_ref, `noshow-booking-${b.id}`, refunded);
+  await returnBookingStock(db, b, null); // the strings were never used
   await db.query(
     `UPDATE bookings SET status = 'Cancelled', no_show = 1${refunded > 0 ? ", payment_status = 'Refunded', refunded_at = NOW(), refund_amount = ?" : ""} WHERE id = ?`,
     refunded > 0 ? [refunded, b.id] : [b.id]
@@ -390,12 +401,6 @@ export async function notifyCustomer(db, booking, status, note) {
     });
 }
 
-// Strings for the stringing service, badminton first, in the order staff added them
-export async function loadStrings(db) {
-  const [rows] = await db.query("SELECT id, sport, brand, name, price, is_available FROM string_options ORDER BY sport, brand, name");
-  return rows.map((r) => ({ id: r.id, sport: r.sport, brand: r.brand, name: r.name, price: Number(r.price), available: Boolean(r.is_available) }));
-}
-
 // All bookings (staff) or one customer's, newest first, with photos and the status timeline
 export async function loadBookings(db, { userId = null, code = null } = {}) {
   const where = [];
@@ -461,6 +466,10 @@ export async function loadBookings(db, { userId = null, code = null } = {}) {
               : []),
           ],
     tension: b.tension,
+    // Racket repair extras (from Products & stock): a new string and / or grip, priced into the repair
+    gripType: b.grip_type,
+    gripPrice: b.grip_price === null ? null : Number(b.grip_price),
+    addonsTotal: b.service === "stringing" ? 0 : Number(b.string_price || 0) + Number(b.grip_price || 0),
     rackets: units(b), // rackets in this drop-off (stringing; 1 for repairs)
     issue: b.issue,
     notes: b.notes,

@@ -25,6 +25,8 @@ export function ticketRows(b) {
     const word = itemWord(b);
     rows.push([word === "shoes" ? "Shoes" : "Racket", b.item || (word === "shoes" ? "Badminton shoes" : "Racket")]);
     if (b.issue) rows.push(["Repair", b.issue]);
+    if (b.stringType) rows.push(["New string", b.stringType]);
+    if (b.gripType) rows.push(["New grip", b.gripType]);
   } else {
     if (b.sport) rows.push(["Sport", b.sport]);
     if (b.rackets > 1) rows.push(["Rackets", String(b.rackets)]);

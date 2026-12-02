@@ -82,6 +82,10 @@ export function optionPresets(category, sport) {
       ],
       ball: [{ name: "Extra / Regular duty", labels: ["Extra Duty", "Regular Duty"] }],
       bag: [{ name: "Black / Navy / Red", labels: ["Black", "Navy", "Red"] }],
+      grip: [
+        { name: "White / Black / Yellow", labels: ["White", "Black", "Yellow"] },
+        { name: "Black / White", labels: ["Black", "White"] },
+      ],
       accessory: [
         { name: "White / Black / Yellow", labels: ["White", "Black", "Yellow"] },
         { name: "Sizes S–XL", labels: ["S", "M", "L", "XL"] },
@@ -102,6 +106,7 @@ export function specTemplate(category, sport) {
       shoes: ["Cushioning", "Upper", "Sole"],
       bag: ["Capacity", "Compartments", "Carry"],
       accessory: ["Quantity", "Material"],
+      grip: ["Quantity", "Thickness", "Feel"],
     }[category] || []
   );
 }

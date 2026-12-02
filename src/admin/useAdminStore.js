@@ -44,13 +44,12 @@ function normaliseBooking(b) {
 // Everything the admin needs, normalised to the shapes the sections use
 async function fetchAdminData(token, role) {
   const auth = { token };
-  const [{ staff }, { products }, { suppliers }, { orders }, { bookings }, { strings }] = await Promise.all([
+  const [{ staff }, { products }, { suppliers }, { orders }, { bookings }] = await Promise.all([
     api.get("/admin/staff", auth),
     api.get("/admin/products", auth),
     api.get("/admin/suppliers", auth),
     api.get("/admin/orders", auth),
     api.get("/admin/bookings", auth),
-    api.get("/admin/strings", auth),
   ]);
   for (const s of staff) rememberUser(s.id, s.name, s.role);
   const activity = role === "boss" ? (await api.get("/admin/activity", auth)).activity : [];
@@ -61,7 +60,6 @@ async function fetchAdminData(token, role) {
     suppliers,
     orders: orders.map((o) => ({ ...o, date: toDate(o.date), updatedAt: toDate(o.updatedAt) })),
     bookings: bookings.map(normaliseBooking),
-    strings,
     activity: activity.map((a) => ({ at: toDate(a.at), by: a.userId, name: a.name, role: a.role, type: a.type, text: a.text })),
   };
 }
@@ -176,22 +174,6 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     await afterChange();
   }
 
-  // Strings offered for stringing: { brand, name, price } to add; { brand?, name?, price?, available? } to change
-  async function addString(sport, fields) {
-    await api.post("/admin/strings", { sport, ...fields }, opts);
-    await afterChange();
-  }
-
-  async function updateString(id, patch) {
-    await api.put(`/admin/strings/${id}`, patch, opts);
-    await afterChange();
-  }
-
-  async function removeString(id) {
-    await api.del(`/admin/strings/${id}`, opts);
-    await afterChange();
-  }
-
   async function deleteProduct(sku) {
     await api.del(`/admin/products/${encodeURIComponent(sku)}`, opts);
     await afterChange({ catalog: true });
@@ -269,7 +251,6 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     activity: data?.activity ?? [],
     notifications: notificationList,
     bookings: data?.bookings ?? [],
-    strings: data?.strings ?? [],
     // Connected in a later step
     complaints: [],
     lowStock,
@@ -286,9 +267,6 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     markNoShow,
     quoteBooking,
     changePickup,
-    addString,
-    updateString,
-    removeString,
     uploadImage,
     uploadImages,
     makeMainImage,

@@ -29,6 +29,7 @@ export const CATEGORIES = [
   { id: "shoes", name: "Shoes", single: "Shoes" },
   { id: "bag", name: "Bags", single: "Bag" },
   { id: "accessory", name: "Accessories", single: "Accessory" },
+  { id: "grip", name: "Grips", single: "Grip" }, // also the racket-repair "new grip" choices
 ];
 
 export const SPORTS = ["Badminton", "Tennis"];

@@ -22,6 +22,7 @@ import multer from "multer";
 import { pool, withTransaction } from "../db.js";
 import { HttpError, isoDate, requireAuth, requireRole, route, text } from "../lib/http.js";
 import { readToken } from "../lib/token.js";
+import { loadServiceStock, pickVariant, returnBookingStock } from "../lib/serviceStock.js";
 import {
   MAX_REPAIR_PHOTOS,
   SLOT_CAPACITY,
@@ -29,7 +30,6 @@ import {
   insertBooking,
   isRepairService,
   loadBookings,
-  loadStrings,
   notifyCustomer,
   refundBooking,
   dropOffPassed,
@@ -38,10 +38,12 @@ import {
 
 const router = Router();
 
+// The strings (stringing) and grips (racket-repair extra) on offer: the shop's string / grip products with their
+// colours and stock, from Products & stock → { strings, grips }
 router.get(
   "/strings",
   route(async (req, res) => {
-    res.json({ strings: await loadStrings(pool) });
+    res.json(await loadServiceStock(pool));
   })
 );
 
@@ -74,8 +76,23 @@ function repairIssue(serviceId, body) {
   if (serviceId !== "racketRepair") return text(body.issue, "What needs repair", { max: 100 });
   const cracks = Number(body.cracks);
   if (![1, 2].includes(cracks)) throw new HttpError(400, `We repair cracked frames with up to ${MAX_FRAME_CRACKS} cracks. Choose 1 or 2 cracks.`);
-  const yes = (v) => v === true || v === "true" || v === "1";
-  return racketRepairIssue(cracks, { string: yes(body.addString), grip: yes(body.addGrip) });
+  return racketRepairIssue(cracks, { string: Boolean(body.stringVariant), grip: Boolean(body.gripVariant) });
+}
+
+// Racket repairs: the new string / grip the customer chose (a colour of a string / grip product in stock).
+// Their prices are added to the repair price staff send; the stock is taken when the price is paid.
+async function repairExtras(db, serviceId, body) {
+  if (serviceId !== "racketRepair") return {};
+  const string = body.stringVariant ? await pickVariant(db, body.stringVariant, { category: "string", sport: "Badminton", label: "String" }) : null;
+  const grip = body.gripVariant ? await pickVariant(db, body.gripVariant, { category: "grip", sport: "Badminton", label: "Grip" }) : null;
+  return {
+    string_type: string?.text ?? null,
+    string_price: string?.price ?? null,
+    string_variant_id: string?.variantId ?? null,
+    grip_type: grip?.text ?? null,
+    grip_price: grip?.price ?? null,
+    grip_variant_id: grip?.variantId ?? null,
+  };
 }
 
 const removeFiles = (files = []) => files.forEach((f) => unlink(join(uploadDir, f.filename), () => {}));
@@ -98,6 +115,7 @@ router.post(
         item: text(req.body.item, "Item", { max: 100, optional: true }),
         issue: repairIssue(service.id, req.body),
         notes: text(req.body.notes, "Notes", { max: 500, optional: true }),
+        ...(await repairExtras(pool, service.id, req.body)),
         status: "Awaiting review",
         fee: 0,
       };
@@ -171,6 +189,7 @@ router.post(
         throw new HttpError(409, "Your drop-off time has passed, so this booking can't be cancelled online. The shop cancels it and refunds the string price; the stringing labour is kept.");
       }
       refunded = await refundBooking(db, b);
+      await returnBookingStock(db, b, req.user.id);
       await db.query("UPDATE bookings SET status = 'Cancelled' WHERE id = ?", [b.id]);
       await db.query("INSERT INTO booking_status_history (booking_id, status, note, changed_by) VALUES (?, 'Cancelled', ?, ?)", [
         b.id,

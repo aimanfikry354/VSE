@@ -417,7 +417,7 @@ function QuoteOffer({ booking: b, token, onChange }) {
   const q = b.quote;
   const fixedTime = fixedRepairTime(b.service); // shoes / badminton rackets: no pick-up date, we notify them
   const ready = scheduleReady(schedule);
-  const toPay = Number(q?.amount || 0) + scheduleFee(schedule); // the price + the pick-up fee
+  const toPay = Number(q?.amount || 0) + Number(b.addonsTotal || 0) + scheduleFee(schedule); // the price + new string / grip + the pick-up fee
 
   if (q?.expired) {
     return (
@@ -460,7 +460,14 @@ function QuoteOffer({ booking: b, token, onChange }) {
       <div style={{ background: T.brandSoft, padding: "1rem 1.1rem", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <div>
           <p style={{ ...eyebrowStyle, color: T.brand, marginBottom: 4 }}>Price from the shop</p>
-          <p style={{ margin: 0, fontSize: 24, fontWeight: 800, color: T.ink, letterSpacing: "-0.01em" }}>{money(q.amount)}</p>
+          <p style={{ margin: 0, fontSize: 24, fontWeight: 800, color: T.ink, letterSpacing: "-0.01em" }}>{money(Number(q.amount) + Number(b.addonsTotal || 0))}</p>
+          {b.addonsTotal > 0 && (
+            <p style={{ margin: "2px 0 0", fontSize: 12, color: T.muted }}>
+              Repair {money(q.amount)}
+              {b.stringType && ` + ${b.stringType} ${money(b.stringPrice)}`}
+              {b.gripType && ` + ${b.gripType} ${money(b.gripPrice)}`}
+            </p>
+          )}
           <p style={{ margin: "2px 0 0", fontSize: 13, color: T.text }}>
             Takes {q.time} · paid online when you accept
           </p>

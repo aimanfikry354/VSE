@@ -16,13 +16,14 @@ import { logActivity, pool, withTransaction } from "../db.js";
 import { HttpError, email, isoDate, money, newPassword, positiveInt, requireAuth, requireRole, route, text } from "../lib/http.js";
 import { brandSlug } from "../../src/data/catalog.js";
 import { BOOKING_SLOTS, MAX_PRODUCT_PHOTOS, fixedRepairTime, repairTimeText } from "../../src/constants.js";
-import { STRING_SPORTS, isFinished, isRepairService, loadBookings, loadStrings, nextStatus, noShowBooking, notifyCustomer, refundBooking } from "../lib/bookings.js";
+import { isFinished, isRepairService, loadBookings, nextStatus, noShowBooking, notifyCustomer, refundBooking } from "../lib/bookings.js";
 import { loadOrders, notifyOrderCustomer, randomTracking } from "../lib/orders.js";
 import { awardPoints } from "../lib/points.js";
 import { MAX_REVIEW_POINTS } from "../../src/constants.js";
 import { hashPassword } from "../lib/password.js";
 import { loadProducts } from "../lib/products.js";
 import { refundPayment } from "../lib/stripe.js";
+import { returnBookingStock } from "../lib/serviceStock.js";
 
 const router = Router();
 
@@ -150,12 +151,14 @@ router.post(
       if (!["Awaiting review", "Quoted", "Declined"].includes(b.status)) throw new HttpError(409, `This repair is already ${b.status.toLowerCase()}.`);
 
       const status = repairable ? "Quoted" : "Not repairable";
+      // The customer pays the repair price + the new string / grip they asked for (shop prices when requested)
+      const total = repairable ? Math.round((amount + Number(b.string_price || 0) + Number(b.grip_price || 0)) * 100) / 100 : null;
       if (repairable) {
         await db.query(
           "UPDATE bookings SET status = 'Quoted', fee = ?, quote_amount = ?, quote_days = ?, quote_note = ?, quoted_at = NOW(), quoted_by = ? WHERE id = ?",
-          [amount, amount, days, note, req.user.id, b.id]
+          [total, amount, days, note, req.user.id, b.id]
         );
-        Object.assign(b, { fee: amount, quote_days: days });
+        Object.assign(b, { fee: total, quote_days: days });
       } else {
         await db.query("UPDATE bookings SET status = 'Not repairable' WHERE id = ?", [b.id]);
       }
@@ -223,6 +226,7 @@ router.post(
       if (extraCharge !== null) b.extra_charge = extraCharge;
       // Cancelling a booking paid online refunds it through Stripe (rolled back with the rest if Stripe refuses)
       const refunded = target === "Cancelled" && (await refundBooking(db, b));
+      if (target === "Cancelled") await returnBookingStock(db, b, req.user.id);
       await db.query(
         `UPDATE bookings SET status = ?, extra_charge = ?${target === "Collected" ? ", payment_status = 'Paid', paid_at = COALESCE(paid_at, NOW())" : ""} WHERE id = ?`,
         [target, b.extra_charge, b.id]
@@ -256,78 +260,6 @@ router.post(
     });
     sendEmail();
     res.json(result);
-  })
-);
-
-// ---------------------------------------------------------------------------
-// Strings for the stringing service. Customers can only book available ones (routes/bookings.js);
-// bookings keep the string name as text, so removing a string doesn't touch past bookings.
-// ---------------------------------------------------------------------------
-
-router.get(
-  "/strings",
-  route(async (req, res) => {
-    res.json({ strings: await loadStrings(pool) });
-  })
-);
-
-async function stringById(id) {
-  const [[row]] = await pool.query("SELECT * FROM string_options WHERE id = ?", [positiveInt(id, "String")]);
-  if (!row) throw new HttpError(404, "String not found.");
-  return row;
-}
-
-async function nameTaken(sport, name, exceptId = 0) {
-  const [[dup]] = await pool.query("SELECT id FROM string_options WHERE sport = ? AND name = ? AND id <> ?", [sport, name, exceptId]);
-  return Boolean(dup);
-}
-
-const rmText = (n) => `RM ${Number(n).toFixed(2)}`;
-
-// body: { sport, brand, name, price } — new strings start available. Any brand can be typed.
-router.post(
-  "/strings",
-  route(async (req, res) => {
-    const sport = STRING_SPORTS.includes(req.body.sport) ? req.body.sport : null;
-    if (!sport) throw new HttpError(400, "Choose badminton or tennis.");
-    const brand = text(req.body.brand, "Brand", { max: 40 });
-    const name = text(req.body.name, "String name", { max: 60 });
-    const price = money(req.body.price, "String price");
-    if (await nameTaken(sport, name)) throw new HttpError(409, `${name} is already in the ${sport.toLowerCase()} list.`);
-    const [r] = await pool.query("INSERT INTO string_options (sport, brand, name, price) VALUES (?, ?, ?, ?)", [sport, brand, name, price]);
-    await logActivity(pool, req.user.id, "Booking", `Added ${sport.toLowerCase()} string ${name} (${brand}) at ${rmText(price)}`);
-    res.status(201).json({ id: r.insertId });
-  })
-);
-
-// body: { brand?, name?, price?, available? } — a new price is used for bookings made from now on
-router.put(
-  "/strings/:id",
-  route(async (req, res) => {
-    const row = await stringById(req.params.id);
-    const brand = req.body.brand === undefined ? row.brand : text(req.body.brand, "Brand", { max: 40 });
-    const name = req.body.name === undefined ? row.name : text(req.body.name, "String name", { max: 60 });
-    const price = req.body.price === undefined ? Number(row.price) : money(req.body.price, "String price");
-    const available = req.body.available === undefined ? Boolean(row.is_available) : Boolean(req.body.available);
-    if (name !== row.name && (await nameTaken(row.sport, name, row.id))) throw new HttpError(409, `${name} is already in the ${row.sport.toLowerCase()} list.`);
-    await pool.query("UPDATE string_options SET brand = ?, name = ?, price = ?, is_available = ? WHERE id = ?", [brand, name, price, available ? 1 : 0, row.id]);
-    const changes = [];
-    if (name !== row.name) changes.push(`renamed ${row.name} to ${name}`);
-    if (brand !== row.brand) changes.push(`${name} brand ${row.brand || "none"} → ${brand}`);
-    if (price !== Number(row.price)) changes.push(`${name} price ${rmText(row.price)} → ${rmText(price)}`);
-    if (available !== Boolean(row.is_available)) changes.push(`${name} ${available ? "available again" : "out of stock"}`);
-    if (changes.length) await logActivity(pool, req.user.id, "Booking", `${row.sport} string: ${changes.join(", ")}`);
-    res.json({ ok: true });
-  })
-);
-
-router.delete(
-  "/strings/:id",
-  route(async (req, res) => {
-    const row = await stringById(req.params.id);
-    await pool.query("DELETE FROM string_options WHERE id = ?", [row.id]);
-    await logActivity(pool, req.user.id, "Booking", `Removed ${row.sport.toLowerCase()} string ${row.name}`);
-    res.json({ ok: true });
   })
 );
 

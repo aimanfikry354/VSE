@@ -89,27 +89,9 @@ export const fixedRepairTime = (serviceId) => SERVICES.find((s) => s.id === serv
 // How long a repair takes, as text: the fixed time, else the days staff gave with the price
 export const repairTimeText = (serviceId, days) => fixedRepairTime(serviceId) ?? (days ? `about ${days} day${days === 1 ? "" : "s"}` : null);
 
-// Strings for the stringing service. Staff add strings and switch them available / out of stock in
-// Admin → Service bookings → Strings (table string_options); this list only seeds a new database.
+// Strings for the stringing service are the shop's own string products (Products & stock, category "string", one
+// option per colour); see server/lib/serviceStock.js. STRING_SPORTS are the sports that can be strung.
 export const STRING_SPORTS = ["Badminton", "Tennis"];
-// Starting list with prices in RM per string set (Luxilon from Wilson Malaysia's official store; the rest estimated
-// from Malaysian retail and the brands' list prices). Staff change prices and add brands in the admin.
-export const DEFAULT_STRINGS = {
-  Badminton: [
-    { brand: "Yonex", name: "Yonex BG65 Titanium", price: 42 },
-    { brand: "Yonex", name: "Yonex BG80", price: 45 },
-    { brand: "Ashaway", name: "Ashaway Zymax 69", price: 30 },
-    { brand: "Victor", name: "Victor VBS-70", price: 45 },
-    { brand: "Yonex", name: "Yonex BG 66 Ultimax", price: 45 },
-  ],
-  Tennis: [
-    { brand: "Luxilon", name: "Luxilon ALU Power", price: 109 },
-    { brand: "Babolat", name: "Babolat RPM Blast", price: 95 },
-    { brand: "Yonex", name: "Yonex Poly Tour Pro", price: 60 },
-    { brand: "Wilson", name: "Wilson Sensation", price: 60 },
-    { brand: "Head", name: "Head Lynx Tour", price: 60 },
-  ],
-};
 
 // Delivery addresses, asked for part by part in the profile address book (table user_addresses). The default
 // one is also joined into users.address, the one-line text checkout pre-fills; orders keep their own copy.

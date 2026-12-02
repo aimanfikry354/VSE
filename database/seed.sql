@@ -34,18 +34,7 @@ INSERT INTO categories (id, slug, name) VALUES
   (4, 'ball', 'Tennis Balls'),
   (5, 'shoes', 'Shoes'),
   (6, 'bag', 'Bags'),
-  (7, 'accessory', 'Accessories');
-
-INSERT INTO string_options (sport, brand, name, price) VALUES
-  ('Badminton', 'Yonex', 'Yonex BG65 Titanium', 42),
-  ('Badminton', 'Yonex', 'Yonex BG80', 45),
-  ('Badminton', 'Ashaway', 'Ashaway Zymax 69', 30),
-  ('Badminton', 'Victor', 'Victor VBS-70', 45),
-  ('Badminton', 'Yonex', 'Yonex BG 66 Ultimax', 45),
-  ('Tennis', 'Luxilon', 'Luxilon ALU Power', 109),
-  ('Tennis', 'Babolat', 'Babolat RPM Blast', 95),
-  ('Tennis', 'Yonex', 'Yonex Poly Tour Pro', 60),
-  ('Tennis', 'Wilson', 'Wilson Sensation', 60),
-  ('Tennis', 'Head', 'Head Lynx Tour', 60);
+  (7, 'accessory', 'Accessories'),
+  (8, 'grip', 'Grips');
 
 INSERT INTO activity_log (user_id, type, message) VALUES (NULL, 'System', 'Database created');

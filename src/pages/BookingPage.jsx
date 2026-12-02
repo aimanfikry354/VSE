@@ -21,7 +21,7 @@ import { T, TONES, cardStyle, eyebrowStyle, primaryButton, secondaryButton } fro
 import Icon from "../components/Icon";
 import SchedulePicker from "../components/SchedulePicker";
 import { TicketModal } from "../components/BookingTicket";
-import { Callout, Chip, Field, IconBadge } from "../components/ui";
+import { Callout, Chip, Field, IconBadge, Select } from "../components/ui";
 import StripePayment from "../payments/StripePayment";
 import { startPayment } from "../payments/stripeClient";
 import { usePaymentsEnabled } from "../payments/usePayments";
@@ -122,6 +122,9 @@ export default function BookingPage() {
   const [tension, setTension] = useState(draft?.tension ?? presetTension);
   // Racket 2 (when 2 rackets): its own string and tension; `racketTab` is the racket being chosen for (0 / 1)
   const [stringType2, setStringType2] = useState(draft?.stringType2 ?? "");
+  // The chosen colour (a product option id) per racket; null = the first colour in stock
+  const [stringColour, setStringColour] = useState(draft?.stringColour ?? null);
+  const [stringColour2, setStringColour2] = useState(draft?.stringColour2 ?? null);
   const [tension2, setTension2] = useState(draft?.tension2 ?? "");
   const [notes2, setNotes2] = useState(draft?.notes2 ?? ""); // racket 2's own notes
   const [item2, setItem2] = useState(draft?.item2 ?? ""); // racket 2's own model name (optional)
@@ -132,6 +135,9 @@ export default function BookingPage() {
   const [cracks, setCracks] = useState([1, 2].includes(draft?.cracks) ? draft.cracks : null);
   const [addString, setAddString] = useState(Boolean(draft?.addString));
   const [addGrip, setAddGrip] = useState(Boolean(draft?.addGrip));
+  // …and which string / grip (product sku + colour id; null = the first one in stock)
+  const [extraString, setExtraString] = useState(draft?.extraString ?? { sku: null, colour: null });
+  const [extraGrip, setExtraGrip] = useState(draft?.extraGrip ?? { sku: null, colour: null });
   const [notes, setNotes] = useState(draft?.notes ?? "");
   const [item, setItem] = useState(draft?.item ?? "");
   const [photos, setPhotos] = useState([]); // [{ id, name, url, file }]
@@ -140,7 +146,9 @@ export default function BookingPage() {
   const [photoError, setPhotoError] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [schedule, setSchedule] = useState(() => restoredSchedule(draft?.schedule));
-  const [strings, setStrings] = useState(null); // [{ id, sport, name, available }] from the API
+  // From Products & stock (GET /bookings/strings): [{ sku, sport, brand, name, price, available, colours: [{ id, label, stock }] }]
+  const [strings, setStrings] = useState(null);
+  const [grips, setGrips] = useState([]);
   const [stringsError, setStringsError] = useState("");
   const [stringsVersion, setStringsVersion] = useState(0); // bump to load the list again
 
@@ -176,6 +184,7 @@ export default function BookingPage() {
         (d) => {
           if (cancelled) return;
           setStrings(d.strings);
+          setGrips(d.grips || []);
           setStringsError("");
         },
         () => !cancelled && setStringsError("Can't load the strings right now. Please try again in a moment.")
@@ -197,14 +206,19 @@ export default function BookingPage() {
   const itemWord = service.unit === "pair" ? "shoes" : "racket";
 
   const sportStrings = (strings ?? []).filter((s) => s.sport === sport);
-  // Each racket's choice: racket 1 always, racket 2 when 2 rackets are booked
-  const offeredString = (name) => sportStrings.find((s) => s.name === name && s.available);
+  // Each racket's choice: racket 1 always, racket 2 when 2 rackets are booked. `offered` is the product with the
+  // chosen colour (in stock), or null; `text` is "Yonex BG80 (White)"
+  const offeredString = (name, colourId) => {
+    const p = sportStrings.find((s) => s.name === name && s.available);
+    const colour = p && pickColour(p, colourId);
+    return colour ? { ...p, colour, text: `${p.name} (${colour.label})` } : null;
+  };
   const sets = [
-    { item, stringType, tension, notes, setString: setStringType, setTension, setNotes },
-    { item: item2, stringType: stringType2, tension: tension2, notes: notes2, setString: setStringType2, setTension: setTension2, setNotes: setNotes2 },
+    { item, stringType, colourId: stringColour, tension, notes, setString: setStringType, setColour: setStringColour, setTension, setNotes },
+    { item: item2, stringType: stringType2, colourId: stringColour2, tension: tension2, notes: notes2, setString: setStringType2, setColour: setStringColour2, setTension: setTension2, setNotes: setNotes2 },
   ]
     .slice(0, rackets)
-    .map((s) => ({ ...s, offered: offeredString(s.stringType) }));
+    .map((s) => ({ ...s, product: sportStrings.find((p) => p.name === s.stringType), offered: offeredString(s.stringType, s.colourId) }));
   const active = sets[Math.min(racketTab, sets.length - 1)];
   const stringOk = Boolean(sets[0].offered);
   const stringPrice = sets[0].offered?.price ?? 0;
@@ -213,8 +227,15 @@ export default function BookingPage() {
   const stringGone = strings !== null && active.stringType && !active.offered; // chosen (or pre-filled) but not available now
   const isRacketRepair = serviceId === "racketRepair";
   const repairIssue = isRacketRepair ? (cracks ? racketRepairIssue(cracks, { string: addString, grip: addGrip }) : "") : issue;
-  const detailsOk = isRepair ? repairIssue && photos.length > 0 : allStringsOk && sets.every((s) => s.tension);
-  const setText = (s) => (s.offered ? `${s.stringType} · ${s.tension || "tension?"}` : "—");
+  // Racket repair extras: badminton strings / grips from the shop, each with a colour in stock
+  const repairStrings = (strings ?? []).filter((s) => s.sport === "Badminton");
+  const repairGrips = grips.filter((g) => g.sport === "Badminton");
+  const stringExtra = addString ? chosenExtra(repairStrings, extraString) : null;
+  const gripExtra = addGrip ? chosenExtra(repairGrips, extraGrip) : null;
+  const extrasOk = (!addString || stringExtra) && (!addGrip || gripExtra);
+  const extrasTotal = (stringExtra?.price ?? 0) + (gripExtra?.price ?? 0);
+  const detailsOk = isRepair ? repairIssue && photos.length > 0 && extrasOk : allStringsOk && sets.every((s) => s.tension);
+  const setText = (s) => (s.offered ? `${s.offered.text} · ${s.tension || "tension?"}` : "—");
   const scheduleOk = scheduleReady(schedule);
   const paymentsOff = !isRepair && paymentsEnabled === false;
   const canSubmit = isRepair ? detailsOk : detailsOk && scheduleOk && !paymentsOff;
@@ -236,7 +257,7 @@ export default function BookingPage() {
               ...(s.notes.trim() ? [[`Notes · racket ${i + 1}`, s.notes.trim()]] : []),
             ])
           : [
-              ["String", stringOk ? `${stringType} · ${rm(stringPrice)}` : "—"],
+              ["String", stringOk ? `${sets[0].offered.text} · ${rm(stringPrice)}` : "—"],
               ["Tension", tension || "—"],
               ...(notes.trim() ? [["Notes", notes.trim()]] : []),
             ]),
@@ -247,6 +268,8 @@ export default function BookingPage() {
     return [
       ...itemRow,
       ["Repair", repairIssue || "—"],
+      ...(stringExtra ? [["New string", `${stringExtra.text} · ${rm(stringExtra.price)}`]] : []),
+      ...(gripExtra ? [["New grip", `${gripExtra.text} · ${rm(gripExtra.price)}`]] : []),
       ["Photos", photos.length > 0 ? `${photos.length} added` : "—"],
       ["Date", "After you accept the price"],
     ];
@@ -318,6 +341,8 @@ export default function BookingPage() {
     if (isRepairService(id) !== isRepair) {
       clearPhotos();
       setStringType("");
+      setStringColour(null);
+      setStringColour2(null);
       setTension("");
       setStringType2("");
       setTension2("");
@@ -328,6 +353,8 @@ export default function BookingPage() {
   function selectSport(s) {
     setSport(s);
     setStringType("");
+    setStringColour(null);
+    setStringColour2(null);
     setTension("");
     setStringType2("");
     setTension2("");
@@ -356,8 +383,8 @@ export default function BookingPage() {
     if (isRepair) {
       if (isRacketRepair) {
         form.append("cracks", String(cracks));
-        form.append("addString", String(addString));
-        form.append("addGrip", String(addGrip));
+        if (stringExtra) form.append("stringVariant", String(stringExtra.colour.id));
+        if (gripExtra) form.append("gripVariant", String(gripExtra.colour.id));
       } else form.append("issue", issue);
       photos.forEach((ph) => form.append("photos", ph.file));
     } else {
@@ -383,10 +410,10 @@ export default function BookingPage() {
         {
           purpose: "stringing",
           sport,
-          stringType,
+          stringVariant: sets[0].offered?.colour.id,
           tension,
           rackets,
-          ...(rackets === 2 ? { stringType2, tension2, notes2: notes2.trim(), item2: item2.trim() } : {}),
+          ...(rackets === 2 ? { stringVariant2: sets[1].offered?.colour.id, tension2, notes2: notes2.trim(), item2: item2.trim() } : {}),
           item: item.trim(),
           notes: notes.trim(),
           ...scheduleFields(schedule),
@@ -415,7 +442,7 @@ export default function BookingPage() {
     setSubmitError(err.status === 0 ? "Can't reach the shop's server right now. Please try again in a moment." : err.message);
     // A string went out of stock meanwhile: show the current list; otherwise the time filled up, so pick
     // again (the picker reloads full times for the new day)
-    if (err.status === 409 && /string/i.test(err.message)) setStringsVersion((n) => n + 1);
+    if (err.status === 409 && /string|grip|stock|run out/i.test(err.message)) setStringsVersion((n) => n + 1);
     else if (err.status === 409) setSchedule((s) => ({ ...s, time: null }));
   }
 
@@ -429,6 +456,8 @@ export default function BookingPage() {
       stringType,
       tension,
       stringType2,
+      stringColour,
+      stringColour2,
       tension2,
       notes2,
       item2,
@@ -437,6 +466,8 @@ export default function BookingPage() {
       cracks,
       addString,
       addGrip,
+      extraString,
+      extraGrip,
       notes,
       item,
       hasPhotos,
@@ -461,6 +492,10 @@ export default function BookingPage() {
     setCracks(null);
     setAddString(false);
     setAddGrip(false);
+    setExtraString({ sku: null, colour: null });
+    setExtraGrip({ sku: null, colour: null });
+    setStringColour(null);
+    setStringColour2(null);
     setNotes("");
     setItem("");
     setItem2("");
@@ -883,12 +918,13 @@ export default function BookingPage() {
                 })}
               </div>
             )}
-            {rackets > 1 && racketTab === 1 && sets[0].offered && (stringType2 !== stringType || tension2 !== tension) && (
+            {rackets > 1 && racketTab === 1 && sets[0].offered && (stringType2 !== stringType || tension2 !== tension || sets[1].offered?.colour.id !== sets[0].offered.colour.id) && (
               <button
                 type="button"
                 className="bk-btn-secondary"
                 onClick={() => {
                   setStringType2(stringType);
+                  setStringColour2(sets[0].offered?.colour.id ?? null);
                   setTension2(tension);
                 }}
                 style={{ ...secondaryButton, width: "auto", alignSelf: "flex-start", padding: "8px 14px", fontSize: 13 }}
@@ -915,8 +951,31 @@ export default function BookingPage() {
               ) : (
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 10 }}>
                   {sportStrings.map((s) => (
-                    <StringCard key={s.id} brand={s.brand} name={s.name} price={s.price} available={s.available} selected={s.available && active.stringType === s.name} onClick={() => active.setString(s.name)} />
+                    <StringCard
+                      key={s.id}
+                      brand={s.brand}
+                      name={s.name}
+                      price={s.price}
+                      available={s.available}
+                      colours={s.colours.filter((c) => c.stock > 0).length}
+                      selected={s.available && active.stringType === s.name}
+                      onClick={() => {
+                        active.setString(s.name);
+                        active.setColour(null);
+                      }}
+                    />
                   ))}
+                </div>
+              )}
+              {active.offered && (
+                <div className="bk-colour" style={{ marginTop: 12, maxWidth: 320 }}>
+                  <Select
+                    label={rackets > 1 ? `Colour for racket ${racketTab + 1}` : "Colour"}
+                    aria-label={rackets > 1 ? `Colour for racket ${racketTab + 1}` : "String colour"}
+                    value={String(active.offered.colour.id)}
+                    onChange={(v) => active.setColour(Number(v))}
+                    options={colourOptions(active.product)}
+                  />
                 </div>
               )}
               {stringGone && (
@@ -1101,11 +1160,38 @@ export default function BookingPage() {
         </Section>
 
         {isRacketRepair && (
-          <Section step={3} title="Add string or grip?" hint="Optional. We include them in the price we send you.">
+          <Section step={3} title="Add string or grip?" hint="Optional. Pick the brand and colour; what's in stock in our shop is shown.">
             <div className="bk-addons" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              <AddOn icon="string" title="Add string" text="Restring the racket after the repair." selected={addString} onClick={() => setAddString((v) => !v)} />
-              <AddOn icon="racket" title="Add grip" text="Put a new grip on the handle." selected={addGrip} onClick={() => setAddGrip((v) => !v)} />
+              <AddOn
+                icon="string"
+                title="Add string"
+                text="Restring the racket after the repair."
+                selected={addString}
+                onClick={() => setAddString((v) => !v)}
+                products={repairStrings}
+                choice={extraString}
+                onChoose={setExtraString}
+                chosen={stringExtra}
+                kind="string"
+              />
+              <AddOn
+                icon="racket"
+                title="Add grip"
+                text="Put a new grip on the handle."
+                selected={addGrip}
+                onClick={() => setAddGrip((v) => !v)}
+                products={repairGrips}
+                choice={extraGrip}
+                onChoose={setExtraGrip}
+                chosen={gripExtra}
+                kind="grip"
+              />
             </div>
+            {extrasTotal > 0 && (
+              <p style={{ margin: "12px 0 0", fontSize: 13, color: T.muted }}>
+                Extras: <strong style={{ color: T.ink }}>{rm(extrasTotal)}</strong>, added to the repair price we send you.
+              </p>
+            )}
           </Section>
         )}
       </>
@@ -1293,8 +1379,65 @@ function ServiceCard({ service: s, selected, onClick }) {
   );
 }
 
-// An optional extra for a racket repair (a toggle card)
-function AddOn({ icon, title, text, selected, onClick }) {
+// An optional extra for a racket repair: a tick card, then (when ticked) the brand and the colour from the shop's stock
+function AddOn({ icon, title, text, selected, onClick, products, onChoose, chosen, kind }) {
+  const product = chosen ? products.find((p) => p.sku === chosen.sku) : null;
+  return (
+    <div className="bk-addon-box" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <AddOnToggle icon={icon} title={title} text={text} selected={selected} onClick={onClick} />
+      {selected &&
+        (products.some((p) => p.available) ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "0 2px" }}>
+            <Select
+              label="Brand"
+              aria-label={`${title}: brand`}
+              value={chosen?.sku ?? ""}
+              onChange={(sku) => onChoose({ sku, colour: null })}
+              options={products.map((p) => ({ value: p.sku, label: `${p.name} · RM ${p.price.toFixed(2)}${p.available ? "" : " (out of stock)"}`, disabled: !p.available }))}
+            />
+            {product && (
+              <Select
+                label="Colour"
+                aria-label={`${title}: colour`}
+                value={String(chosen.colour.id)}
+                onChange={(v) => onChoose({ sku: product.sku, colour: Number(v) })}
+                options={colourOptions(product)}
+              />
+            )}
+          </div>
+        ) : (
+          <Callout tone="warning" icon="info">
+            No {kind === "grip" ? "grips" : "strings"} in stock right now. Untick it, or describe what you want in the notes.
+          </Callout>
+        ))}
+    </div>
+  );
+}
+
+// The first colour in stock, or the chosen one when it still is
+function pickColour(product, colourId) {
+  const inStock = product.colours.filter((c) => c.stock > 0);
+  return inStock.find((c) => c.id === colourId) ?? inStock[0] ?? null;
+}
+
+// The repair extra the customer picked (or the first one in stock): { sku, price, colour, text } or null
+function chosenExtra(products, choice) {
+  const available = products.filter((p) => p.available);
+  const product = available.find((p) => p.sku === choice.sku) ?? available[0];
+  const colour = product && pickColour(product, choice.colour);
+  return colour ? { sku: product.sku, price: product.price, colour, text: `${product.name} (${colour.label})` } : null;
+}
+
+// A product's colours for a dropdown: out-of-stock ones shown but disabled
+function colourOptions(product) {
+  return (product?.colours ?? []).map((c) => ({
+    value: String(c.id),
+    label: c.stock > 0 ? `${c.label}${c.stock <= 3 ? ` · only ${c.stock} left` : ""}` : `${c.label} (out of stock)`,
+    disabled: c.stock < 1,
+  }));
+}
+
+function AddOnToggle({ icon, title, text, selected, onClick }) {
   return (
     <button
       type="button"
@@ -1375,7 +1518,7 @@ function NextStep({ n, done, title, text }) {
 }
 
 // A string to choose: a card with its stock status (out-of-stock strings can't be picked)
-function StringCard({ brand, name, price, available, selected, onClick }) {
+function StringCard({ brand, name, price, available, colours, selected, onClick }) {
   return (
     <button
       type="button"
@@ -1416,8 +1559,8 @@ function StringCard({ brand, name, price, available, selected, onClick }) {
         {brand && <span style={{ display: "block", fontSize: 10.5, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: available ? T.muted : T.faint }}>{brand}</span>}
         <span style={{ display: "block", fontSize: 14, fontWeight: 600, color: available ? T.ink : T.faint }}>{name}</span>
         <span style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, marginTop: 1 }}>
-          <span style={{ color: available ? T.success : T.faint }}>{available ? "In stock" : "Out of stock"}</span>
-          <span style={{ fontWeight: 700, color: available ? T.ink : T.faint }}>+ RM {Number(price || 0).toFixed(2)}</span>
+          <span style={{ color: available ? T.success : T.faint }}>{available ? `In stock · ${colours} colour${colours === 1 ? "" : "s"}` : "Out of stock"}</span>
+          <span style={{ fontWeight: 700, color: available ? T.ink : T.faint, whiteSpace: "nowrap" }}>+ RM {Number(price || 0).toFixed(2)}</span>
         </span>
       </span>
     </button>
