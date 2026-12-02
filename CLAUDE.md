@@ -124,7 +124,7 @@ There is no test framework configured.
   | Route | Page |
   |---|---|
   | `/` | Home (best sellers / new arrivals from `badge`, else latest products) |
-  | `/products` | Shop grid (full width, no side panel). The toolbar card holds search + sort, then a row of filter dropdown buttons (`FilterDropdown`: "Sport: All sports ▾", Category, Brand, Price, Availability; highlighted when set, summary via `pickedText()`, e.g. "Yonex +2"). Each opens a floating menu (`pr-menu`, `MENU_WIDTH` 240, opens to the left near the right edge); one open at a time (`openMenu`), closed by a click outside or Esc; "Clear all" at the end |
+  | `/products` | Shop grid (full width, no side panel). The toolbar card holds search + sort, then a row of filter dropdown buttons (`FilterDropdown`: "Sport: All sports ▾", Category, Brand, Price, Availability; highlighted when set, summary via `pickedText()`, e.g. "Yonex +2"). Each opens a floating menu (`pr-menu`, `MENU_WIDTH` 240, opens to the left near the right edge); one open at a time (`openMenu`), closed by a click outside or Esc; "Clear all" at the end. The default sort `featured` puts every racket (`category === "racket"`) first and keeps the catalogue order otherwise; the other sorts ignore category |
   | `/products/:sku` | `ProductDetailPage` |
   | `/booking` | Two paths: racket stringing (1–2 rackets, a drop-off day + time and an optional pick-up, booked at once; a one-line `bk-hour-note` on top: max 2 rackets per drop-off hour) or a repair request (photos only, priced by staff first). Pay at collection |
   | `/recommendation` | Racket quiz |

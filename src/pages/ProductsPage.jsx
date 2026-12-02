@@ -90,7 +90,8 @@ export default function ProductsPage() {
     if (sort === "name") return a.name.localeCompare(b.name);
     if (sort === "discount") return discountPercent(b) - discountPercent(a);
     if (sort === "newest") return (b.badge === "new") - (a.badge === "new");
-    return 0;
+    // Featured (the default): rackets first, then everything else in the shop's usual order
+    return (b.category === "racket") - (a.category === "racket");
   });
 
   // Facet counts
