@@ -17,6 +17,7 @@ import { mkdirSync, unlink } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Router } from "express";
+import { MAX_FRAME_CRACKS, racketRepairIssue } from "../../src/constants.js";
 import multer from "multer";
 import { pool, withTransaction } from "../db.js";
 import { HttpError, isoDate, requireAuth, requireRole, route, text } from "../lib/http.js";
@@ -68,6 +69,15 @@ const upload = multer({
   fileFilter: (req, file, cb) => (IMAGE_TYPES[file.mimetype] ? cb(null, true) : cb(new HttpError(400, "Photos must be JPG, PNG or WebP images."))),
 });
 
+// Racket repairs: cracked frames only (1 or 2 cracks) + optional new string / grip; other repairs pick an issue
+function repairIssue(serviceId, body) {
+  if (serviceId !== "racketRepair") return text(body.issue, "What needs repair", { max: 100 });
+  const cracks = Number(body.cracks);
+  if (![1, 2].includes(cracks)) throw new HttpError(400, `We repair cracked frames with up to ${MAX_FRAME_CRACKS} cracks. Choose 1 or 2 cracks.`);
+  const yes = (v) => v === true || v === "true" || v === "1";
+  return racketRepairIssue(cracks, { string: yes(body.addString), grip: yes(body.addGrip) });
+}
+
 const removeFiles = (files = []) => files.forEach((f) => unlink(join(uploadDir, f.filename), () => {}));
 
 // body (multipart): service (a repair), issue, item?, notes? + files "photos" (no date: that comes after the quote)
@@ -86,7 +96,7 @@ router.post(
       const fields = {
         service: service.id,
         item: text(req.body.item, "Item", { max: 100, optional: true }),
-        issue: text(req.body.issue, "What needs repair", { max: 100 }),
+        issue: repairIssue(service.id, req.body),
         notes: text(req.body.notes, "Notes", { max: 500, optional: true }),
         status: "Awaiting review",
         fee: 0,

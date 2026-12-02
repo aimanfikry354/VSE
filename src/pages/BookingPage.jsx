@@ -16,7 +16,7 @@ import { api } from "../api";
 import { useAuth } from "../auth/AuthContext";
 import { clearDraft, loadDraftPhotos, readDraft, saveDraft, saveDraftPhotos } from "../bookingDraft";
 import { EMPTY_SCHEDULE, pickupSummary, scheduleFee, scheduleFields, scheduleReady } from "../bookingSchedule";
-import { MAX_REPAIR_PHOTOS, SERVICES, SLOT_CAPACITY, isRepairService } from "../constants";
+import { MAX_FRAME_CRACKS, MAX_REPAIR_PHOTOS, SERVICES, SLOT_CAPACITY, isRepairService, racketRepairIssue } from "../constants";
 import { T, TONES, cardStyle, eyebrowStyle, primaryButton, secondaryButton } from "../theme";
 import Icon from "../components/Icon";
 import SchedulePicker from "../components/SchedulePicker";
@@ -59,16 +59,14 @@ const MAX_PHOTO_MB = 5;
 const STRINGING = SERVICES.find((s) => s.id === "stringing");
 const REPAIRS = SERVICES.filter((s) => isRepairService(s.id));
 
+// Shoes: pick what's wrong. Rackets: cracked frames only (1 or 2 cracks), see racketRepairIssue()
 const REPAIR_ISSUES = {
-  racketRepair: ["Cracked frame", "Broken grommet / eyelet", "Shaft or handle damage", "Grip replacement", "Other (describe below)"],
   shoesRepair: ["Sole detached / peeling", "Sole replacement", "Torn stitching", "Insole replacement", "Other (describe below)"],
-  tennisRepair: ["Cracked frame", "Broken grommet", "Handle / grip replacement", "Frame re-paint / touch up", "Other (describe below)"],
 };
 
 const PHOTO_HINTS = {
   racketRepair: "Show the whole racket and a close-up of the damaged area from 2 sides.",
   shoesRepair: "Show both shoes, the soles, and a close-up of the damaged area.",
-  tennisRepair: "Show the whole racket and a close-up of the damaged area from 2 sides.",
 };
 
 // Tension guide per sport (the shop's own tables): each level offers its own tensions (badminton covers the racket
@@ -130,6 +128,10 @@ export default function BookingPage() {
   const [racketTab, setRacketTab] = useState(0);
   const [rackets, setRackets] = useState(draft?.rackets === 2 ? 2 : 1); // stringing: rackets in this drop-off
   const [issue, setIssue] = useState(draft?.issue ?? "");
+  // Racket repair: how many cracks (1–2) and the optional extras
+  const [cracks, setCracks] = useState([1, 2].includes(draft?.cracks) ? draft.cracks : null);
+  const [addString, setAddString] = useState(Boolean(draft?.addString));
+  const [addGrip, setAddGrip] = useState(Boolean(draft?.addGrip));
   const [notes, setNotes] = useState(draft?.notes ?? "");
   const [item, setItem] = useState(draft?.item ?? "");
   const [photos, setPhotos] = useState([]); // [{ id, name, url, file }]
@@ -209,7 +211,9 @@ export default function BookingPage() {
   const allStringsOk = sets.every((s) => s.offered);
   const stringsTotal = sets.reduce((sum, s) => sum + (s.offered?.price ?? 0), 0);
   const stringGone = strings !== null && active.stringType && !active.offered; // chosen (or pre-filled) but not available now
-  const detailsOk = isRepair ? issue && photos.length > 0 : allStringsOk && sets.every((s) => s.tension);
+  const isRacketRepair = serviceId === "racketRepair";
+  const repairIssue = isRacketRepair ? (cracks ? racketRepairIssue(cracks, { string: addString, grip: addGrip }) : "") : issue;
+  const detailsOk = isRepair ? repairIssue && photos.length > 0 : allStringsOk && sets.every((s) => s.tension);
   const setText = (s) => (s.offered ? `${s.stringType} · ${s.tension || "tension?"}` : "—");
   const scheduleOk = scheduleReady(schedule);
   const paymentsOff = !isRepair && paymentsEnabled === false;
@@ -242,7 +246,7 @@ export default function BookingPage() {
     }
     return [
       ...itemRow,
-      ["Repair", issue || "—"],
+      ["Repair", repairIssue || "—"],
       ["Photos", photos.length > 0 ? `${photos.length} added` : "—"],
       ["Date", "After you accept the price"],
     ];
@@ -306,6 +310,9 @@ export default function BookingPage() {
     if (id === serviceId) return;
     setServiceId(id);
     setIssue("");
+    setCracks(null);
+    setAddString(false);
+    setAddGrip(false);
     setNotes("");
     setSubmitError("");
     if (isRepairService(id) !== isRepair) {
@@ -347,7 +354,11 @@ export default function BookingPage() {
     form.append("item", item.trim());
     form.append("notes", notes.trim());
     if (isRepair) {
-      form.append("issue", issue);
+      if (isRacketRepair) {
+        form.append("cracks", String(cracks));
+        form.append("addString", String(addString));
+        form.append("addGrip", String(addGrip));
+      } else form.append("issue", issue);
       photos.forEach((ph) => form.append("photos", ph.file));
     } else {
       form.append("sport", sport);
@@ -423,6 +434,9 @@ export default function BookingPage() {
       item2,
       rackets,
       issue,
+      cracks,
+      addString,
+      addGrip,
       notes,
       item,
       hasPhotos,
@@ -444,6 +458,9 @@ export default function BookingPage() {
     setNotes2("");
     setRacketTab(0);
     setIssue("");
+    setCracks(null);
+    setAddString(false);
+    setAddGrip(false);
     setNotes("");
     setItem("");
     setItem2("");
@@ -958,7 +975,7 @@ export default function BookingPage() {
                 </>
               }
               icon={service.icon}
-              placeholder={service.unit === "pair" ? "e.g. Yonex Power Cushion 65 Z, UK 8" : serviceId === "tennisRepair" ? "e.g. Babolat Pure Drive" : "e.g. Yonex Astrox 77 Pro"}
+              placeholder={service.unit === "pair" ? "e.g. Yonex Power Cushion 65 Z, UK 8" : "e.g. Yonex Astrox 77 Pro"}
               maxLength={100}
               value={item}
               onChange={(e) => setItem(e.target.value)}
@@ -968,16 +985,32 @@ export default function BookingPage() {
 
         <Section step={2} title="Show us the damage" hint="Clear photos help us give you the right price.">
           <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
-            <div>
-              <span style={labelStyle}>What's wrong?</span>
-              <div style={chipRow}>
-                {REPAIR_ISSUES[serviceId].map((i) => (
-                  <Chip key={i} selected={issue === i} onClick={() => setIssue(i)}>
-                    {i}
-                  </Chip>
-                ))}
+            {isRacketRepair ? (
+              <div>
+                <span style={labelStyle}>How many cracks in the frame?</span>
+                <div style={chipRow}>
+                  {[1, 2].map((n) => (
+                    <Chip key={n} selected={cracks === n} onClick={() => setCracks(n)}>
+                      {n} crack{n === 1 ? "" : "s"}
+                    </Chip>
+                  ))}
+                </div>
+                <p className="bk-crack-note" style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: T.muted, margin: "8px 0 0" }}>
+                  <Icon name="info" size={13} style={{ flexShrink: 0 }} /> We repair cracked frames only, with up to {MAX_FRAME_CRACKS} cracks. More than {MAX_FRAME_CRACKS} can&apos;t be repaired safely.
+                </p>
               </div>
-            </div>
+            ) : (
+              <div>
+                <span style={labelStyle}>What's wrong?</span>
+                <div style={chipRow}>
+                  {REPAIR_ISSUES[serviceId].map((i) => (
+                    <Chip key={i} selected={issue === i} onClick={() => setIssue(i)}>
+                      {i}
+                    </Chip>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
@@ -1067,14 +1100,14 @@ export default function BookingPage() {
           </div>
         </Section>
 
-        <Section step={3} title="What happens next" hint="Nothing to pay and no date to choose yet.">
-          <ol className="bk-howto" style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 }}>
-            <HowStep icon="camera" title="1. Send photos" text="Now, on this page." />
-            <HowStep icon="tag" title="2. Get a price" text="Usually within 1 working day." />
-            <HowStep icon="calendar" title="3. Pick a date" text="Accept and choose drop-off & pick-up." />
-            <HowStep icon="bag" title="4. Pay & drop off" text="Pay online, then we notify you when it's ready." />
-          </ol>
-        </Section>
+        {isRacketRepair && (
+          <Section step={3} title="Add string or grip?" hint="Optional. We include them in the price we send you.">
+            <div className="bk-addons" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <AddOn icon="string" title="Add string" text="Restring the racket after the repair." selected={addString} onClick={() => setAddString((v) => !v)} />
+              <AddOn icon="racket" title="Add grip" text="Put a new grip on the handle." selected={addGrip} onClick={() => setAddGrip((v) => !v)} />
+            </div>
+          </Section>
+        )}
       </>
     );
   }
@@ -1260,13 +1293,55 @@ function ServiceCard({ service: s, selected, onClick }) {
   );
 }
 
-function HowStep({ icon, title, text }) {
+// An optional extra for a racket repair (a toggle card)
+function AddOn({ icon, title, text, selected, onClick }) {
   return (
-    <li style={{ background: T.subtle, border: `1px solid ${T.line}`, borderRadius: 12, padding: "0.9rem" }}>
-      <Icon name={icon} size={20} style={{ color: T.brand }} />
-      <p style={{ margin: "8px 0 2px", fontSize: 14, fontWeight: 600, color: T.ink }}>{title}</p>
-      <p style={{ margin: 0, fontSize: 12, color: T.muted, lineHeight: 1.45 }}>{text}</p>
-    </li>
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={selected}
+      aria-label={title}
+      onClick={onClick}
+      className="bk-addon"
+      style={{
+        display: "flex",
+        alignItems: "flex-start",
+        gap: 12,
+        textAlign: "left",
+        padding: "0.9rem 1rem",
+        borderRadius: 12,
+        cursor: "pointer",
+        font: "inherit",
+        background: selected ? T.brandSoft : T.surface,
+        border: `1.5px solid ${selected ? T.brand : T.line}`,
+        boxShadow: selected ? `0 0 0 4px ${T.brandRing}` : "none",
+        transition: "border-color .15s ease, box-shadow .15s ease",
+      }}
+    >
+      <span
+        style={{
+          width: 20,
+          height: 20,
+          marginTop: 1,
+          borderRadius: 6,
+          flexShrink: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: selected ? T.brand : T.surface,
+          border: `1.5px solid ${selected ? T.brand : T.lineStrong}`,
+          color: "#fff",
+        }}
+      >
+        {selected && <Icon name="check" size={13} strokeWidth={3} />}
+      </span>
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 14, fontWeight: 600, color: T.ink }}>
+          <Icon name={icon} size={16} style={{ color: T.brand }} /> {title}
+        </span>
+        <span style={{ display: "block", fontSize: 12, color: T.muted, marginTop: 2, lineHeight: 1.45 }}>{text}</span>
+      </span>
+    </button>
   );
 }
 
@@ -1619,7 +1694,7 @@ const BOOKING_CSS = `
   @media (max-width: 860px) {
     .bk-grid { grid-template-columns: 1fr !important; }
     .bk-summary { position: static !important; }
-    .bk-howto { grid-template-columns: 1fr 1fr !important; }
+    .bk-addons { grid-template-columns: 1fr !important; }
   }
   @media (max-width: 768px) {
     .bk-mobile-bar { display: flex !important; }

@@ -26,10 +26,17 @@ export const COLORS = {
 export const SERVICES = [
   { id: "stringing", label: "Add String", icon: "string", fee: 10.0, desc: "Labour + your chosen string", unit: "racket" },
   // `duration`: a fixed repair time. These jobs have no pick-up choice: the shop notifies the customer when it's ready.
-  { id: "racketRepair", label: "Repair Badminton Racket", icon: "racket", fee: 40.0, desc: "Frame, grommet, handle", unit: "racket", duration: "1–3 months" },
-  { id: "shoesRepair", label: "Repair Badminton Shoes", icon: "shoe", fee: 20.0, desc: "Sole, stitching, insole", unit: "pair", duration: "1–3 days" },
-  { id: "tennisRepair", label: "Repair Tennis Racket", icon: "tennis", fee: 20.0, desc: "Frame, grommet, grip", unit: "racket" },
+  { id: "racketRepair", label: "Repair Badminton Racket", icon: "racket", fee: 40.0, desc: "Cracked frame, up to 2 cracks", unit: "racket", duration: "1–3 months" },
+  { id: "shoesRepair", label: "Shoes Repair", icon: "shoe", fee: 20.0, desc: "Sole, stitching, insole", unit: "pair", duration: "1–3 days" },
 ];
+
+// Racket repairs: cracked frames only, at most MAX_FRAME_CRACKS cracks. The customer may also ask for a new string
+// and / or grip (priced by staff with the repair). The server builds the "issue" text with racketRepairIssue().
+export const MAX_FRAME_CRACKS = 2;
+export function racketRepairIssue(cracks, { string = false, grip = false } = {}) {
+  const extras = [string && "new string", grip && "new grip"].filter(Boolean);
+  return `Cracked frame · ${cracks} crack${cracks === 1 ? "" : "s"}${extras.length ? ` + ${extras.join(" + ")}` : ""}`;
+}
 
 // Drop-off times, Monday to Saturday (11 AM to 7 PM, closed for lunch 12 PM - 1 PM). Each drop-off hour belongs to
 // one customer and takes at most SLOT_CAPACITY rackets (a stringing booking carries 1 or 2; a repair counts as 1),

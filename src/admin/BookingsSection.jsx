@@ -21,8 +21,9 @@ const BOARD = ["Booked", "Received", "In progress", "Ready"];
 const REVIEW_TITLE = { "Awaiting review": "To review", Quoted: "Waiting for customer" };
 
 // One colour per service, used as the card's stripe and in the filter chips
+// (tennisRepair: older bookings only, the service is no longer offered)
 const SERVICE_COLOR = { stringing: T.chart, racketRepair: T.warning, shoesRepair: T.success, tennisRepair: T.brand };
-const SHORT_LABEL = { stringing: "Stringing", racketRepair: "Racket repair", shoesRepair: "Shoe repair", tennisRepair: "Tennis repair" };
+const SHORT_LABEL = { stringing: "Stringing", racketRepair: "Racket repair", shoesRepair: "Shoes repair", tennisRepair: "Tennis repair" };
 
 // The button that moves a job to its next status
 const NEXT_ACTION = {
