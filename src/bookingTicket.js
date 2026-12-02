@@ -32,8 +32,15 @@ export function ticketRows(b) {
     if (b.rackets > 1) rows.push(["Rackets", String(b.rackets)]);
     if (b.item && !(b.rackets > 1)) rows.push(["Racket", b.item]);
     const sets = racketSets(b);
-    if (sets.length > 1) sets.forEach((s, i) => rows.push([`Racket ${i + 1}`, [s.item, s.stringType, s.tension].filter(Boolean).join(" · ") || "—"]));
-    else rows.push(["String", b.stringType || "—"], ["Tension", b.tension || "—"]);
+    if (sets.length > 1) {
+      sets.forEach((s, i) => {
+        rows.push([`Racket ${i + 1}`, [s.item, s.stringType, s.tension].filter(Boolean).join(" · ") || "—"]);
+        if (s.gripType) rows.push([`Grip · racket ${i + 1}`, s.gripType]);
+      });
+    } else {
+      rows.push(["String", b.stringType || "—"], ["Tension", b.tension || "—"]);
+      if (b.gripType) rows.push(["Grip", b.gripType]);
+    }
   }
   if (b.priority) rows.push(["Priority", "Same-day pick-up"]);
   if (b.pickupFee > 0) rows.push(["Pick-up fee", rm(b.pickupFee)]);

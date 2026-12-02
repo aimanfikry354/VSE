@@ -244,9 +244,12 @@ CREATE TABLE bookings (
   string_price_2 DECIMAL(10, 2) NULL,
   string_variant_id_2 INT NULL,
   tension_2     VARCHAR(10)  NULL,
-  grip_type     VARCHAR(200) NULL,             -- racket repair: a new grip, "Venson VG002 Overgrip (Black)"
+  grip_type     VARCHAR(200) NULL,             -- a new grip (racket repair, or stringing racket 1), "Venson VG002 Overgrip (Black)"
   grip_price    DECIMAL(10, 2) NULL,
   grip_variant_id INT NULL,
+  grip_type_2   VARCHAR(200) NULL,             -- stringing: racket 2's own new grip (1 grip per racket)
+  grip_price_2  DECIMAL(10, 2) NULL,
+  grip_variant_id_2 INT NULL,
   stock_taken   TINYINT(1) NOT NULL DEFAULT 0, -- the strings / grip were taken out of stock (paid); put back on cancel
   rackets       TINYINT UNSIGNED NOT NULL DEFAULT 1, -- stringing: rackets in this drop-off (1 or SLOT_CAPACITY)
   issue         VARCHAR(100) NULL,
@@ -280,7 +283,8 @@ CREATE TABLE bookings (
   CONSTRAINT fk_bookings_quoted_by FOREIGN KEY (quoted_by) REFERENCES users(id),
   CONSTRAINT fk_bookings_string_variant FOREIGN KEY (string_variant_id) REFERENCES product_variants(id) ON DELETE SET NULL,
   CONSTRAINT fk_bookings_string_variant_2 FOREIGN KEY (string_variant_id_2) REFERENCES product_variants(id) ON DELETE SET NULL,
-  CONSTRAINT fk_bookings_grip_variant FOREIGN KEY (grip_variant_id) REFERENCES product_variants(id) ON DELETE SET NULL
+  CONSTRAINT fk_bookings_grip_variant FOREIGN KEY (grip_variant_id) REFERENCES product_variants(id) ON DELETE SET NULL,
+  CONSTRAINT fk_bookings_grip_variant_2 FOREIGN KEY (grip_variant_id_2) REFERENCES product_variants(id) ON DELETE SET NULL
 );
 
 -- Up to 5 photos per repair request (files in server/uploads/bookings/)

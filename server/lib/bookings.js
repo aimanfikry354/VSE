@@ -114,7 +114,8 @@ export async function checkSlot(db, date, time, userId, rackets = 1, { lock = tr
 // A stringing booking from the form, checked (sport, available string, schedule, slot) and priced per racket.
 // body: { sport, stringVariant (the string product's colour option, Products & stock), tension, rackets (1–SLOT_CAPACITY),
 // stringVariant2 + tension2 (required for 2 rackets: each racket's string is chosen on its own), item?, item2? (racket 2's
-// model), notes?, notes2? (racket 2's notes), date, time, pickupDate?, pickupTime? }
+// model), notes?, notes2? (racket 2's notes), gripVariant?, gripVariant2? (an optional new grip per racket, a grip
+// product's colour for this sport), date, time, pickupDate?, pickupTime? }
 export async function stringingRequest(db, body, userId) {
   const service = serviceById("stringing");
   const sport = STRING_SPORTS.includes(body.sport) ? body.sport : null;
@@ -146,7 +147,14 @@ export async function stringingRequest(db, body, userId) {
     if (v.stock < 2) throw new HttpError(409, `Only 1 set of ${first.stringType} is left. Choose another string or colour for racket 2.`);
   }
   const tension2 = rackets === 2 ? text(body.tension2, "Racket 2 tension", { max: 10 }) : null;
-  const strings = Number(offered.price) + (second ? second.price : 0);
+  // One optional grip per racket (Products & stock, grips for this sport)
+  const grip = body.gripVariant ? await pickVariant(db, body.gripVariant, { category: "grip", sport, label: "Grip" }) : null;
+  const grip2 = rackets === 2 && body.gripVariant2 ? await pickVariant(db, body.gripVariant2, { category: "grip", sport, label: "Racket 2 grip" }) : null;
+  if (grip && grip2 && grip.variantId === grip2.variantId) {
+    const [[v]] = await db.query("SELECT stock FROM product_variants WHERE id = ?", [grip.variantId]);
+    if (v.stock < 2) throw new HttpError(409, `Only 1 ${grip.text} is left. Choose another grip or colour for racket 2.`);
+  }
+  const strings = Number(offered.price) + (second ? second.price : 0) + (grip ? grip.price : 0) + (grip2 ? grip2.price : 0);
   return {
     service: service.id,
     sport,
@@ -159,6 +167,12 @@ export async function stringingRequest(db, body, userId) {
     string_type_2: second?.stringType ?? null,
     string_price_2: second?.price ?? null,
     string_variant_id_2: second?.variantId ?? null,
+    grip_type: grip?.text ?? null,
+    grip_price: grip?.price ?? null,
+    grip_variant_id: grip?.variantId ?? null,
+    grip_type_2: grip2?.text ?? null,
+    grip_price_2: grip2?.price ?? null,
+    grip_variant_id_2: grip2?.variantId ?? null,
     tension_2: tension2,
     rackets,
     notes: text(body.notes, "Notes", { max: 500, optional: true }),
@@ -169,7 +183,7 @@ export async function stringingRequest(db, body, userId) {
     pickup_time: pickupTime,
     status: "Booked",
     pickup_fee: pickupFee(date, pickup),
-    // labour per racket + each racket's string, then the pick-up fee once
+    // labour per racket + each racket's string (and grip), then the pick-up fee once
     fee: Math.round((service.fee * rackets + strings + pickupFee(date, pickup)) * 100) / 100,
   };
 }
@@ -452,7 +466,15 @@ export async function loadBookings(db, { userId = null, code = null } = {}) {
       b.service !== "stringing"
         ? []
         : [
-            { stringType: b.string_type, stringPrice: b.string_price === null ? null : Number(b.string_price), tension: b.tension, notes: b.notes, item: b.item },
+            {
+              stringType: b.string_type,
+              stringPrice: b.string_price === null ? null : Number(b.string_price),
+              tension: b.tension,
+              notes: b.notes,
+              item: b.item,
+              gripType: b.grip_type,
+              gripPrice: b.grip_price === null ? null : Number(b.grip_price),
+            },
             ...(units(b) > 1
               ? [
                   {
@@ -461,6 +483,8 @@ export async function loadBookings(db, { userId = null, code = null } = {}) {
                     tension: b.tension_2 ?? b.tension,
                     notes: b.notes_2,
                     item: b.item_2,
+                    gripType: b.grip_type_2,
+                    gripPrice: b.grip_price_2 === null ? null : Number(b.grip_price_2),
                   },
                 ]
               : []),

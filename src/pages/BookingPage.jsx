@@ -125,6 +125,10 @@ export default function BookingPage() {
   // The chosen colour (a product option id) per racket; null = the first colour in stock
   const [stringColour, setStringColour] = useState(draft?.stringColour ?? null);
   const [stringColour2, setStringColour2] = useState(draft?.stringColour2 ?? null);
+  // An optional new grip per racket (1 per racket): { on, sku, colour } (sku / colour null = the first in stock)
+  const NO_GRIP = { on: false, sku: null, colour: null };
+  const [grip1, setGrip1] = useState(draft?.grip1 ?? NO_GRIP);
+  const [grip2, setGrip2] = useState(draft?.grip2 ?? NO_GRIP);
   const [tension2, setTension2] = useState(draft?.tension2 ?? "");
   const [notes2, setNotes2] = useState(draft?.notes2 ?? ""); // racket 2's own notes
   const [item2, setItem2] = useState(draft?.item2 ?? ""); // racket 2's own model name (optional)
@@ -206,6 +210,7 @@ export default function BookingPage() {
   const itemWord = service.unit === "pair" ? "shoes" : "racket";
 
   const sportStrings = (strings ?? []).filter((s) => s.sport === sport);
+  const sportGrips = grips.filter((g) => g.sport === sport);
   // Each racket's choice: racket 1 always, racket 2 when 2 rackets are booked. `offered` is the product with the
   // chosen colour (in stock), or null; `text` is "Yonex BG80 (White)"
   const offeredString = (name, colourId) => {
@@ -214,16 +219,22 @@ export default function BookingPage() {
     return colour ? { ...p, colour, text: `${p.name} (${colour.label})` } : null;
   };
   const sets = [
-    { item, stringType, colourId: stringColour, tension, notes, setString: setStringType, setColour: setStringColour, setTension, setNotes },
-    { item: item2, stringType: stringType2, colourId: stringColour2, tension: tension2, notes: notes2, setString: setStringType2, setColour: setStringColour2, setTension: setTension2, setNotes: setNotes2 },
+    { item, stringType, colourId: stringColour, tension, notes, grip: grip1, setGrip: setGrip1, setString: setStringType, setColour: setStringColour, setTension, setNotes },
+    { item: item2, stringType: stringType2, colourId: stringColour2, tension: tension2, notes: notes2, grip: grip2, setGrip: setGrip2, setString: setStringType2, setColour: setStringColour2, setTension: setTension2, setNotes: setNotes2 },
   ]
     .slice(0, rackets)
-    .map((s) => ({ ...s, product: sportStrings.find((p) => p.name === s.stringType), offered: offeredString(s.stringType, s.colourId) }));
+    .map((s) => ({
+      ...s,
+      product: sportStrings.find((p) => p.name === s.stringType),
+      offered: offeredString(s.stringType, s.colourId),
+      gripChoice: s.grip.on ? chosenExtra(sportGrips, s.grip) : null, // the grip product + colour, or null
+    }));
   const active = sets[Math.min(racketTab, sets.length - 1)];
   const stringOk = Boolean(sets[0].offered);
   const stringPrice = sets[0].offered?.price ?? 0;
-  const allStringsOk = sets.every((s) => s.offered);
-  const stringsTotal = sets.reduce((sum, s) => sum + (s.offered?.price ?? 0), 0);
+  const allStringsOk = sets.every((s) => s.offered) && sets.every((s) => !s.grip.on || s.gripChoice);
+  const gripsTotal = sets.reduce((sum, s) => sum + (s.gripChoice?.price ?? 0), 0);
+  const stringsTotal = sets.reduce((sum, s) => sum + (s.offered?.price ?? 0), 0) + gripsTotal;
   const stringGone = strings !== null && active.stringType && !active.offered; // chosen (or pre-filled) but not available now
   const isRacketRepair = serviceId === "racketRepair";
   const repairIssue = isRacketRepair ? (cracks ? racketRepairIssue(cracks, { string: addString, grip: addGrip }) : "") : issue;
@@ -253,12 +264,14 @@ export default function BookingPage() {
         ...(rackets > 1
           ? sets.flatMap((s, i) => [
               [`Racket ${i + 1}`, s.offered ? `${setText(s)} · ${rm(s.offered.price)}` : "—"],
+              ...(s.gripChoice ? [[`Grip · racket ${i + 1}`, `${s.gripChoice.text} · ${rm(s.gripChoice.price)}`]] : []),
               ...(s.item.trim() ? [[`Model · racket ${i + 1}`, s.item.trim()]] : []),
               ...(s.notes.trim() ? [[`Notes · racket ${i + 1}`, s.notes.trim()]] : []),
             ])
           : [
               ["String", stringOk ? `${sets[0].offered.text} · ${rm(stringPrice)}` : "—"],
               ["Tension", tension || "—"],
+              ...(sets[0].gripChoice ? [["Grip", `${sets[0].gripChoice.text} · ${rm(sets[0].gripChoice.price)}`]] : []),
               ...(notes.trim() ? [["Notes", notes.trim()]] : []),
             ]),
         ["Drop-off", schedule.date && schedule.time ? `${fmtDay(schedule.date)} · ${schedule.time}` : "—"],
@@ -355,6 +368,8 @@ export default function BookingPage() {
     setStringType("");
     setStringColour(null);
     setStringColour2(null);
+    setGrip1(NO_GRIP); // grips are per sport
+    setGrip2(NO_GRIP);
     setTension("");
     setStringType2("");
     setTension2("");
@@ -414,6 +429,8 @@ export default function BookingPage() {
           tension,
           rackets,
           ...(rackets === 2 ? { stringVariant2: sets[1].offered?.colour.id, tension2, notes2: notes2.trim(), item2: item2.trim() } : {}),
+          ...(sets[0].gripChoice ? { gripVariant: sets[0].gripChoice.colour.id } : {}),
+          ...(rackets === 2 && sets[1].gripChoice ? { gripVariant2: sets[1].gripChoice.colour.id } : {}),
           item: item.trim(),
           notes: notes.trim(),
           ...scheduleFields(schedule),
@@ -468,6 +485,8 @@ export default function BookingPage() {
       addGrip,
       extraString,
       extraGrip,
+      grip1,
+      grip2,
       notes,
       item,
       hasPhotos,
@@ -496,6 +515,8 @@ export default function BookingPage() {
     setExtraGrip({ sku: null, colour: null });
     setStringColour(null);
     setStringColour2(null);
+    setGrip1(NO_GRIP);
+    setGrip2(NO_GRIP);
     setNotes("");
     setItem("");
     setItem2("");
@@ -516,8 +537,8 @@ export default function BookingPage() {
     ? `Usually from ${rm(service.fee)}${service.duration ? ` · takes ${service.duration}` : ""}`
     : [
         rackets > 1
-          ? `${rackets} × ${rm(STRINGING.fee)} labour${stringsTotal > 0 ? ` + ${rm(stringsTotal)} strings` : ""}`
-          : `(${rm(STRINGING.fee)} labour${stringOk ? ` + ${rm(stringPrice)} string` : ""})`,
+          ? `${rackets} × ${rm(STRINGING.fee)} labour${stringsTotal - gripsTotal > 0 ? ` + ${rm(stringsTotal - gripsTotal)} strings` : ""}${gripsTotal > 0 ? ` + ${rm(gripsTotal)} grip${sets.filter((s) => s.gripChoice).length > 1 ? "s" : ""}` : ""}`
+          : `(${rm(STRINGING.fee)} labour${stringOk ? ` + ${rm(stringPrice)} string` : ""}${gripsTotal > 0 ? ` + ${rm(gripsTotal)} grip` : ""})`,
         pickupPrice > 0 && `${rm(pickupPrice)} ${schedule.pickupMode === "same" ? "same-day pick-up" : "pick-up"}`,
       ]
         .filter(Boolean)
@@ -987,6 +1008,24 @@ export default function BookingPage() {
               )}
             </div>
             <TensionGuide sport={sport} value={active.tension} onChange={active.setTension} label={rackets > 1 ? `Tension for racket ${racketTab + 1}` : "Tension"} />
+            <div className="bk-grip">
+              <span style={labelStyle}>
+                {rackets > 1 ? `Grip for racket ${racketTab + 1}` : "Grip"} <span style={{ color: T.faint, fontWeight: 400 }}>(optional, 1 per racket)</span>
+              </span>
+              <div style={{ maxWidth: 420 }}>
+                <AddOn
+                  icon="racket"
+                  title="Add grip"
+                  text={`Put a new grip on ${rackets > 1 ? `racket ${racketTab + 1}` : "the racket"} while it's here.`}
+                  selected={active.grip.on}
+                  onClick={() => active.setGrip((g) => ({ ...g, on: !g.on }))}
+                  products={sportGrips}
+                  onChoose={(c) => active.setGrip({ on: true, ...c })}
+                  chosen={active.gripChoice}
+                  kind="grip"
+                />
+              </div>
+            </div>
             <Field
               multiline
               rows={2}

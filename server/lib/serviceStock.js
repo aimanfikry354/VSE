@@ -57,6 +57,8 @@ function usedBy(b) {
       add(b.string_variant_id);
       add(b.string_variant_id_2);
     } else add(b.string_variant_id, rackets);
+    add(b.grip_variant_id); // an optional new grip per racket
+    add(b.grip_variant_id_2);
   } else {
     add(b.string_variant_id);
     add(b.grip_variant_id);
