@@ -10,7 +10,7 @@
 // Staff then move the job along and the customer is notified at every step.
 // Not signed in yet? Everything entered (repair photos too) is kept while they sign in, and the form comes back
 // filled in, ready to send.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth/AuthContext";
@@ -970,23 +970,15 @@ export default function BookingPage() {
                   No {sport.toLowerCase()} strings are on offer right now. Please call the shop.
                 </Callout>
               ) : (
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 10 }}>
-                  {sportStrings.map((s) => (
-                    <StringCard
-                      key={s.id}
-                      brand={s.brand}
-                      name={s.name}
-                      price={s.price}
-                      available={s.available}
-                      colours={s.colours.filter((c) => c.stock > 0).length}
-                      selected={s.available && active.stringType === s.name}
-                      onClick={() => {
-                        active.setString(s.name);
-                        active.setColour(null);
-                      }}
-                    />
-                  ))}
-                </div>
+                <StringDropdown
+                  label={rackets > 1 ? `String for racket ${racketTab + 1}` : "String"}
+                  strings={sportStrings}
+                  value={active.stringType}
+                  onChange={(name) => {
+                    active.setString(name);
+                    active.setColour(null);
+                  }}
+                />
               )}
               {active.offered && (
                 <div className="bk-colour" style={{ marginTop: 12, maxWidth: 320 }}>
@@ -1556,7 +1548,138 @@ function NextStep({ n, done, title, text }) {
   );
 }
 
-// A string to choose: a card with its stock status (out-of-stock strings can't be picked)
+// The string picker as a dropdown button: shows the chosen string (or "Choose a string"); clicking opens the list of
+// strings (StringCard rows, out-of-stock ones disabled). Picking one closes it; a click outside or Esc closes it too.
+function StringDropdown({ label, strings, value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef(null);
+  const chosen = strings.find((s) => s.available && s.name === value);
+  const inStock = (s) => s.colours.filter((c) => c.stock > 0).length;
+
+  useEffect(() => {
+    if (!open) return;
+    const away = (e) => wrap.current && !wrap.current.contains(e.target) && setOpen(false);
+    const esc = (e) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      wrap.current?.querySelector(".bk-string-toggle")?.focus();
+    };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("touchstart", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("touchstart", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+
+  return (
+    <div ref={wrap} style={{ position: "relative", maxWidth: 520 }}>
+      <button
+        type="button"
+        className="bk-string-toggle"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`${label}: ${chosen ? `${chosen.brand} ${chosen.name}` : "choose a string"}`}
+        onClick={() => setOpen((v) => !v)}
+        style={{
+          width: "100%",
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          padding: "10px 12px",
+          textAlign: "left",
+          borderRadius: 12,
+          font: "inherit",
+          cursor: "pointer",
+          background: chosen ? T.brandSoft : T.surface,
+          border: `1.5px solid ${open || chosen ? T.brand : T.lineStrong}`,
+          boxShadow: open ? `0 0 0 3px ${T.brandRing}` : "none",
+          transition: "border-color .12s ease, box-shadow .12s ease",
+        }}
+      >
+        <span
+          style={{
+            width: 34,
+            height: 34,
+            borderRadius: 10,
+            flexShrink: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            background: chosen ? T.brand : T.brandSoft,
+            color: chosen ? "#fff" : T.brand,
+          }}
+        >
+          <Icon name={chosen ? "check" : "string"} size={17} strokeWidth={chosen ? 2.5 : 1.75} />
+        </span>
+        <span style={{ minWidth: 0, flex: 1 }}>
+          {chosen ? (
+            <>
+              <span style={{ display: "block", fontSize: 10.5, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: T.muted }}>{chosen.brand}</span>
+              <span style={{ display: "block", fontSize: 14, fontWeight: 600, color: T.ink }}>{chosen.name}</span>
+              <span style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, marginTop: 1 }}>
+                <span style={{ color: T.success }}>
+                  In stock · {inStock(chosen)} colour{inStock(chosen) === 1 ? "" : "s"}
+                </span>
+                <span style={{ fontWeight: 700, color: T.ink, whiteSpace: "nowrap" }}>+ RM {Number(chosen.price || 0).toFixed(2)}</span>
+              </span>
+            </>
+          ) : (
+            <>
+              <span style={{ display: "block", fontSize: 14, fontWeight: 600, color: T.ink }}>Choose a string</span>
+              <span style={{ display: "block", fontSize: 12, color: T.muted }}>
+                {strings.filter((s) => s.available).length} strings in stock
+              </span>
+            </>
+          )}
+        </span>
+        <Icon name="chevronDown" size={18} style={{ color: T.muted, flexShrink: 0, transform: open ? "rotate(180deg)" : "none", transition: "transform .15s ease" }} />
+      </button>
+      {open && (
+        <div
+          role="listbox"
+          aria-label={label}
+          className="bk-string-menu"
+          style={{
+            ...cardStyle,
+            position: "absolute",
+            top: "calc(100% + 6px)",
+            left: 0,
+            right: 0,
+            zIndex: 40,
+            maxHeight: 360,
+            overflowY: "auto",
+            padding: 6,
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+            boxShadow: "0 12px 32px rgba(15, 23, 42, 0.14)",
+          }}
+        >
+          {strings.map((s) => (
+            <StringCard
+              key={s.id}
+              brand={s.brand}
+              name={s.name}
+              price={s.price}
+              available={s.available}
+              colours={inStock(s)}
+              selected={s.available && value === s.name}
+              onClick={() => {
+                onChange(s.name);
+                setOpen(false);
+              }}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// A string to choose: a row with its stock status (out-of-stock strings can't be picked)
 function StringCard({ brand, name, price, available, colours, selected, onClick }) {
   return (
     <button
@@ -1855,6 +1978,12 @@ const BOOKING_CSS = `
   .bk-btn-secondary:hover { background: ${T.subtle} !important; color: ${T.ink} !important; }
   .bk-drop:hover { border-color: ${T.brand} !important; }
   .bk-string[aria-pressed="false"]:not(:disabled):hover { border-color: ${T.brand} !important; }
+  .bk-string-toggle:hover { border-color: ${T.brand} !important; }
+  .bk-string-toggle:focus-visible { outline: 2px solid ${T.brand}; outline-offset: 2px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .bk-string-menu { animation: bk-menu-in .14s ease; }
+    @keyframes bk-menu-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  }
   .bk-lbs[aria-pressed="false"]:hover { border-color: ${T.brand} !important; color: ${T.brand} !important; }
   .bk-tension-row { transition: border-color .12s ease, background .12s ease; }
   .bk-tension-row[data-active="false"]:hover { border-color: ${T.lineStrong} !important; }
