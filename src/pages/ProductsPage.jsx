@@ -74,7 +74,16 @@ export default function ProductsPage() {
   const [searchParams] = useSearchParams();
   const [filters, setFilters] = useState(() => initialFilters(searchParams));
   const [sort, setSort] = useState("featured");
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(false); // phones: the panel opens above the results
+  const [sideOpen, setSideOpen] = useState(loadSideOpen); // wider screens: the side panel is shown or hidden
+  // One button for both: on phones it opens/closes the panel, on wider screens it shows/hides the side panel
+  const toggleFilters = () => {
+    if (window.matchMedia(PHONE_QUERY).matches) return setShowFilters((v) => !v);
+    setSideOpen((v) => {
+      saveSideOpen(!v);
+      return !v;
+    });
+  };
   const [quickView, setQuickView] = useState(null);
   const { status: catalogStatus } = useCatalog();
   const { products: PRODUCTS, brands: BRAND_LIST } = useCatalog();
@@ -120,20 +129,29 @@ export default function ProductsPage() {
         subtitle={PRODUCTS.length ? `${PRODUCTS.length} product${PRODUCTS.length === 1 ? "" : "s"} — rackets, strings, shoes, bags and more.` : "Rackets, strings, shoes, bags and more."}
       />
 
-      <div className="pr-layout" style={{ display: "grid", gridTemplateColumns: "250px minmax(0, 1fr)", gap: "1.5rem", alignItems: "start" }}>
-        {/* ── Filters sidebar ── */}
+      <div
+        className="pr-layout"
+        data-side={sideOpen}
+        style={{ display: "grid", gridTemplateColumns: sideOpen ? "250px minmax(0, 1fr)" : "minmax(0, 1fr)", gap: "1.5rem", alignItems: "start" }}
+      >
+        {/* ── Filters sidebar (can be hidden) ── */}
         <aside
+          id="pr-filters"
           className="pr-filters"
           data-open={showFilters}
+          data-side={sideOpen}
           style={{ ...cardStyle, padding: "1.25rem", position: "sticky", top: 84, maxHeight: "calc(100vh - 100px)", overflowY: "auto" }}
         >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
-            <h2 style={{ fontSize: 16, fontWeight: 700, color: T.ink, margin: 0 }}>Filters</h2>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, marginBottom: "1rem" }}>
+            <h2 style={{ fontSize: 16, fontWeight: 700, color: T.ink, margin: 0, flex: 1 }}>Filters</h2>
             {chips.length > 0 && (
               <Button variant="ghost" size="sm" onClick={() => setFilters(NO_FILTERS)}>
                 Clear all
               </Button>
             )}
+            <button type="button" className="pr-hide-side" onClick={toggleFilters} aria-controls="pr-filters" aria-label="Hide filters" title="Hide filters" style={hideBtn}>
+              <Icon name="chevronLeft" size={16} />
+            </button>
           </div>
 
           <FilterSection title="Sport" summary={filters.sport === "All" ? "All sports" : filters.sport}>
@@ -213,8 +231,10 @@ export default function ProductsPage() {
               variant="secondary"
               icon="filter"
               className="pr-filter-toggle"
-              onClick={() => setShowFilters((v) => !v)}
+              onClick={toggleFilters}
+              aria-controls="pr-filters"
               aria-expanded={showFilters}
+              title="Show filters"
             >
               Filters
               {chips.length > 0 && <CountPill n={chips.length} />}
@@ -518,6 +538,38 @@ const clearBtn = {
   justifyContent: "center",
 };
 
+// The side panel's shown/hidden choice is remembered in this browser (a convenience; it works without storage too)
+const PHONE_QUERY = "(max-width: 900px)";
+const SIDE_KEY = "vse_shop_filters_open";
+function loadSideOpen() {
+  try {
+    return localStorage.getItem(SIDE_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+function saveSideOpen(open) {
+  try {
+    localStorage.setItem(SIDE_KEY, open ? "1" : "0");
+  } catch {
+    // storage blocked: the choice just isn't remembered
+  }
+}
+
+const hideBtn = {
+  width: 30,
+  height: 30,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  border: `1px solid ${T.line}`,
+  borderRadius: 8,
+  background: T.surface,
+  color: T.muted,
+  cursor: "pointer",
+  flexShrink: 0,
+};
+
 // Hover states and responsive rules (inline styles can't express these)
 const PRODUCTS_CSS = `
   .pr-filters label:hover { background: ${T.subtle}; }
@@ -525,10 +577,19 @@ const PRODUCTS_CSS = `
   .pr-dropdown:focus-visible { outline: 2px solid ${T.brand}; outline-offset: 2px; }
   .pr-chip:hover { border-color: ${T.lineStrong} !important; background: ${T.subtle} !important; }
   .pr-filter-toggle { display: none !important; }
+  .pr-hide-side:hover { background: ${T.subtle} !important; color: ${T.ink} !important; }
+  .pr-hide-side:focus-visible { outline: 2px solid ${T.brand}; outline-offset: 2px; }
+  /* Wider screens: the side panel is hidden with its button; "Filters" in the toolbar brings it back */
+  .pr-filters[data-side="false"] { display: none; }
+  .pr-layout[data-side="false"] .pr-filter-toggle { display: inline-flex !important; }
+  @media (prefers-reduced-motion: no-preference) {
+    .pr-filters[data-side="true"] { animation: pr-side-in .18s ease; }
+    @keyframes pr-side-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+  }
 
   @media (max-width: 900px) {
     .pr-layout { grid-template-columns: 1fr !important; }
-    .pr-filters { display: none; position: static !important; max-height: none !important; }
+    .pr-filters, .pr-filters[data-side] { display: none; position: static !important; max-height: none !important; animation: none !important; }
     .pr-filters[data-open="true"] { display: block; }
     .pr-filter-toggle { display: inline-flex !important; }
   }
