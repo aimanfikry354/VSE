@@ -124,7 +124,7 @@ There is no test framework configured.
   | Route | Page |
   |---|---|
   | `/` | Home (best sellers / new arrivals from `badge`, else latest products) |
-  | `/products` | Shop grid with filters |
+  | `/products` | Shop grid with filters: each group (Sport, Category, Brand, Price, Availability) is a dropdown button (`FilterSection`, closed by default) showing what is picked, e.g. "All brands" or "Yonex +2" (`pickedText()`) |
   | `/products/:sku` | `ProductDetailPage` |
   | `/booking` | Two paths: racket stringing (1–2 rackets, a drop-off day + time and an optional pick-up, booked at once; a one-line `bk-hour-note` on top: max 2 rackets per drop-off hour) or a repair request (photos only, priced by staff first). Pay at collection |
   | `/recommendation` | Racket quiz |

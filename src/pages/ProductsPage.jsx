@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { T, cardStyle, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
-import { Badge, Button, Callout, EmptyState, Field, Modal, PageHeader, Tabs } from "../components/ui";
+import { Badge, Button, Callout, EmptyState, Field, Modal, PageHeader } from "../components/ui";
 import {
   CATEGORIES,
   SPORTS,
@@ -136,16 +136,16 @@ export default function ProductsPage() {
             )}
           </div>
 
-          <FilterSection title="Sport">
-            <Tabs
-              full
-              tabs={[{ id: "All", label: "All" }, ...SPORTS.map((s) => ({ id: s, label: s }))]}
-              active={filters.sport}
-              onChange={(sport) => update({ sport })}
-            />
+          <FilterSection title="Sport" summary={filters.sport === "All" ? "All sports" : filters.sport}>
+            {["All", ...SPORTS].map((s) => (
+              <label key={s} style={rowStyle}>
+                <input type="radio" name="sport" checked={filters.sport === s} onChange={() => update({ sport: s })} style={{ accentColor: T.brand, margin: 0 }} />
+                <span style={{ flex: 1 }}>{s === "All" ? "All sports" : s}</span>
+              </label>
+            ))}
           </FilterSection>
 
-          <FilterSection title="Category">
+          <FilterSection title="Category" summary={pickedText(filters.categories, (id) => CATEGORIES.find((c) => c.id === id)?.name, "All categories")}>
             {CATEGORIES.map((c) => (
               <CheckRow
                 key={c.id}
@@ -157,7 +157,7 @@ export default function ProductsPage() {
             ))}
           </FilterSection>
 
-          <FilterSection title="Brand">
+          <FilterSection title="Brand" summary={pickedText(filters.brands, (id) => BRANDS_BY_NAME.find((b) => b.id === id)?.name, "All brands")}>
             {BRANDS_BY_NAME.map((b) => (
               <CheckRow
                 key={b.id}
@@ -169,7 +169,7 @@ export default function ProductsPage() {
             ))}
           </FilterSection>
 
-          <FilterSection title="Price">
+          <FilterSection title="Price" summary={PRICE_RANGES.find((r) => r.id === filters.price)?.label}>
             {PRICE_RANGES.map((r) => (
               <label key={r.id} style={rowStyle}>
                 <input
@@ -184,7 +184,7 @@ export default function ProductsPage() {
             ))}
           </FilterSection>
 
-          <FilterSection title="Availability" last>
+          <FilterSection title="Availability" last summary={[filters.onSale && "On sale", filters.inStock && "In stock"].filter(Boolean).join(", ") || "Any"}>
             <CheckRow label="On sale" checked={filters.onSale} onChange={() => update({ onSale: !filters.onSale })} />
             <CheckRow label="In stock only" checked={filters.inStock} onChange={() => update({ inStock: !filters.inStock })} />
           </FilterSection>
@@ -309,11 +309,51 @@ export default function ProductsPage() {
 // Filter pieces
 // ===================================================================
 
-function FilterSection({ title, last, children }) {
+// "All brands", "Yonex" or "Yonex +2" for a dropdown button
+function pickedText(ids, nameOf, none) {
+  if (!ids.length) return none;
+  return ids.length === 1 ? nameOf(ids[0]) || none : `${nameOf(ids[0])} +${ids.length - 1}`;
+}
+
+// A filter group as a dropdown button: the title and what's picked; click to show or hide its options
+function FilterSection({ title, summary, last, children }) {
+  const [open, setOpen] = useState(false);
+  const id = `pr-filter-${title.toLowerCase()}`;
   return (
-    <section style={{ padding: "1rem 0", borderTop: `1px solid ${T.line}`, ...(last ? { paddingBottom: 0 } : {}) }}>
-      <p style={{ ...eyebrowStyle, marginBottom: 10 }}>{title}</p>
-      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>{children}</div>
+    <section style={{ padding: "0.5rem 0", ...(last ? { paddingBottom: 0 } : {}) }}>
+      <button
+        type="button"
+        className="pr-dropdown"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen((v) => !v)}
+        style={{
+          width: "100%",
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          padding: "10px 12px",
+          borderRadius: 10,
+          border: `1px solid ${open ? T.brand : T.lineStrong}`,
+          background: T.surface,
+          cursor: "pointer",
+          font: "inherit",
+          textAlign: "left",
+          boxShadow: open ? `0 0 0 3px ${T.brandRing}` : "none",
+          transition: "border-color .15s ease, box-shadow .15s ease",
+        }}
+      >
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <span style={{ ...eyebrowStyle, display: "block", marginBottom: 2 }}>{title}</span>
+          <span style={{ display: "block", fontSize: 14, fontWeight: 600, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{summary}</span>
+        </span>
+        <Icon name="chevronDown" size={18} style={{ color: T.muted, flexShrink: 0, transform: open ? "rotate(180deg)" : "none", transition: "transform .15s ease" }} />
+      </button>
+      {open && (
+        <div id={id} style={{ display: "flex", flexDirection: "column", gap: 2, padding: "6px 2px 2px" }}>
+          {children}
+        </div>
+      )}
     </section>
   );
 }
@@ -481,6 +521,8 @@ const clearBtn = {
 // Hover states and responsive rules (inline styles can't express these)
 const PRODUCTS_CSS = `
   .pr-filters label:hover { background: ${T.subtle}; }
+  .pr-dropdown:hover { border-color: ${T.brand} !important; }
+  .pr-dropdown:focus-visible { outline: 2px solid ${T.brand}; outline-offset: 2px; }
   .pr-chip:hover { border-color: ${T.lineStrong} !important; background: ${T.subtle} !important; }
   .pr-filter-toggle { display: none !important; }
 
