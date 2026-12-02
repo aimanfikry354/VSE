@@ -18,7 +18,7 @@ import { Router } from "express";
 import { MIN_CARD_PAYMENT } from "../../src/constants.js";
 import { pool, withTransaction } from "../db.js";
 import { HttpError, requireAuth, requireRole, route, text } from "../lib/http.js";
-import { pickupFee } from "../../src/constants.js";
+import { fixedRepairTime, pickupFee } from "../../src/constants.js";
 import { acceptQuote, checkSchedule, checkSlot, insertBooking, loadBookings, paidColumns, quotedRepair, stringingRequest } from "../lib/bookings.js";
 import { code, createOrder, loadOrders, orderPlacedNotice, parseOrderRequest, priceOrder } from "../lib/orders.js";
 import { pointsBalance } from "../lib/points.js";
@@ -52,7 +52,8 @@ async function checkRequest(userId, body) {
     case "repair": {
       const code = text(body.code, "Booking", { max: 20 });
       const b = await quotedRepair(pool, code, userId, { lock: false });
-      const schedule = checkSchedule(body, b.quote_days || 0);
+      // Repairs with a fixed time (shoes 1–3 days, badminton rackets 1–3 months): drop-off only, we notify when ready
+      const schedule = fixedRepairTime(b.service) ? checkSchedule({ date: body.date, time: body.time }, 0) : checkSchedule(body, b.quote_days || 0);
       await checkSlot(pool, schedule.date, schedule.time, userId, 1, { lock: false });
       // The repair price + the pick-up fee (same day / a chosen day)
       const amount = Math.round((Number(b.fee) + pickupFee(schedule.date, schedule.pickup)) * 100) / 100;

@@ -15,7 +15,7 @@ import multer from "multer";
 import { logActivity, pool, withTransaction } from "../db.js";
 import { HttpError, email, isoDate, money, newPassword, positiveInt, requireAuth, requireRole, route, text } from "../lib/http.js";
 import { brandSlug } from "../../src/data/catalog.js";
-import { BOOKING_SLOTS, MAX_PRODUCT_PHOTOS } from "../../src/constants.js";
+import { BOOKING_SLOTS, MAX_PRODUCT_PHOTOS, fixedRepairTime, repairTimeText } from "../../src/constants.js";
 import { STRING_SPORTS, isFinished, isRepairService, loadBookings, loadStrings, nextStatus, notifyCustomer, refundBooking } from "../lib/bookings.js";
 import { loadOrders, notifyOrderCustomer, randomTracking } from "../lib/orders.js";
 import { awardPoints } from "../lib/points.js";
@@ -136,9 +136,11 @@ router.post(
     const repairable = req.body.repairable !== false;
     const note = text(req.body.note, "Note", { max: 255, optional: true });
     const amount = repairable ? money(req.body.amount, "Price") : null;
-    const days = repairable ? positiveInt(req.body.days, "Days needed") : null;
+    const [[svc]] = await pool.query("SELECT service FROM bookings WHERE booking_code = ?", [req.params.code]);
+    const fixedTime = svc ? fixedRepairTime(svc.service) : null; // e.g. "1–3 months": no days to enter
+    const days = repairable && !fixedTime ? positiveInt(req.body.days, "Days needed") : null;
     if (repairable && amount <= 0) throw new HttpError(400, "Price must be more than RM 0.");
-    if (repairable && days > 30) throw new HttpError(400, "Days needed must be 30 or fewer.");
+    if (repairable && !fixedTime && days > 30) throw new HttpError(400, "Days needed must be 30 or fewer.");
     if (!repairable && !note) throw new HttpError(400, "Tell the customer why it can't be repaired.");
     let sendEmail;
     await withTransaction(async (db) => {
@@ -157,7 +159,7 @@ router.post(
       } else {
         await db.query("UPDATE bookings SET status = 'Not repairable' WHERE id = ?", [b.id]);
       }
-      const summary = repairable ? `${rm(amount)} · about ${days} day${days === 1 ? "" : "s"}` : null;
+      const summary = repairable ? `${rm(amount)} · ${repairTimeText(b.service, days)}` : null;
       const historyNote = [summary, note].filter(Boolean).join(" — ") || null;
       await db.query("INSERT INTO booking_status_history (booking_id, status, note, changed_by) VALUES (?, ?, ?, ?)", [b.id, status, historyNote, req.user.id]);
       await logActivity(db, req.user.id, "Booking", `${b.booking_code}: ${repairable ? `quoted ${summary}` : "not repairable"}${note ? ` — ${note}` : ""}`);

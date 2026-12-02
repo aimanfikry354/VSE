@@ -41,7 +41,8 @@ function firstPickupDay(dropOff, minDays) {
   return d;
 }
 
-export default function SchedulePicker({ rackets = 1, minDays = 0, value, onChange, compact = false }) {
+// pickup={false}: drop-off only (repairs with a fixed time: the shop notifies the customer); readyText says how long; item: "shoes"…
+export default function SchedulePicker({ rackets = 1, minDays = 0, pickup: showPickup = true, readyText, item, value, onChange, compact = false }) {
   const { token } = useAuth();
   const now = new Date();
   const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -95,7 +96,7 @@ export default function SchedulePicker({ rackets = 1, minDays = 0, value, onChan
   const pickupDayOff = (d) => !value.date || d.getDay() === 0 || d < firstPickup || d > lastPickup;
   const pickupReady = Boolean(value.date && value.time);
   const sameDayTime = pickupReady && minDays === 0 ? sameDayPickupTime(value.time) : null;
-  const itemWord = rackets > 1 ? "rackets" : "racket";
+  const itemWord = item ?? (rackets > 1 ? "rackets" : "racket");
 
   return (
     <div className="sp-root" style={{ display: "flex", flexDirection: "column", gap: "1.75rem" }}>
@@ -116,6 +117,15 @@ export default function SchedulePicker({ rackets = 1, minDays = 0, value, onChan
 
       <div style={{ borderTop: `1px dashed ${T.line}` }} />
 
+      {!showPickup && (
+        <SectionTitle
+          icon="bell"
+          title="Pick-up"
+          hint={`No date to choose. ${readyText ? `This repair takes ${readyText}; ` : ""}we'll notify you when it's ready to collect.`}
+        />
+      )}
+
+      {showPickup && (
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <SectionTitle
           icon="bag"
@@ -184,6 +194,7 @@ export default function SchedulePicker({ rackets = 1, minDays = 0, value, onChan
           />
         )}
       </div>
+      )}
 
       <style>{SCHEDULE_CSS}</style>
     </div>

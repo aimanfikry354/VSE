@@ -25,6 +25,7 @@ import {
   REPAIR_FLOW,
   REVIEW_POINTS,
   SERVICES,
+  fixedRepairTime,
   formatAddress,
   postcodeOk,
 } from "../constants";
@@ -412,6 +413,7 @@ function QuoteOffer({ booking: b, token, onChange }) {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const q = b.quote;
+  const fixedTime = fixedRepairTime(b.service); // shoes / badminton rackets: no pick-up date, we notify them
   const ready = scheduleReady(schedule);
   const toPay = Number(q?.amount || 0) + scheduleFee(schedule); // the price + the pick-up fee
 
@@ -458,7 +460,7 @@ function QuoteOffer({ booking: b, token, onChange }) {
           <p style={{ ...eyebrowStyle, color: T.brand, marginBottom: 4 }}>Price from the shop</p>
           <p style={{ margin: 0, fontSize: 24, fontWeight: 800, color: T.ink, letterSpacing: "-0.01em" }}>{money(q.amount)}</p>
           <p style={{ margin: "2px 0 0", fontSize: 13, color: T.text }}>
-            Takes about {q.days} day{q.days === 1 ? "" : "s"} · paid online when you accept
+            Takes {q.time} · paid online when you accept
           </p>
         </div>
         {mode === null && (
@@ -488,13 +490,13 @@ function QuoteOffer({ booking: b, token, onChange }) {
 
         {mode === "accept" && (
           <>
-            <SchedulePicker minDays={q.days} value={schedule} onChange={setSchedule} />
+            <SchedulePicker minDays={q.days || 0} pickup={!fixedTime} readyText={fixedTime} item={SERVICES.find((s) => s.id === b.service)?.unit === "pair" ? "shoes" : undefined} value={schedule} onChange={setSchedule} />
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
               <Button variant="secondary" onClick={() => setMode(null)}>
                 Back
               </Button>
               <Button iconRight="arrowRight" disabled={!ready || saving} onClick={accept}>
-                {saving ? "Checking…" : ready ? `Accept & pay ${money(toPay)}` : "Choose drop-off and pick-up"}
+                {saving ? "Checking…" : ready ? `Accept & pay ${money(toPay)}` : fixedTime ? "Choose a drop-off time" : "Choose drop-off and pick-up"}
               </Button>
             </div>
           </>

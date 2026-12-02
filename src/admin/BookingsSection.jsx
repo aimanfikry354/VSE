@@ -8,7 +8,7 @@ import { useState } from "react";
 import { T, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
 import { Badge, Button, Callout, Drawer, EmptyState, Field, Tabs } from "../components/ui";
-import { BOOKING_ENDED, BOOKING_SLOTS, QUOTE_VALID_DAYS, SERVICES } from "../constants";
+import { BOOKING_ENDED, BOOKING_SLOTS, QUOTE_VALID_DAYS, SERVICES, fixedRepairTime } from "../constants";
 import { BOOKING_FLOW, TODAY } from "./adminData";
 import { BookingStatus, SearchBox, SectionHeader, StatTile, Table, TableWrap, Td, Th } from "./AdminUI";
 import { fmtDateTime, relativeDay, rm } from "./format";
@@ -219,7 +219,7 @@ function BookingCard({ booking: b, busy, onOpen, onMove }) {
           </span>
         ) : b.status === "Quoted" ? (
           <span style={meta}>
-            <Icon name="tag" size={13} /> {rm(b.fee)} · {b.quote?.days} day{b.quote?.days === 1 ? "" : "s"}
+            <Icon name="tag" size={13} /> {rm(b.fee)} · {b.quote?.time}
           </span>
         ) : (
           <>
@@ -547,7 +547,8 @@ function QuotePanel({ booking: b, store }) {
   const hasQuote = b.status === "Quoted" && !b.quote?.expired;
   const [editing, setEditing] = useState(!hasQuote);
   const [amount, setAmount] = useState(b.quote ? String(b.quote.amount) : "");
-  const [days, setDays] = useState(b.quote ? String(b.quote.days) : "2");
+  const fixedTime = fixedRepairTime(b.service); // shoes 1–3 days, badminton rackets 1–3 months: no days to enter
+  const [days, setDays] = useState(b.quote?.days ? String(b.quote.days) : "2");
   const [note, setNote] = useState("");
   const [refusing, setRefusing] = useState(false);
   const [error, setError] = useState("");
@@ -556,11 +557,11 @@ function QuotePanel({ booking: b, store }) {
   async function send(repairable) {
     setError("");
     if (repairable && !(Number(amount) > 0)) return setError("Enter the repair price.");
-    if (repairable && !(Number.isInteger(Number(days)) && Number(days) >= 1 && Number(days) <= 30)) return setError("Days needed must be a whole number from 1 to 30.");
+    if (repairable && !fixedTime && !(Number.isInteger(Number(days)) && Number(days) >= 1 && Number(days) <= 30)) return setError("Days needed must be a whole number from 1 to 30.");
     if (!repairable && !note.trim()) return setError("Tell the customer why it can't be repaired.");
     setSaving(true);
     try {
-      await store.quoteBooking(b.code, repairable ? { amount, days: Number(days), note: note.trim() || undefined } : { repairable: false, note: note.trim() });
+      await store.quoteBooking(b.code, repairable ? { amount, days: fixedTime ? undefined : Number(days), note: note.trim() || undefined } : { repairable: false, note: note.trim() });
       setNote("");
       setRefusing(false);
       setEditing(false);
@@ -577,7 +578,7 @@ function QuotePanel({ booking: b, store }) {
           <div>
             <p style={{ ...eyebrowStyle, marginBottom: 4 }}>Price sent · waiting for the customer</p>
             <p style={{ margin: 0, fontSize: 18, fontWeight: 700, color: T.ink }}>
-              {rm(b.quote.amount)} <span style={{ fontSize: 13, fontWeight: 500, color: T.muted }}>· about {b.quote.days} day{b.quote.days === 1 ? "" : "s"}</span>
+              {rm(b.quote.amount)} <span style={{ fontSize: 13, fontWeight: 500, color: T.muted }}>· {b.quote.time}</span>
             </p>
             <p style={{ margin: "2px 0 0", fontSize: 12, color: T.muted }}>Valid until {fmtDateTime(b.quote.expiresAt)}</p>
           </div>
@@ -606,7 +607,13 @@ function QuotePanel({ booking: b, store }) {
           {!refusing && (
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
               <Field label="Repair price (RM)" type="number" min="0" step="0.50" placeholder="e.g. 45.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
-              <Field label="Days needed" type="number" min="1" max="30" step="1" value={days} onChange={(e) => setDays(e.target.value)} hint="Earliest pick-up after drop-off" />
+              {fixedTime ? (
+                <div style={{ fontSize: 13, color: T.muted, alignSelf: "end", paddingBottom: 10 }}>
+                  Takes {fixedTime}. The customer gets no pick-up date: mark it Ready to notify them.
+                </div>
+              ) : (
+                <Field label="Days needed" type="number" min="1" max="30" step="1" value={days} onChange={(e) => setDays(e.target.value)} hint="Earliest pick-up after drop-off" />
+              )}
             </div>
           )}
           <Field

@@ -25,8 +25,9 @@ export const COLORS = {
 // For repairs `fee` is only the "from" price, as staff quote each job from its photos.
 export const SERVICES = [
   { id: "stringing", label: "Add String", icon: "string", fee: 10.0, desc: "Labour + your chosen string", unit: "racket" },
-  { id: "racketRepair", label: "Repair Badminton Racket", icon: "racket", fee: 15.0, desc: "Frame, grommet, handle", unit: "racket" },
-  { id: "shoesRepair", label: "Repair Badminton Shoes", icon: "shoe", fee: 20.0, desc: "Sole, stitching, insole", unit: "pair" },
+  // `duration`: a fixed repair time. These jobs have no pick-up choice: the shop notifies the customer when it's ready.
+  { id: "racketRepair", label: "Repair Badminton Racket", icon: "racket", fee: 40.0, desc: "Frame, grommet, handle", unit: "racket", duration: "1–3 months" },
+  { id: "shoesRepair", label: "Repair Badminton Shoes", icon: "shoe", fee: 20.0, desc: "Sole, stitching, insole", unit: "pair", duration: "1–3 days" },
   { id: "tennisRepair", label: "Repair Tennis Racket", icon: "tennis", fee: 20.0, desc: "Frame, grommet, grip", unit: "racket" },
 ];
 
@@ -70,6 +71,11 @@ export const MAX_PRODUCT_PHOTOS = 8;
 export const BOOKING_ENDED = ["Collected", "Cancelled", "Not repairable", "Declined"];
 
 export const isRepairService = (serviceId) => serviceId !== "stringing";
+
+// A repair with a fixed time (SERVICES `duration`, e.g. "1–3 months"): no pick-up date, the shop notifies the customer
+export const fixedRepairTime = (serviceId) => SERVICES.find((s) => s.id === serviceId)?.duration ?? null;
+// How long a repair takes, as text: the fixed time, else the days staff gave with the price
+export const repairTimeText = (serviceId, days) => fixedRepairTime(serviceId) ?? (days ? `about ${days} day${days === 1 ? "" : "s"}` : null);
 
 // Strings for the stringing service. Staff add strings and switch them available / out of stock in
 // Admin → Service bookings → Strings (table string_options); this list only seeds a new database.

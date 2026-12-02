@@ -12,8 +12,10 @@ import {
   SERVICES,
   SLOT_CAPACITY,
   STRING_SPORTS,
+  fixedRepairTime,
   isRepairService,
   pickupFee,
+  repairTimeText,
   sameDayPickupTime,
   slotMinutes,
 } from "../../src/constants.js";
@@ -276,7 +278,9 @@ function messageFor(status, b) {
   const due = amountDue(b);
   const pickup = b.pickup_date
     ? ` Pick-up ${fmtPickup(b)}${isPriority(b) ? " (same-day priority)" : ""}.`
-    : " We'll tell you as soon as it's ready to collect.";
+    : fixedRepairTime(b.service)
+      ? ` The repair takes ${fixedRepairTime(b.service)}; we'll tell you as soon as it's ready to collect.`
+      : " We'll tell you as soon as it's ready to collect.";
   switch (status) {
     case "Awaiting review":
       return {
@@ -286,7 +290,7 @@ function messageFor(status, b) {
     case "Quoted":
       return {
         title: `Price for your ${item}: ${rm(b.fee)}`,
-        message: `Repair ${b.booking_code} costs ${rm(b.fee)} and takes about ${b.quote_days} day${b.quote_days === 1 ? "" : "s"}. Accept it and pick a drop-off time within ${QUOTE_VALID_DAYS} days.`,
+        message: `Repair ${b.booking_code} costs ${rm(b.fee)} and takes ${repairTimeText(b.service, b.quote_days)}${fixedRepairTime(b.service) ? "; we'll notify you when it's ready to collect" : ""}. Accept it and pick a drop-off time within ${QUOTE_VALID_DAYS} days.`,
       };
     case "Not repairable":
       return { title: `We can't repair your ${item}`, message: `After checking the photos for ${b.booking_code}, we're unable to repair it. Nothing to pay.` };
@@ -431,7 +435,7 @@ export async function loadBookings(db, { userId = null, code = null } = {}) {
     pickupTime: b.pickup_time, // null when no pick-up time was chosen (or on older bookings)
     priority: isPriority(b), // same-day pick-up: staff do it first
     quote: b.quoted_at
-      ? { amount: b.quote_amount, days: b.quote_days, note: b.quote_note, at: b.quoted_at, expiresAt: quoteExpiresAt(b), expired: quoteExpired(b) }
+      ? { amount: b.quote_amount, days: b.quote_days, time: repairTimeText(b.service, b.quote_days), note: b.quote_note, at: b.quoted_at, expiresAt: quoteExpiresAt(b), expired: quoteExpired(b) }
       : null,
     fee: b.fee, // incl. pickupFee
     pickupFee: Number(b.pickup_fee || 0),

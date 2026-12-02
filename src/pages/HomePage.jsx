@@ -177,7 +177,10 @@ export default function HomePage() {
                   <IconBadge icon={s.icon} size={40} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: T.ink }}>{s.label}</p>
-                    <p style={{ margin: "2px 0 0", fontSize: 12, color: T.muted }}>{s.desc}</p>
+                    <p style={{ margin: "2px 0 0", fontSize: 12, color: T.muted }}>
+                      {s.desc}
+                      {s.duration && ` · takes ${s.duration}`}
+                    </p>
                   </div>
                   <span style={{ fontSize: 14, fontWeight: 700, color: T.ink, whiteSpace: "nowrap" }}>
                     <span style={{ fontWeight: 500, color: T.muted }}>from </span>RM {s.fee.toFixed(2)}

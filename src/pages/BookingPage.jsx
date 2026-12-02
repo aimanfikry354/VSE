@@ -461,7 +461,7 @@ export default function BookingPage() {
   const pickupPrice = scheduleFee(schedule); // same day RM 5, a chosen day RM 3, "when it's ready" free
   const amountValue = isRepair ? "After review" : rm(STRINGING.fee * rackets + stringsTotal + pickupPrice);
   const amountNote = isRepair
-    ? `Usually from ${rm(service.fee)}`
+    ? `Usually from ${rm(service.fee)}${service.duration ? ` · takes ${service.duration}` : ""}`
     : [
         rackets > 1
           ? `${rackets} × ${rm(STRINGING.fee)} labour${stringsTotal > 0 ? ` + ${rm(stringsTotal)} strings` : ""}`
@@ -936,6 +936,13 @@ export default function BookingPage() {
               <ServiceCard key={s.id} service={s} selected={serviceId === s.id} onClick={() => selectService(s.id)} />
             ))}
           </div>
+          {service.duration && (
+            <div style={{ marginTop: "1rem" }}>
+              <Callout icon="bell">
+                This repair takes {service.duration}. There&apos;s no pick-up date to choose: we&apos;ll notify you when it&apos;s ready to collect.
+              </Callout>
+            </div>
+          )}
           <div style={{ marginTop: "1.25rem" }}>
             <Field
               label={
@@ -1208,6 +1215,11 @@ function ServiceCard({ service: s, selected, onClick }) {
       </span>
       <span style={{ fontWeight: 600, fontSize: 14, color: T.ink, lineHeight: 1.3 }}>{s.label}</span>
       <span style={{ fontSize: 12, color: T.muted }}>{s.desc}</span>
+      {s.duration && (
+        <span style={{ fontSize: 12, color: T.muted, display: "inline-flex", alignItems: "center", gap: 4 }}>
+          <Icon name="clock" size={12} /> Takes {s.duration}
+        </span>
+      )}
       <span style={{ fontSize: 13, fontWeight: 600, color: T.muted, marginTop: 8 }}>from RM {s.fee.toFixed(2)}</span>
       {selected && (
         <span style={{ position: "absolute", top: 10, right: 10, width: 22, height: 22, borderRadius: "50%", background: T.brand, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}>
