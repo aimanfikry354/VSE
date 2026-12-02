@@ -124,7 +124,7 @@ There is no test framework configured.
   | Route | Page |
   |---|---|
   | `/` | Home (best sellers / new arrivals from `badge`, else latest products) |
-  | `/products` | Shop grid with filters: each group (Sport, Category, Brand, Price, Availability) is a dropdown button (`FilterSection`, closed by default) showing what is picked, e.g. "All brands" or "Yonex +2" (`pickedText()`). The side panel can be hidden: the arrow button (`pr-hide-side`) and the toolbar "Filters" button share `toggleFilters()`: on wide screens it flips `sideOpen` (grid goes full width; remembered in localStorage `vse_shop_filters_open`), on phones (`PHONE_QUERY`, ≤ 900 px) it opens/closes the panel above the results (`showFilters`) |
+  | `/products` | Shop grid (full width, no side panel). The toolbar card holds search + sort, then a row of filter dropdown buttons (`FilterDropdown`: "Sport: All sports ▾", Category, Brand, Price, Availability; highlighted when set, summary via `pickedText()`, e.g. "Yonex +2"). Each opens a floating menu (`pr-menu`, `MENU_WIDTH` 240, opens to the left near the right edge); one open at a time (`openMenu`), closed by a click outside or Esc; "Clear all" at the end |
   | `/products/:sku` | `ProductDetailPage` |
   | `/booking` | Two paths: racket stringing (1–2 rackets, a drop-off day + time and an optional pick-up, booked at once; a one-line `bk-hour-note` on top: max 2 rackets per drop-off hour) or a repair request (photos only, priced by staff first). Pay at collection |
   | `/recommendation` | Racket quiz |

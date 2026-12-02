@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { T, cardStyle, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
@@ -74,16 +74,7 @@ export default function ProductsPage() {
   const [searchParams] = useSearchParams();
   const [filters, setFilters] = useState(() => initialFilters(searchParams));
   const [sort, setSort] = useState("featured");
-  const [showFilters, setShowFilters] = useState(false); // phones: the panel opens above the results
-  const [sideOpen, setSideOpen] = useState(loadSideOpen); // wider screens: the side panel is shown or hidden
-  // One button for both: on phones it opens/closes the panel, on wider screens it shows/hides the side panel
-  const toggleFilters = () => {
-    if (window.matchMedia(PHONE_QUERY).matches) return setShowFilters((v) => !v);
-    setSideOpen((v) => {
-      saveSideOpen(!v);
-      return !v;
-    });
-  };
+  const [openMenu, setOpenMenu] = useState(null); // which filter dropdown is open ("Sport", "Brand"…), or null
   const [quickView, setQuickView] = useState(null);
   const { status: catalogStatus } = useCatalog();
   const { products: PRODUCTS, brands: BRAND_LIST } = useCatalog();
@@ -129,41 +120,58 @@ export default function ProductsPage() {
         subtitle={PRODUCTS.length ? `${PRODUCTS.length} product${PRODUCTS.length === 1 ? "" : "s"} — rackets, strings, shoes, bags and more.` : "Rackets, strings, shoes, bags and more."}
       />
 
-      <div
-        className="pr-layout"
-        data-side={sideOpen}
-        style={{ display: "grid", gridTemplateColumns: sideOpen ? "250px minmax(0, 1fr)" : "minmax(0, 1fr)", gap: "1.5rem", alignItems: "start" }}
-      >
-        {/* ── Filters sidebar (can be hidden) ── */}
-        <aside
-          id="pr-filters"
-          className="pr-filters"
-          data-open={showFilters}
-          data-side={sideOpen}
-          style={{ ...cardStyle, padding: "1.25rem", position: "sticky", top: 84, maxHeight: "calc(100vh - 100px)", overflowY: "auto" }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, marginBottom: "1rem" }}>
-            <h2 style={{ fontSize: 16, fontWeight: 700, color: T.ink, margin: 0, flex: 1 }}>Filters</h2>
-            {chips.length > 0 && (
-              <Button variant="ghost" size="sm" onClick={() => setFilters(NO_FILTERS)}>
-                Clear all
-              </Button>
+      {/* ── Toolbar: search + sort, then the filters as dropdown buttons ── */}
+      <div style={{ ...cardStyle, padding: "0.85rem 1rem", marginBottom: "1rem" }}>
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <div style={{ position: "relative", flex: "1 1 240px" }}>
+            <Field
+              icon="search"
+              type="search"
+              aria-label="Search products"
+              placeholder="Search by product or brand…"
+              value={filters.search}
+              onChange={(e) => update({ search: e.target.value })}
+              inputStyle={{ paddingRight: 40 }}
+            />
+            {filters.search && (
+              <button type="button" onClick={() => update({ search: "" })} aria-label="Clear search" style={clearBtn}>
+                <Icon name="x" size={14} />
+              </button>
             )}
-            <button type="button" className="pr-hide-side" onClick={toggleFilters} aria-controls="pr-filters" aria-label="Hide filters" title="Hide filters" style={hideBtn}>
-              <Icon name="chevronLeft" size={16} />
-            </button>
           </div>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: T.muted, whiteSpace: "nowrap" }}>
+            Sort
+            <select className="ui-input" value={sort} onChange={(e) => setSort(e.target.value)} style={selectStyle}>
+              {SORTS.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
 
-          <FilterSection title="Sport" summary={filters.sport === "All" ? "All sports" : filters.sport}>
+        <div className="pr-filterbar" role="group" aria-label="Filters" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 12, paddingTop: 12, borderTop: `1px solid ${T.line}` }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 600, color: T.muted, marginRight: 2 }}>
+            <Icon name="filter" size={15} /> Filters
+          </span>
+
+          <FilterDropdown title="Sport" summary={filters.sport === "All" ? "All sports" : filters.sport} active={filters.sport !== "All"} openMenu={openMenu} setOpenMenu={setOpenMenu}>
             {["All", ...SPORTS].map((s) => (
               <label key={s} style={rowStyle}>
                 <input type="radio" name="sport" checked={filters.sport === s} onChange={() => update({ sport: s })} style={{ accentColor: T.brand, margin: 0 }} />
                 <span style={{ flex: 1 }}>{s === "All" ? "All sports" : s}</span>
               </label>
             ))}
-          </FilterSection>
+          </FilterDropdown>
 
-          <FilterSection title="Category" summary={pickedText(filters.categories, (id) => CATEGORIES.find((c) => c.id === id)?.name, "All categories")}>
+          <FilterDropdown
+            title="Category"
+            summary={pickedText(filters.categories, (id) => CATEGORIES.find((c) => c.id === id)?.name, "All categories")}
+            active={filters.categories.length > 0}
+            openMenu={openMenu}
+            setOpenMenu={setOpenMenu}
+          >
             {CATEGORIES.map((c) => (
               <CheckRow
                 key={c.id}
@@ -173,9 +181,15 @@ export default function ProductsPage() {
                 onChange={() => update({ categories: toggle(filters.categories, c.id) })}
               />
             ))}
-          </FilterSection>
+          </FilterDropdown>
 
-          <FilterSection title="Brand" summary={pickedText(filters.brands, (id) => BRANDS_BY_NAME.find((b) => b.id === id)?.name, "All brands")}>
+          <FilterDropdown
+            title="Brand"
+            summary={pickedText(filters.brands, (id) => BRANDS_BY_NAME.find((b) => b.id === id)?.name, "All brands")}
+            active={filters.brands.length > 0}
+            openMenu={openMenu}
+            setOpenMenu={setOpenMenu}
+          >
             {BRANDS_BY_NAME.map((b) => (
               <CheckRow
                 key={b.id}
@@ -185,72 +199,37 @@ export default function ProductsPage() {
                 onChange={() => update({ brands: toggle(filters.brands, b.id) })}
               />
             ))}
-          </FilterSection>
+          </FilterDropdown>
 
-          <FilterSection title="Price" summary={PRICE_RANGES.find((r) => r.id === filters.price)?.label}>
+          <FilterDropdown title="Price" summary={PRICE_RANGES.find((r) => r.id === filters.price)?.label} active={filters.price !== "any"} openMenu={openMenu} setOpenMenu={setOpenMenu}>
             {PRICE_RANGES.map((r) => (
               <label key={r.id} style={rowStyle}>
-                <input
-                  type="radio"
-                  name="price"
-                  checked={filters.price === r.id}
-                  onChange={() => update({ price: r.id })}
-                  style={{ accentColor: T.brand, margin: 0 }}
-                />
+                <input type="radio" name="price" checked={filters.price === r.id} onChange={() => update({ price: r.id })} style={{ accentColor: T.brand, margin: 0 }} />
                 <span style={{ flex: 1 }}>{r.label}</span>
               </label>
             ))}
-          </FilterSection>
+          </FilterDropdown>
 
-          <FilterSection title="Availability" last summary={[filters.onSale && "On sale", filters.inStock && "In stock"].filter(Boolean).join(", ") || "Any"}>
+          <FilterDropdown
+            title="Availability"
+            summary={[filters.onSale && "On sale", filters.inStock && "In stock"].filter(Boolean).join(", ") || "Any"}
+            active={filters.onSale || filters.inStock}
+            openMenu={openMenu}
+            setOpenMenu={setOpenMenu}
+          >
             <CheckRow label="On sale" checked={filters.onSale} onChange={() => update({ onSale: !filters.onSale })} />
             <CheckRow label="In stock only" checked={filters.inStock} onChange={() => update({ inStock: !filters.inStock })} />
-          </FilterSection>
-        </aside>
+          </FilterDropdown>
 
-        {/* ── Results ── */}
-        <div style={{ minWidth: 0 }}>
-          <div style={{ ...cardStyle, padding: "0.85rem 1rem", marginBottom: "1rem", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-            <div style={{ position: "relative", flex: "1 1 240px" }}>
-              <Field
-                icon="search"
-                type="search"
-                aria-label="Search products"
-                placeholder="Search by product or brand…"
-                value={filters.search}
-                onChange={(e) => update({ search: e.target.value })}
-                inputStyle={{ paddingRight: 40 }}
-              />
-              {filters.search && (
-                <button type="button" onClick={() => update({ search: "" })} aria-label="Clear search" style={clearBtn}>
-                  <Icon name="x" size={14} />
-                </button>
-              )}
-            </div>
-            <Button
-              variant="secondary"
-              icon="filter"
-              className="pr-filter-toggle"
-              onClick={toggleFilters}
-              aria-controls="pr-filters"
-              aria-expanded={showFilters}
-              title="Show filters"
-            >
-              Filters
-              {chips.length > 0 && <CountPill n={chips.length} />}
+          {chips.length > 0 && (
+            <Button variant="ghost" size="sm" onClick={() => setFilters(NO_FILTERS)}>
+              Clear all
             </Button>
-            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: T.muted, whiteSpace: "nowrap" }}>
-              Sort
-              <select className="ui-input" value={sort} onChange={(e) => setSort(e.target.value)} style={selectStyle}>
-                {SORTS.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          )}
+        </div>
+      </div>
 
+      <div>
           {/* Result count + active filter chips */}
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: "1rem" }}>
             <span style={{ fontSize: 14, color: T.muted, marginRight: 4 }}>
@@ -311,7 +290,6 @@ export default function ProductsPage() {
               ))}
             </div>
           )}
-        </div>
       </div>
 
       {quickView && (
@@ -335,46 +313,95 @@ function pickedText(ids, nameOf, none) {
   return ids.length === 1 ? nameOf(ids[0]) || none : `${nameOf(ids[0])} +${ids.length - 1}`;
 }
 
-// A filter group as a dropdown button: the title and what's picked; click to show or hide its options
-function FilterSection({ title, summary, last, children }) {
-  const [open, setOpen] = useState(false);
+// A filter as a dropdown button ("Brand: All brands ▾"). Clicking opens its options in a menu under it; one menu is
+// open at a time (`openMenu`), and a click outside or Esc closes it. Near the right edge the menu opens to the left.
+function FilterDropdown({ title, summary, active, openMenu, setOpenMenu, children }) {
+  const open = openMenu === title;
+  const wrap = useRef(null);
+  const [alignRight, setAlignRight] = useState(false);
   const id = `pr-filter-${title.toLowerCase()}`;
+
+  useEffect(() => {
+    if (!open) return;
+    const away = (e) => wrap.current && !wrap.current.contains(e.target) && setOpenMenu(null);
+    const esc = (e) => {
+      if (e.key !== "Escape") return;
+      setOpenMenu(null);
+      wrap.current?.querySelector("button")?.focus();
+    };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("touchstart", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("touchstart", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open, setOpenMenu]);
+
+  function toggleMenu() {
+    if (!open && wrap.current) setAlignRight(wrap.current.getBoundingClientRect().left + MENU_WIDTH + 16 > window.innerWidth);
+    setOpenMenu(open ? null : title);
+  }
+
   return (
-    <section style={{ padding: "0.5rem 0", ...(last ? { paddingBottom: 0 } : {}) }}>
+    <div ref={wrap} style={{ position: "relative" }}>
       <button
         type="button"
         className="pr-dropdown"
         aria-expanded={open}
         aria-controls={id}
-        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="true"
+        onClick={toggleMenu}
         style={{
-          width: "100%",
-          display: "flex",
+          display: "inline-flex",
           alignItems: "center",
-          gap: 10,
-          padding: "10px 12px",
-          borderRadius: 10,
-          border: `1px solid ${open ? T.brand : T.lineStrong}`,
-          background: T.surface,
+          gap: 6,
+          padding: "7px 10px 7px 12px",
+          borderRadius: 999,
+          border: `1px solid ${open || active ? T.brand : T.lineStrong}`,
+          background: active ? T.brandSoft : T.surface,
+          color: T.ink,
           cursor: "pointer",
           font: "inherit",
-          textAlign: "left",
+          fontSize: 13,
+          whiteSpace: "nowrap",
+          maxWidth: 260,
           boxShadow: open ? `0 0 0 3px ${T.brandRing}` : "none",
           transition: "border-color .15s ease, box-shadow .15s ease",
         }}
       >
-        <span style={{ flex: 1, minWidth: 0 }}>
-          <span style={{ ...eyebrowStyle, display: "block", marginBottom: 2 }}>{title}</span>
-          <span style={{ display: "block", fontSize: 14, fontWeight: 600, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{summary}</span>
-        </span>
-        <Icon name="chevronDown" size={18} style={{ color: T.muted, flexShrink: 0, transform: open ? "rotate(180deg)" : "none", transition: "transform .15s ease" }} />
+        <span style={{ color: T.muted }}>{title}:</span>
+        <span style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis" }}>{summary}</span>
+        <Icon name="chevronDown" size={16} style={{ color: T.muted, flexShrink: 0, transform: open ? "rotate(180deg)" : "none", transition: "transform .15s ease" }} />
       </button>
       {open && (
-        <div id={id} style={{ display: "flex", flexDirection: "column", gap: 2, padding: "6px 2px 2px" }}>
+        <div
+          id={id}
+          className="pr-menu"
+          role="group"
+          aria-label={title}
+          style={{
+            ...cardStyle,
+            position: "absolute",
+            top: "calc(100% + 6px)",
+            ...(alignRight ? { right: 0 } : { left: 0 }),
+            zIndex: 40,
+            width: MENU_WIDTH,
+            maxWidth: "calc(100vw - 32px)",
+            maxHeight: 320,
+            overflowY: "auto",
+            padding: 6,
+            display: "flex",
+            flexDirection: "column",
+            gap: 2,
+            boxShadow: "0 12px 32px rgba(15, 23, 42, 0.14)",
+          }}
+        >
           {children}
         </div>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -388,33 +415,6 @@ function CheckRow({ label, count, checked, onChange }) {
     </label>
   );
 }
-
-function CountPill({ n }) {
-  return (
-    <span
-      style={{
-        minWidth: 20,
-        height: 20,
-        padding: "0 6px",
-        borderRadius: 999,
-        background: T.brand,
-        color: "#fff",
-        fontSize: 12,
-        fontWeight: 700,
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        boxSizing: "border-box",
-      }}
-    >
-      {n}
-    </span>
-  );
-}
-
-// ===================================================================
-// Quick view
-// ===================================================================
 
 function QuickView({ product, onDone }) {
   const { addToCart, buyNow, qtyInCart } = useShop();
@@ -538,61 +538,19 @@ const clearBtn = {
   justifyContent: "center",
 };
 
-// The side panel's shown/hidden choice is remembered in this browser (a convenience; it works without storage too)
-const PHONE_QUERY = "(max-width: 900px)";
-const SIDE_KEY = "vse_shop_filters_open";
-function loadSideOpen() {
-  try {
-    return localStorage.getItem(SIDE_KEY) !== "0";
-  } catch {
-    return true;
-  }
-}
-function saveSideOpen(open) {
-  try {
-    localStorage.setItem(SIDE_KEY, open ? "1" : "0");
-  } catch {
-    // storage blocked: the choice just isn't remembered
-  }
-}
-
-const hideBtn = {
-  width: 30,
-  height: 30,
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  border: `1px solid ${T.line}`,
-  borderRadius: 8,
-  background: T.surface,
-  color: T.muted,
-  cursor: "pointer",
-  flexShrink: 0,
-};
+const MENU_WIDTH = 240;
 
 // Hover states and responsive rules (inline styles can't express these)
 const PRODUCTS_CSS = `
-  .pr-filters label:hover { background: ${T.subtle}; }
+  .pr-menu label:hover { background: ${T.subtle}; }
   .pr-dropdown:hover { border-color: ${T.brand} !important; }
   .pr-dropdown:focus-visible { outline: 2px solid ${T.brand}; outline-offset: 2px; }
   .pr-chip:hover { border-color: ${T.lineStrong} !important; background: ${T.subtle} !important; }
-  .pr-filter-toggle { display: none !important; }
-  .pr-hide-side:hover { background: ${T.subtle} !important; color: ${T.ink} !important; }
-  .pr-hide-side:focus-visible { outline: 2px solid ${T.brand}; outline-offset: 2px; }
-  /* Wider screens: the side panel is hidden with its button; "Filters" in the toolbar brings it back */
-  .pr-filters[data-side="false"] { display: none; }
-  .pr-layout[data-side="false"] .pr-filter-toggle { display: inline-flex !important; }
   @media (prefers-reduced-motion: no-preference) {
-    .pr-filters[data-side="true"] { animation: pr-side-in .18s ease; }
-    @keyframes pr-side-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+    .pr-menu { animation: pr-menu-in .14s ease; }
+    @keyframes pr-menu-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
   }
 
-  @media (max-width: 900px) {
-    .pr-layout { grid-template-columns: 1fr !important; }
-    .pr-filters, .pr-filters[data-side] { display: none; position: static !important; max-height: none !important; animation: none !important; }
-    .pr-filters[data-open="true"] { display: block; }
-    .pr-filter-toggle { display: inline-flex !important; }
-  }
   @media (max-width: 640px) {
     .pr-qv-grid { grid-template-columns: 1fr !important; }
     .pr-qv-grid > div:last-child { padding-right: 0 !important; }
