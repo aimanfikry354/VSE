@@ -34,7 +34,7 @@ import { EMPTY_SCHEDULE, scheduleFee, scheduleFields, scheduleReady } from "../b
 import { stringingSummary } from "../stringingText";
 import { TicketModal } from "../components/BookingTicket";
 import { hasTicket } from "../bookingTicket";
-import { loadSavedRecommendations, savedQuiz } from "../recommendation";
+import { MAX_REC_NAME, deleteRecommendation, loadSavedRecommendations, renameRecommendation, savedQuiz } from "../recommendation";
 import { useCatalog } from "../data/CatalogContext";
 import { finalPrice } from "../data/catalog";
 import { ProductImage } from "../shop/ShopUI";
@@ -836,7 +836,8 @@ function OrderCard({ order: o, token, highlighted, onChange }) {
 // ===================================================================
 
 function RecommendationsTab() {
-  const [recs] = useState(loadSavedRecommendations);
+  const [recs, setRecs] = useState(loadSavedRecommendations);
+  const [removing, setRemoving] = useState(null); // the entry waiting for "Delete?" confirmation
   const { products } = useCatalog();
   if (recs.length === 0) {
     return (
@@ -847,26 +848,51 @@ function RecommendationsTab() {
   }
   return (
     <div style={{ display: "grid", gap: 12 }}>
-      {recs.map((r, i) => (
-        <SavedRecommendation key={r.id ?? i} rec={r} products={products} />
+      {recs.map((r) => (
+        <SavedRecommendation key={r.id} rec={r} products={products} onRename={(name) => setRecs(renameRecommendation(r.id, name))} onDelete={() => setRemoving(r)} />
       ))}
       <p style={{ fontSize: 12, color: T.muted, margin: 0 }}>
-        Saved on this device. Open one to see your answers and your match from the shop today.{" "}
+        Saved on this device. Open one to see the result and the rackets in the shop today; name them to keep results for other people.{" "}
         <Link to="/recommendation" style={{ color: T.brand, fontWeight: 600 }}>Take the quiz again</Link>
       </p>
-      <style>{`.pf-rec-card { transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease; }
+      {removing && (
+        <Modal onClose={() => setRemoving(null)} maxWidth={420}>
+          <h3 style={{ margin: "0 0 6px", fontSize: 18, fontWeight: 700, color: T.ink }}>Delete this result?</h3>
+          <p style={{ margin: "0 0 1.25rem", fontSize: 14, color: T.muted }}>
+            {removing.name ? `${removing.name}'s` : "The"} {removing.racket} match from {removing.date} will be removed from this device. This can&apos;t be undone.
+          </p>
+          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+            <Button variant="secondary" onClick={() => setRemoving(null)}>
+              Keep it
+            </Button>
+            <Button
+              variant="danger"
+              icon="trash"
+              onClick={() => {
+                setRecs(deleteRecommendation(removing.id));
+                setRemoving(null);
+              }}
+            >
+              Delete
+            </Button>
+          </div>
+        </Modal>
+      )}
+      <style>{`.pf-rec-card { transition: border-color 0.15s ease, box-shadow 0.15s ease; }
 .pf-rec-card:hover { border-color: ${T.lineStrong} !important; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08) !important; }
-.pf-rec-card:focus-visible { outline: 3px solid ${T.brandRing}; outline-offset: 2px; }
-@media (prefers-reduced-motion: no-preference) { .pf-rec-card:hover { transform: translateY(-1px); } }`}</style>
+.pf-rec-open:focus-visible { outline: 3px solid ${T.brandRing}; outline-offset: 2px; border-radius: 10px; }
+.pf-rec-open:hover .pf-rec-title { color: ${T.brand} !important; }`}</style>
     </div>
   );
 }
 
-// One saved quiz. Entries saved with their answers open the result again (/recommendation?saved=ID); older
-// ones only have this summary.
-function SavedRecommendation({ rec: r, products }) {
+// One saved quiz. Every entry opens (/recommendation?saved=ID): with its answers it shows the full result again,
+// older ones show their summary + the shop's rackets for that balance. It can be named ("for Ali") and deleted.
+function SavedRecommendation({ rec: r, products, onRename, onDelete }) {
   const product = products.find((p) => (r.sku ? p.sku === r.sku : p.name === r.racket));
-  const canOpen = savedQuiz(r.id) !== null;
+  const full = savedQuiz(r.id) !== null;
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(r.name || "");
   const body = (
     <>
       <div style={{ width: 56, height: 56, borderRadius: 12, overflow: "hidden", flexShrink: 0, background: T.subtle, border: `1px solid ${T.line}` }}>
@@ -879,7 +905,12 @@ function SavedRecommendation({ rec: r, products }) {
         )}
       </div>
       <div style={{ flex: 1, minWidth: 180 }}>
-        <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: T.ink }}>{r.racket}</p>
+        {r.name && (
+          <p style={{ margin: "0 0 2px", display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, fontWeight: 700, color: T.brand, background: T.brandSoft, padding: "2px 8px", borderRadius: 999 }}>
+            <Icon name="user" size={12} /> For {r.name}
+          </p>
+        )}
+        <p className="pf-rec-title" style={{ margin: 0, fontSize: 15, fontWeight: 700, color: T.ink }}>{r.racket}</p>
         <p style={{ margin: "2px 0 0", fontSize: 13, color: T.muted }}>
           {r.skill} · {r.style} · plays {r.freq?.toLowerCase()}
         </p>
@@ -896,23 +927,60 @@ function SavedRecommendation({ rec: r, products }) {
           {r.match != null && <strong style={{ color: T.brand }}> · {r.match}% match</strong>}
         </div>
         <div style={{ color: T.faint, fontSize: 12 }}>{r.date}</div>
-        {canOpen ? (
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 6, fontSize: 13, fontWeight: 600, color: T.brand }}>
-            See answers &amp; match <Icon name="chevronRight" size={15} />
-          </span>
-        ) : (
-          <span style={{ display: "block", marginTop: 6, fontSize: 12, color: T.muted }}>Answers weren&apos;t kept for this older result</span>
-        )}
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 6, fontSize: 13, fontWeight: 600, color: T.brand }}>
+          {full ? "See result & rackets" : "See summary & rackets"} <Icon name="chevronRight" size={15} />
+        </span>
       </div>
     </>
   );
-  const style = { ...cardStyle, padding: "1rem 1.25rem", display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", textDecoration: "none", color: "inherit" };
-  return canOpen ? (
-    <Link to={`/recommendation?saved=${encodeURIComponent(r.id)}`} className="pf-rec-card" style={style} aria-label={`See your answers and match for ${r.racket}, ${r.date}`}>
-      {body}
-    </Link>
-  ) : (
-    <div style={style}>{body}</div>
+  return (
+    <div className="pf-rec-card" style={{ ...cardStyle, padding: "0.9rem 1.1rem" }}>
+      <Link
+        to={`/recommendation?saved=${encodeURIComponent(r.id)}`}
+        className="pf-rec-open"
+        style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", textDecoration: "none", color: "inherit" }}
+        aria-label={`Open ${r.name ? `${r.name}'s ` : ""}result: ${r.racket}, ${r.date}`}
+      >
+        {body}
+      </Link>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 10, paddingTop: 10, borderTop: `1px solid ${T.line}` }}>
+        {editing ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              onRename(draft);
+              setEditing(false);
+            }}
+            style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", flex: 1 }}
+          >
+            <Field aria-label="Who is this result for?" icon="user" value={draft} maxLength={MAX_REC_NAME} autoFocus placeholder="e.g. Me, Ali" onChange={(e) => setDraft(e.target.value)} style={{ flex: "1 1 200px", maxWidth: 300 }} />
+            <Button type="submit" size="sm">
+              Save
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
+              Cancel
+            </Button>
+          </form>
+        ) : (
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="pencil"
+              onClick={() => {
+                setDraft(r.name || "");
+                setEditing(true);
+              }}
+            >
+              {r.name ? "Rename" : "Add a name"}
+            </Button>
+            <Button variant="ghost" size="sm" icon="trash" onClick={onDelete} style={{ color: T.danger }}>
+              Delete
+            </Button>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 

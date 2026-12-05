@@ -367,6 +367,41 @@ function gripLabel(grip) {
 // Public API
 // ---------------------------------------------------------------------------
 
+// The kind of racket the answers call for (independent of what the shop stocks): balance, weight class, shaft
+// and level, as values (for matching) and labels (for the page)
+export function racketProfile(a) {
+  const style = idealBalanceForStyle(a.style) || "even";
+  const court = idealBalanceForCourt(a);
+  // style decides; when the court position pulls the other way the even balance covers both
+  const balance = court && court !== style && style !== "even" && court !== "even" ? "even" : style;
+  const weight = a.weight ? preferredWeight(a) : "4U";
+  let flex = { Slow: "flexible", Medium: "medium", Fast: "stiff" }[a.swing] || "medium";
+  if (a.armPain === "Yes" && flex === "stiff") flex = "medium";
+  return {
+    balance,
+    weight,
+    flex,
+    level: a.skill || "Intermediate",
+    balanceLabel: BALANCE_LABEL[balance],
+    weightLabel: `${weight} · ${WEIGHT_GRAMS[weight]}`,
+    flexLabel: FLEX_LABEL[flex],
+    budget: a.budget || "",
+  };
+}
+
+// Racket profile for an older saved entry without answers: only its balance label is known
+export function profileFromBalanceLabel(label) {
+  const balance = Object.keys(BALANCE_LABEL).find((k) => BALANCE_LABEL[k] === label) || "even";
+  return { balance, balanceLabel: BALANCE_LABEL[balance] };
+}
+
+// Shop rackets for an older saved entry (no answers to score with): same balance first, in-stock first, cheapest first
+export function racketsForBalance(products, balance) {
+  return racketsFrom(products)
+    .map((r) => ({ racket: r, sameBalance: r.balance === balance }))
+    .sort((x, y) => y.sameBalance - x.sameBalance || y.racket.inStock - x.racket.inStock || x.racket.price - y.racket.price);
+}
+
 // Returns null when the shop has no badminton rackets with recommendation data yet
 export function getRecommendation(answers, products) {
   const candidates = racketsFrom(products);
@@ -392,6 +427,9 @@ export function getRecommendation(answers, products) {
   return {
     ...best,
     alternatives,
+    // every matching racket in the shop, best first (the page lists them with their stock)
+    ranked,
+    profile: racketProfile(answers),
     balance: BALANCE_LABEL[best.racket.balance],
     flex: FLEX_LABEL[best.racket.flex],
     weight: `${best.racket.weight} · ${WEIGHT_GRAMS[best.racket.weight]}`,
@@ -406,19 +444,64 @@ export function getRecommendation(answers, products) {
 // Saved history (browser only until there is a backend). Read by ProfilePage.
 const STORAGE_KEY = "vse_recommendations";
 
-export function loadSavedRecommendations() {
+const MAX_SAVED = 20;
+
+function writeSaved(list) {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(list.slice(0, MAX_SAVED)));
   } catch {
-    return [];
+    // Storage unavailable (private mode etc.) — nothing is remembered
   }
 }
 
-// Each entry keeps every answer (and an id), so the profile can open the result again; older entries only
-// have the summary fields and can't be reopened.
-export function saveRecommendation(result, answers) {
+// Older entries were saved without an id: give them one (and keep it) so they can be opened, named and deleted
+export function loadSavedRecommendations() {
+  let list;
+  try {
+    list = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(list)) return [];
+  let changed = false;
+  list = list.map((e, i) => {
+    if (e && e.id) return e;
+    changed = true;
+    return { ...e, id: `old${i}${(e?.date || "").replace(/\W/g, "")}${Math.random().toString(36).slice(2, 6)}` };
+  });
+  if (changed) writeSaved(list);
+  return list;
+}
+
+// Who a saved result is for ("Me", "Ali"…), up to 40 characters
+export const MAX_REC_NAME = 40;
+export function cleanRecName(name) {
+  return String(name || "").replace(/\s+/g, " ").trim().slice(0, MAX_REC_NAME);
+}
+
+export function renameRecommendation(id, name) {
+  const list = loadSavedRecommendations().map((e) => (e.id === id ? { ...e, name: cleanRecName(name) } : e));
+  writeSaved(list);
+  return list;
+}
+
+export function deleteRecommendation(id) {
+  const list = loadSavedRecommendations().filter((e) => e.id !== id);
+  writeSaved(list);
+  return list;
+}
+
+// A saved entry by id (with or without answers), or null
+export function savedEntry(id) {
+  return id ? loadSavedRecommendations().find((e) => e.id === id) ?? null : null;
+}
+
+// Each entry keeps every answer, an id and an optional name (who it's for), so the profile can open the result
+// again; older entries only have the summary fields and open as a summary. Returns the new entry's id.
+export function saveRecommendation(result, answers, name = "") {
   const entry = {
     id: Date.now().toString(36),
+    name: cleanRecName(name),
     answers,
     sku: result.racket.sku,
     date: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
@@ -430,12 +513,8 @@ export function saveRecommendation(result, answers) {
     tension: result.tension,
     match: result.match,
   };
-  try {
-    const history = [entry, ...loadSavedRecommendations()].slice(0, 10);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
-  } catch {
-    // Storage unavailable (private mode etc.) — the result still shows, it just isn't saved
-  }
+  writeSaved([entry, ...loadSavedRecommendations()]);
+  return entry.id;
 }
 
 // A saved entry with its answers ready for the quiz, or null when it's missing, old or incomplete
