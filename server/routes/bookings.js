@@ -8,6 +8,7 @@
 //   POST /api/bookings/:code/decline   turn a repair quote down
 //   POST /api/bookings/:code/cancel    cancel while waiting for review, quoted, or booked (not yet dropped off);
 //                                      a booking paid online is refunded through Stripe
+//   POST /api/bookings/:code/collected confirm you collected a Ready item (only when nothing is left to pay at the counter)
 // Paid online with Stripe (routes/payments.js): a stringing booking when it is made, and a repair when the
 // customer accepts its price and picks a drop-off time. An extra charge added by staff is paid at the counter.
 // A drop-off hour belongs to one customer and takes at most SLOT_CAPACITY rackets (stringing and repairs together).
@@ -27,6 +28,7 @@ import {
   MAX_REPAIR_PHOTOS,
   SLOT_CAPACITY,
   fullSlots,
+  amountDue,
   insertBooking,
   isRepairService,
   loadBookings,
@@ -200,6 +202,28 @@ router.post(
     });
     sendEmail();
     res.json({ ok: true, refunded });
+  })
+);
+
+// The customer confirms they have their item back (Ready → Collected). With money still due at the counter
+// (an extra charge) the shop marks it collected once it is paid.
+router.post(
+  "/:code/collected",
+  requireAuth,
+  requireRole("customer"),
+  route(async (req, res) => {
+    let sendEmail;
+    await withTransaction(async (db) => {
+      const b = await ownBooking(db, req);
+      if (b.status !== "Ready") throw new HttpError(409, "Only an item that is ready for collection can be marked as collected.");
+      const due = amountDue(b);
+      if (due > 0) throw new HttpError(409, `Please pay RM ${due.toFixed(2)} at the counter; the shop marks it as collected.`);
+      await db.query("UPDATE bookings SET status = 'Collected', payment_status = 'Paid', paid_at = COALESCE(paid_at, NOW()) WHERE id = ?", [b.id]);
+      await db.query("INSERT INTO booking_status_history (booking_id, status, note, changed_by) VALUES (?, 'Collected', 'Confirmed by customer', ?)", [b.id, req.user.id]);
+      sendEmail = await notifyCustomer(db, b, "Collected");
+    });
+    sendEmail();
+    res.json({ ok: true });
   })
 );
 

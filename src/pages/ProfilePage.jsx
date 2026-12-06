@@ -185,6 +185,7 @@ const fmtDay = (iso, opts = { weekday: "short", day: "numeric", month: "short" }
 function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
   const [open, setOpen] = useState(!compact);
   const [cancelling, setCancelling] = useState(false);
+  const [collecting, setCollecting] = useState(false);
   const [showTicket, setShowTicket] = useState(false);
   const service = SERVICES.find((s) => s.id === b.service);
   const flow = b.isRepair ? REPAIR_FLOW : BOOKING_FLOW;
@@ -195,6 +196,23 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
   const job = b.service === "stringing" ? [b.sport === "Tennis" ? "Tennis" : null, stringingSummary(b)].filter(Boolean).join(" · ") : b.issue;
   // A stringing drop-off that has passed is settled by the shop (no-show: labour kept, the rest refunded)
   const canCancel = ["Awaiting review", "Quoted", "Booked"].includes(b.status) && !(b.service === "stringing" && b.dropOffPassed);
+
+  const canCollect = b.status === "Ready" && !(b.amountDue > 0);
+
+  async function markCollected() {
+    if (!window.confirm(`Have you collected your ${b.itemName || "item"} (${b.code})?
+
+This marks the booking as collected.`)) return;
+    setCollecting(true);
+    try {
+      await api.post(`/bookings/${encodeURIComponent(b.code)}/collected`, {}, { token });
+      onChange?.();
+    } catch (err) {
+      window.alert(err.message);
+    } finally {
+      setCollecting(false);
+    }
+  }
 
   async function cancel() {
     const what = b.date ? `booking ${b.code} on ${fmtDay(b.date)} at ${b.time}` : `repair request ${b.code}`;
@@ -283,8 +301,22 @@ function BookingCard({ booking: b, token, highlighted, compact, onChange }) {
         <div style={{ marginTop: 12 }}>
           <Callout tone="success" icon="check" title="Ready for collection">
             Collect it Mon – Sat, 11 AM – 7 PM with code <strong>{b.code}</strong>.{" "}
-            {b.amountDue > 0 ? <>Pay {money(b.amountDue)} at the counter{b.paidOnline > 0 && " (extra work)"}.</> : "Already paid online."}
+            {b.amountDue > 0 ? (
+              <>
+                Pay {money(b.amountDue)} at the counter{b.paidOnline > 0 && " (extra work)"}; we mark it as collected once it&apos;s paid.
+              </>
+            ) : (
+              "Already paid online."
+            )}
           </Callout>
+          {canCollect && (
+            <div className="pf-collect" style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <Button icon="check" onClick={markCollected} disabled={collecting}>
+                {collecting ? "Saving…" : "I've collected it"}
+              </Button>
+              <span style={{ fontSize: 13, color: T.muted }}>Got your {b.itemName || "item"} back? Let us know.</span>
+            </div>
+          )}
         </div>
       )}
 
