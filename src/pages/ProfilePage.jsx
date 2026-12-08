@@ -46,6 +46,7 @@ import { paidWith } from "../payments/paymentText";
 import { usePaymentsEnabled } from "../payments/usePayments";
 import { ReviewForm, Stars } from "../reviews/ReviewUI";
 import ChangePasswordForm from "../components/ChangePasswordForm";
+import CoverEditor from "../components/CoverEditor";
 import { PointsEarnedPopup } from "../points/PointsUI";
 import { money } from "../shop/ShopContext";
 
@@ -1213,7 +1214,7 @@ function DetailsTab() {
       <section>
         <SectionTitle eyebrow="Profile" title="Personal details" />
         <div style={pfPanel}>
-          <div className="pf-row" style={rowStyle}>
+          <div className="pf-row" style={{ ...rowStyle, flexWrap: "wrap" }}>
             <RowLabel icon="camera" label="Profile photo" />
             <div style={{ flex: 1, minWidth: 0 }}>
               <ProfilePhoto size={52} />
@@ -1359,28 +1360,44 @@ function NameEdit({ onSave, onCancel }) {
 }
 
 const COVER_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const COVER_MAX_MB = 5;
+const COVER_PICK_MAX_MB = 25; // the editor shrinks it to a JPEG well under the server's 5 MB
+const COVER_EXTRA_TOP = 32; // the header gets 2rem more room at the top once it has a picture
 
-// Change / remove the background picture behind the profile photo (POST / DELETE /api/auth/me/cover)
+// The header's shape (width / height) as it will be with a background, for the editor's frame
+function coverAspect(el, hasCover) {
+  const box = el?.closest(".pf-cover")?.getBoundingClientRect();
+  if (!box?.width) return 6;
+  return Math.min(8, Math.max(1.5, box.width / (box.height + (hasCover ? 0 : COVER_EXTRA_TOP))));
+}
+
+// Change / adjust / remove the background picture behind the profile photo. A picked picture (or the
+// current one, with Adjust) opens <CoverEditor> first; saving uploads the edited JPEG
+// (POST /api/auth/me/cover); remove = DELETE /api/auth/me/cover.
 function CoverControls() {
   const { user, token, setUser } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [editing, setEditing] = useState(null); // { src, aspect, objectUrl? } while the editor is open
 
-  async function upload(file) {
+  function pick(file, el) {
     if (!file) return;
     setError("");
     if (!COVER_TYPES.includes(file.type)) return setError("Choose a JPG, PNG or WebP picture.");
-    if (file.size > COVER_MAX_MB * 1024 * 1024) return setError(`The picture must be ${COVER_MAX_MB} MB or smaller.`);
+    if (file.size > COVER_PICK_MAX_MB * 1024 * 1024) return setError(`The picture must be ${COVER_PICK_MAX_MB} MB or smaller.`);
+    const url = URL.createObjectURL(file);
+    setEditing({ src: url, aspect: coverAspect(el, Boolean(user.cover)), objectUrl: url });
+  }
+
+  function closeEditor() {
+    if (editing?.objectUrl) URL.revokeObjectURL(editing.objectUrl);
+    setEditing(null);
+  }
+
+  async function upload(file) {
     const form = new FormData();
     form.append("cover", file);
-    setBusy(true);
-    try {
-      setUser((await api.upload("/auth/me/cover", form, { token })).user);
-    } catch (err) {
-      setError(err.message);
-    }
-    setBusy(false);
+    setUser((await api.upload("/auth/me/cover", form, { token })).user);
+    closeEditor();
   }
 
   async function remove() {
@@ -1405,18 +1422,25 @@ function CoverControls() {
             accept={COVER_TYPES.join(",")}
             disabled={busy}
             onChange={(e) => {
-              upload(e.target.files?.[0]);
+              pick(e.target.files?.[0], e.target);
               e.target.value = "";
             }}
             style={{ position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none" }}
           />
         </label>
         {user.cover && (
+          <button type="button" className="pf-cover-btn" onClick={(e) => (setError(""), setEditing({ src: user.cover, aspect: coverAspect(e.currentTarget, true) }))} disabled={busy} style={coverButton}>
+            <Icon name="expand" size={16} />
+            Adjust
+          </button>
+        )}
+        {user.cover && (
           <button type="button" className="pf-cover-btn" onClick={remove} disabled={busy} aria-label="Remove background picture" title="Remove background picture" style={{ ...coverButton, padding: "0 12px" }}>
             <Icon name="trash" size={16} />
           </button>
         )}
       </div>
+      {editing && <CoverEditor src={editing.src} aspect={editing.aspect} onSave={upload} onClose={closeEditor} />}
       {error && (
         <p role="alert" style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "#fff", background: "rgba(185, 28, 28, 0.9)", padding: "4px 8px", borderRadius: 2 }}>
           {error}
