@@ -322,7 +322,7 @@ export function StockLevel({ stock, low = 5 }) {
 }
 
 export function RoleBadge({ role }) {
-  return role === "boss" ? <Badge tone="brand" icon="trophy">Admin 1</Badge> : <Badge tone="info" icon="user">Admin 2 · Staff</Badge>;
+  return role === "boss" ? <Badge tone="brand" icon="trophy">Boss section</Badge> : <Badge tone="info" icon="user">Staff section</Badge>;
 }
 
 // ---------------------------------------------------------------------------

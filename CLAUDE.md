@@ -58,8 +58,8 @@ There is no test framework configured.
   - `lib/password.js`: scrypt password hashes (sign-in checks only these), plus `sealPassword()` / `openPassword()`: an AES-256-GCM copy in `users.password_sealed` (key derived from `TOKEN_SECRET` with HKDF, format `v1.iv.tag.data`) for the profile's "show my password". It is written wherever a password is set (register, change, reset, the boss setting the staff password, `create:boss` / `create:staff`) and at sign-in when missing or unreadable (older accounts, a changed `TOKEN_SECRET`). Google-only accounts have none. `lib/http.js`: `requireAuth`, `requireRole(...)`, the `route()` async wrapper, `HttpError`, and validators (`email`, `newPassword`, `money`…).
 - **Role rules are enforced server-side:**
   - Customers place orders; staff can't. Customers get 403 on `/api/admin/*`.
-  - Workers (shown as "Staff"): move orders along or cancel them, manage products and stock, and change prices directly (no approval step). `GET /api/admin/orders` leaves out prices, costs and totals for workers, so they never see sales figures.
-  - Boss (shown as "Admin 1"): sales, reads the activity log (every price change is logged there and in `price_history`), and controls the staff account (`PUT /api/admin/staff/:id` with `password` — staff accounts only — or `isActive`). Can't demote or lock themselves.
+  - Workers (shown as "Staff section"): move orders along or cancel them, manage products and stock, and change prices directly (no approval step). `GET /api/admin/orders` leaves out prices, costs and totals for workers, so they never see sales figures.
+  - Boss (shown as "Boss section"): sales, reads the activity log (every price change is logged there and in `price_history`), and controls the staff account (`PUT /api/admin/staff/:id` with `password` — staff accounts only — or `isActive`). Can't demote or lock themselves.
   - The boss can also do everything staff do (move orders along, restock, products and prices) from "Do staff work".
   - `DELETE /api/admin/products/:sku` removes a product for good (variants, specs, fit, stock and price history cascade). `order_items` keep their name/price snapshot with `product_id` set to NULL, so sales reports are unaffected.
   - Every `/api/admin/*` request re-checks in MySQL that the account is still active with the same role, so locking the staff account signs it out at once.
@@ -110,7 +110,7 @@ There is no test framework configured.
   - `useAuth()` returns `{ user, token, status, login, loginWithGoogle, register, logout, setUser }`. `user.preferredName` (what to call them, column `preferred_name`) feeds `callName(user)` in `AuthContext.js` (preferred name, else the first word of the full name), used by every greeting (top bar, profile header, sign-out dialog, points, booking). `user.avatar` is the profile photo URL or null; `<Avatar user size />` (ui.jsx) shows it or the first letter of the name, and `ProfilePhoto.jsx` changes/removes it (customer profile header, staff My account). Helpers `isStaff(user)` and `destinationFor(user, next)` live in `AuthContext.js`.
   - `/account` is the only sign-in page. After signing in or registering, boss and staff always go to `/admin`; customers go back to `?next=` (any page except `/admin` or `/account`), otherwise the homepage.
   - `/admin` sends signed-out visitors to sign in and customers to the homepage. `/profile` sends staff to `/admin`.
-  - Role badges: boss = "Admin 1", worker = "Admin 2 · Staff".
+  - Role badges: boss = "Boss section", worker = "Staff section".
   - Changing your own password: `components/ChangePasswordForm.jsx` (current + new + repeat → "Email me a code" → 6-digit code → "Change password"; "Send a new code" after 60 s), used in the profile's Account details and the admin's My account (`StaffSection.jsx`). The boss setting the staff account's password (`PUT /api/admin/staff/:id`) needs no code.
   - Signing out always asks first: `components/SignOutDialog.jsx` ("Sign out, Aina?", says the cart will be emptied when it has items) from the top bar, the phone menu and the admin sidebar. Only "Sign in again" after an admin loading error signs out straight away.
 - **Live catalogue:**
@@ -152,7 +152,7 @@ There is no test framework configured.
 - **Admin area** (`/admin` → `src/pages/AdminPage.jsx`, modules in `src/admin/`):
   - `NAV` in `AdminPage` decides each role's sections:
     - Boss: Overview, Sales report, Complaints, Activity log, My account (with the staff account's password and lock). No Products or Orders: those are staff work.
-    - Boss "Do staff work" button: switches the sidebar to `NAV.bossAsStaff` (the worker menu without My account) in the same session; "Back to Admin 1" returns. `go(id)` switches menus when a link points at the other one. Workers have no way up.
+    - Boss "Do staff work" button: switches the sidebar to `NAV.bossAsStaff` (the worker menu without My account) in the same session; "Back to Boss section" returns. `go(id)` switches menus when a link points at the other one. Workers have no way up.
     - Worker: Today, Orders, Products & stock, Service bookings, My account. (No supplier purchase orders: deliveries are recorded with Restock.)
   - `useAdminStore(user, { token, onCatalogChange })` loads everything from the API (`fetchAdminData`). Actions are async API calls followed by a refresh, plus `onCatalogChange` (the shop's `reload`) when stock or prices change.
   - Notifications are derived from the data: new orders (boss), orders to pack (staff), plus a low-stock alert.

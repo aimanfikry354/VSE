@@ -159,7 +159,7 @@ const RESET_MINUTES = 30;
 const RESETS_PER_15_MIN = 3; // per account, so nobody can flood someone's inbox
 const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 const appUrl = () => (process.env.APP_URL || "http://localhost:5173").replace(/\/+$/, "");
-const roleName = (role) => (role === "boss" ? "Admin 1" : role === "worker" ? "staff" : "customer");
+const roleName = (role) => (role === "boss" ? "boss" : role === "worker" ? "staff" : "customer");
 
 // "aiman@gmail.com" → "ai***@gmail.com"
 function maskEmail(mail) {

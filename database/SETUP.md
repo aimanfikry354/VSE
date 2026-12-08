@@ -166,8 +166,8 @@ account decides where they go:
 
 | Role | Created by | Lands on |
 |---|---|---|
-| Boss (Admin 1) | `npm run create:boss` | Admin: overview, sales report, complaints, activity log, staff account controls |
-| Staff (Admin 2) | `npm run create:staff` (one shared account) | Admin: today's tasks, orders, products & stock |
+| Boss (Boss section) | `npm run create:boss` | Admin: overview, sales report, complaints, activity log, staff account controls |
+| Staff (Staff section) | `npm run create:staff` (one shared account) | Admin: today's tasks, orders, products & stock |
 | Customer | Themselves, **Sign In → Create Account** | My account: orders, details |
 
 Passwords are stored as scrypt hashes in the `users` table. Staff change their password under

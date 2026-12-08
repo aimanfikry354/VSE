@@ -1,4 +1,4 @@
-// Creates the boss account (Admin 1), or with --staff the shared staff account (Admin 2). Asks for the
+// Creates the boss account (Boss section), or with --staff the shared staff account (Staff section). Asks for the
 // details in the terminal; the password is hidden while you type it and stored as a scrypt hash plus an encrypted copy (for "show my password").
 // Run with: npm run create:boss  or  npm run create:staff   (the database must be running: npm run db:up)
 import "../server/env.js";

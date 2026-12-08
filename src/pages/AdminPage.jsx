@@ -1,6 +1,6 @@
 // Admin area for shop staff. There's no separate admin login: staff sign in on /account like
 // customers, and the account's role decides what they see here:
-//   Boss ("Admin 1") — overview, sales report, complaints, activity log, my account (incl. the
+//   Boss ("Boss section") — overview, sales report, complaints, activity log, my account (incl. the
 //                      shared staff account's password). "Do staff work" switches the boss to the staff menu in
 //                      the same session, so they can help in the shop without signing out. Staff can't switch up.
 //   Worker ("Staff") — today, orders, inventory, products, prices, service bookings. Day-to-day
@@ -193,7 +193,7 @@ function AdminDashboard({ user, token, logout }) {
           {isBoss && (
             <div style={{ borderTop: `1px solid ${T.line}`, marginTop: "0.75rem", paddingTop: "0.75rem" }}>
               <Button variant={staffMode ? "primary" : "secondary"} size="sm" icon={staffMode ? "arrowLeft" : "package"} full onClick={switchMode}>
-                {staffMode ? "Back to Admin 1" : "Do staff work"}
+                {staffMode ? "Back to Boss section" : "Do staff work"}
               </Button>
             </div>
           )}
@@ -229,9 +229,9 @@ function AdminDashboard({ user, token, logout }) {
           {staffMode && (
             <div style={{ marginBottom: "1rem" }}>
               <Callout icon="info">
-                You're doing staff work from your Admin 1 account — everything you do is logged under your name. Products, stock and prices are under Products & stock.{" "}
+                You're doing staff work from your boss account — everything you do is logged under your name. Products, stock and prices are under Products & stock.{" "}
                 <Button size="sm" variant="secondary" icon="arrowLeft" onClick={switchMode} style={{ marginLeft: 4 }}>
-                  Back to Admin 1
+                  Back to Boss section
                 </Button>
               </Callout>
             </div>

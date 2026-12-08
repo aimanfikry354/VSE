@@ -32,8 +32,8 @@ Customers can browse and buy equipment, book stringing or repair services, and t
 
 | Role | Shown as | Can do |
 |---|---|---|
-| Boss | Admin 1 | Overview dashboard, sales report (revenue, profit, best sellers), activity log (including every price change and who made it), control the staff account (set its password, lock or unlock it). **Do staff work** switches to the staff menu without signing out. |
-| Staff | Admin 2 · Staff | Daily tasks, pack and ship orders, a **Service bookings** page (price repairs from their photos or mark them not repairable, a workshop board to move jobs along in one click, change the pick-up day and time, add a note or extra charge, mark collected and paid, and a **Strings & grips** tab showing the string / grip stock per colour that customers choose from), and one **Products & stock** page (also where strings and grips are added and restocked, categories *Strings* and *Grips*, one option per colour): stock per option, restock, stock and price history, add (quick-add form; pick a brand or type a new one; up to 8 photos per product), duplicate, edit (including prices and photos) and remove products. Staff **cannot** see sales figures. |
+| Boss | Boss section | Overview dashboard, sales report (revenue, profit, best sellers), activity log (including every price change and who made it), control the staff account (set its password, lock or unlock it). **Do staff work** switches to the staff menu without signing out. |
+| Staff | Staff section | Daily tasks, pack and ship orders, a **Service bookings** page (price repairs from their photos or mark them not repairable, a workshop board to move jobs along in one click, change the pick-up day and time, add a note or extra charge, mark collected and paid, and a **Strings & grips** tab showing the string / grip stock per colour that customers choose from), and one **Products & stock** page (also where strings and grips are added and restocked, categories *Strings* and *Grips*, one option per colour): stock per option, restock, stock and price history, add (quick-add form; pick a brand or type a new one; up to 8 photos per product), duplicate, edit (including prices and photos) and remove products. Staff **cannot** see sales figures. |
 
 ## Tech stack
 
@@ -57,8 +57,8 @@ Customers can browse and buy equipment, book stringing or repair services, and t
 npm install            # install dependencies
 npm run setup:env      # create server/.env with random passwords (kept out of git)
 npm run db:up          # start MySQL 8 in Docker on port 3307 and build the tables
-npm run create:boss    # create the owner (Admin 1) account; you choose the email and password
-npm run create:staff   # create the shared staff (Admin 2) account
+npm run create:boss    # create the owner (Boss section) account; you choose the email and password
+npm run create:staff   # create the shared staff (Staff section) account
 npm run dev:all        # start the website and the API together
 ```
 
@@ -95,8 +95,8 @@ Each browser keeps its own sign-in, so you can be a customer on your phone and s
 | `npm run db:up` / `db:down` | Start or stop the database (data is kept) |
 | `npm run db:status` / `db:logs` | Database status and recent log lines |
 | `npm run db:reset` | **Deletes all data** and rebuilds an empty shop |
-| `npm run create:boss` | Create an owner (Admin 1) account |
-| `npm run create:staff` | Create the shared staff (Admin 2) account |
+| `npm run create:boss` | Create an owner (Boss section) account |
+| `npm run create:staff` | Create the shared staff (Staff section) account |
 | `npm run export:catalog` | Regenerate `database/schema.sql` and `seed.sql` |
 
 ## Project structure
