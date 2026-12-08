@@ -51,6 +51,7 @@ export default function AccountPage() {
     password: "",
     password_confirmation: "",
     contact_number: "",
+    preferred_name: "",
   });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -77,7 +78,7 @@ export default function AccountPage() {
       let account;
       if (isRegister) {
         // UC-1 Alternative Flow A.1: Register New Account
-        account = await register({ name: form.name, email: form.email, phone: form.contact_number, password: form.password });
+        account = await register({ name: form.name, preferredName: form.preferred_name, email: form.email, phone: form.contact_number, password: form.password });
       } else {
         // UC-1 Normal Flow: Verify the user — the account's role decides where they go
         account = await login(form.email, form.password);
@@ -215,10 +216,23 @@ export default function AccountPage() {
                     label="Full name"
                     icon="user"
                     required
-                    placeholder="Enter your name"
+                    placeholder="e.g. Muhammad Ali bin Ahmad"
                     autoComplete="name"
                     value={form.name}
                     onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  />
+                )}
+
+                {isRegister && (
+                  <Field
+                    label="What should we call you? (optional)"
+                    icon="user"
+                    placeholder={form.name.trim() ? `e.g. ${form.name.trim().split(" ")[0]}` : "e.g. Ali"}
+                    autoComplete="nickname"
+                    maxLength={50}
+                    hint="Used to greet you around the site. Leave empty to use your first name."
+                    value={form.preferred_name}
+                    onChange={(e) => setForm({ ...form, preferred_name: e.target.value })}
                   />
                 )}
 

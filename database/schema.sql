@@ -22,6 +22,7 @@ SET FOREIGN_KEY_CHECKS = 1;
 CREATE TABLE users (
   id             INT AUTO_INCREMENT PRIMARY KEY,
   name           VARCHAR(100) NOT NULL,
+  preferred_name VARCHAR(50) NULL,            -- what to call them ("Ali"); greetings fall back to the first word of name
   email          VARCHAR(150) NOT NULL UNIQUE,
   phone          VARCHAR(30),
   password_hash  VARCHAR(255) NOT NULL,
@@ -30,6 +31,7 @@ CREATE TABLE users (
   address        VARCHAR(500),                -- default delivery address (customers), from user_addresses, in one line
   points         INT NOT NULL DEFAULT 0,      -- customer's points balance (history in point_transactions)
   avatar_url     VARCHAR(255) NULL,           -- profile photo, /uploads/avatars/<random>.jpg
+  cover_url      VARCHAR(255) NULL,           -- background picture behind the profile photo, /uploads/covers/<random>.jpg
   google_id      VARCHAR(64) NULL UNIQUE,     -- "Continue with Google" (customers): the Google account id
   is_active      TINYINT(1) NOT NULL DEFAULT 1,
   created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

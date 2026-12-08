@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { T, cardStyle, eyebrowStyle } from "../theme";
 import { Button, Modal } from "../components/ui";
-import { useAuth } from "../auth/AuthContext";
+import { callName, useAuth } from "../auth/AuthContext";
 import { DAILY_LOGIN_POINTS, MAX_REVIEW_POINTS, POINT_VALUE_RM, REVIEW_POINTS } from "../constants";
 import { claimDailyPoint, pointsValue } from "./pointsApi";
 
@@ -73,7 +73,7 @@ export function HomePoints() {
   }, [customer, token]);
 
   if (!customer || !state) return null;
-  const first = user.name.split(" ")[0];
+  const first = callName(user);
 
   return (
     <section style={{ maxWidth: 1100, margin: "0 auto", padding: "1.75rem 1.5rem 0" }}>

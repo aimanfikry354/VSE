@@ -9,6 +9,11 @@ export function useAuth() {
   return useContext(AuthContext);
 }
 
+// What to call someone in greetings: their preferred name, else the first word of their full name
+export function callName(user) {
+  return user?.preferredName?.trim() || user?.name?.split(" ")[0] || "";
+}
+
 export function isStaff(user) {
   return user?.role === "worker" || user?.role === "boss";
 }

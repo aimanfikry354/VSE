@@ -5,13 +5,15 @@
 //   GET  /api/auth/google/config   { clientId } for the "Continue with Google" button (null when not set up)
 //   POST /api/auth/google     { credential } (Google ID token) → signs in or creates a customer account
 //   GET  /api/auth/me         current account
-//   PUT  /api/auth/me         update name / phone (delivery addresses: routes/addresses.js)
+//   PUT  /api/auth/me         update name / phone / preferredName (delivery addresses: routes/addresses.js)
 //   POST /api/auth/password/code   email a 6-digit code to change the password (needs the current password)
 //   POST /api/auth/password   change own password: current password + new password + the emailed code
 //   POST /api/auth/email/code { newEmail } → a 6-digit code to the CURRENT email (permission to change it)
 //   POST /api/auth/email      { newEmail, code } → the email changes; old and new address are told
 //   POST /api/auth/me/photo   upload a profile photo (multipart field "photo", JPG/PNG/WebP up to 2 MB)
 //   DELETE /api/auth/me/photo remove it
+//   POST /api/auth/me/cover   background picture behind the profile photo (multipart field "cover", JPG/PNG/WebP up to 5 MB)
+//   DELETE /api/auth/me/cover remove it
 //   POST /api/auth/forgot     email a "reset your password" link (any role; same answer whether the email exists)
 //   GET  /api/auth/reset?token=   is this reset link still valid? (shows which account, partly hidden)
 //   POST /api/auth/reset      set a new password with the link's token
@@ -30,10 +32,21 @@ import { googleAccount, googleClientId, verifyGoogleToken } from "../lib/google.
 
 const router = Router();
 
-const PROFILE_COLUMNS = "id, name, email, phone, role, title, address, avatar_url AS avatar";
+const PROFILE_COLUMNS = "id, name, preferred_name AS preferredName, email, phone, role, title, address, avatar_url AS avatar, cover_url AS cover";
 
 function session(user) {
-  const profile = { id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role, title: user.title, address: user.address, avatar: user.avatar ?? null };
+  const profile = {
+    id: user.id,
+    name: user.name,
+    preferredName: user.preferredName ?? null,
+    email: user.email,
+    phone: user.phone,
+    role: user.role,
+    title: user.title,
+    address: user.address,
+    avatar: user.avatar ?? null,
+    cover: user.cover ?? null,
+  };
   return { token: createToken(profile), user: profile };
 }
 
@@ -55,20 +68,39 @@ function removeAvatarFile(url) {
   if (url && url.startsWith("/uploads/avatars/")) unlink(join(avatarDir, basename(url)), () => {});
 }
 
+// Profile background pictures (behind the profile photo): server/uploads/covers/, random names, up to 5 MB
+const coverDir = fileURLToPath(new URL("../uploads/covers/", import.meta.url));
+mkdirSync(coverDir, { recursive: true });
+const coverUpload = multer({
+  storage: multer.diskStorage({
+    destination: coverDir,
+    filename: (req, file, cb) => cb(null, `${randomBytes(12).toString("hex")}${AVATAR_TYPES[file.mimetype]}`),
+  }),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => (AVATAR_TYPES[file.mimetype] ? cb(null, true) : cb(new HttpError(400, "Choose a JPG, PNG or WebP picture."))),
+});
+function removeCoverFile(url) {
+  if (url && url.startsWith("/uploads/covers/")) unlink(join(coverDir, basename(url)), () => {});
+}
+
+// What to call someone: optional, at most 50 characters; empty means "use the first word of the full name"
+const preferredName = (value) => text(value, "Preferred name", { max: 50, optional: true }) || null;
+
 router.post(
   "/register",
   route(async (req, res) => {
     const name = text(req.body.name, "Name", { max: 100 });
     const mail = email(req.body.email);
     const phone = text(req.body.phone, "Phone number", { max: 30, optional: true });
+    const called = preferredName(req.body.preferredName);
     const password = newPassword(req.body.password);
 
     const [[exists]] = await pool.query("SELECT id FROM users WHERE email = ?", [mail]);
     if (exists) throw new HttpError(409, "An account with this email already exists. Try signing in.");
 
     const [result] = await pool.query(
-      "INSERT INTO users (name, email, phone, password_hash, role, last_login_at) VALUES (?, ?, ?, ?, 'customer', NOW())",
-      [name, mail, phone, hashPassword(password)]
+      "INSERT INTO users (name, preferred_name, email, phone, password_hash, role, last_login_at) VALUES (?, ?, ?, ?, ?, 'customer', NOW())",
+      [name, called, mail, phone, hashPassword(password)]
     );
     const [[user]] = await pool.query(`SELECT ${PROFILE_COLUMNS} FROM users WHERE id = ?`, [result.insertId]);
     res.status(201).json(session(user));
@@ -230,7 +262,11 @@ router.put(
   route(async (req, res) => {
     const name = text(req.body.name, "Name", { max: 100 });
     const phone = text(req.body.phone, "Phone number", { max: 30, optional: true });
-    await pool.query("UPDATE users SET name = ?, phone = ? WHERE id = ?", [name, phone, req.user.id]);
+    if ("preferredName" in req.body) {
+      await pool.query("UPDATE users SET name = ?, phone = ?, preferred_name = ? WHERE id = ?", [name, phone, preferredName(req.body.preferredName), req.user.id]);
+    } else {
+      await pool.query("UPDATE users SET name = ?, phone = ? WHERE id = ?", [name, phone, req.user.id]);
+    }
     const [[user]] = await pool.query(`SELECT ${PROFILE_COLUMNS} FROM users WHERE id = ?`, [req.user.id]);
     res.json({ user });
   })
@@ -257,6 +293,32 @@ router.delete(
     const [[old]] = await pool.query("SELECT avatar_url FROM users WHERE id = ?", [req.user.id]);
     await pool.query("UPDATE users SET avatar_url = NULL WHERE id = ?", [req.user.id]);
     removeAvatarFile(old?.avatar_url);
+    const [[user]] = await pool.query(`SELECT ${PROFILE_COLUMNS} FROM users WHERE id = ?`, [req.user.id]);
+    res.json({ user });
+  })
+);
+
+router.post(
+  "/me/cover",
+  requireAuth,
+  coverUpload.single("cover"),
+  route(async (req, res) => {
+    if (!req.file) throw new HttpError(400, "Choose a picture to upload.");
+    const [[old]] = await pool.query("SELECT cover_url FROM users WHERE id = ?", [req.user.id]);
+    await pool.query("UPDATE users SET cover_url = ? WHERE id = ?", [`/uploads/covers/${req.file.filename}`, req.user.id]);
+    removeCoverFile(old?.cover_url);
+    const [[user]] = await pool.query(`SELECT ${PROFILE_COLUMNS} FROM users WHERE id = ?`, [req.user.id]);
+    res.json({ user });
+  })
+);
+
+router.delete(
+  "/me/cover",
+  requireAuth,
+  route(async (req, res) => {
+    const [[old]] = await pool.query("SELECT cover_url FROM users WHERE id = ?", [req.user.id]);
+    await pool.query("UPDATE users SET cover_url = NULL WHERE id = ?", [req.user.id]);
+    removeCoverFile(old?.cover_url);
     const [[user]] = await pool.query(`SELECT ${PROFILE_COLUMNS} FROM users WHERE id = ?`, [req.user.id]);
     res.json({ user });
   })

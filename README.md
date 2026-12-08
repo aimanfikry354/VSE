@@ -12,7 +12,7 @@ Customers can browse and buy equipment, book stringing or repair services, and t
 - **Homepage** in a sports-brand style: a full-width slider of featured rackets (with the shop slide first), Browse by sport, Shop by category, "New badminton" / "New tennis" feature blocks, Best sellers and New arrivals, a Stringing & repairs band and a Racket finder banner. It fills itself from the shop's products and only uses product photos with a plain white background. The **top bar** (a dark info strip with the opening hours, then uppercase links), the **footer** (dark, with a *Book stringing* call to action) and the **sign-in page** (a dark panel with a racket from the shop next to the form) use the same style.
 - Follow each order: when the shop ships it, the customer gets the **courier and tracking number** (bell + email). Press **Order received** when it arrives (or after collecting a pickup order), then **review each product** with stars, text, photos and a video. Reviews show on the product page.
 - **Points** (1 point = RM 0.10 off a shop order): +1 for the first visit each day (a pop-up on the homepage), and per product review text +1, at least 2 photos +3, a video +5 (up to 9). The balance shows on the homepage; at checkout **Use my points** lowers the total, or pays for the whole order with no card. Cancelled orders give the points back.
-- Create an account (with a show/hide button on every password box; signing out asks "Sign out?" first, and warns that the cart will be emptied), add a profile photo, track orders, edit account details and keep up to 5 delivery addresses (entered step by step: street, area, postcode, city, state, country), then pick one at checkout.
+- Create an account (with a show/hide button on every password box; signing out asks "Sign out?" first, and warns that the cart will be emptied), give a preferred name ("What should we call you?", used in every greeting), add a profile photo and a background picture behind it, track orders, edit account details and keep up to 5 delivery addresses (entered step by step: street, area, postcode, city, state, country), then pick one at checkout.
 - **Changing your password** (customers in My account, staff in the admin) needs your current password and a **6-digit code emailed to you** (works once, for 10 minutes, 5 tries), and you get a "password changed" email afterwards.
 - **My account** shows each detail (photo, name, email, phone, password) with an **Edit** button. **Changing your email** needs permission from your current email: a 6-digit code is sent there (works once, for 10 minutes, only for the new address you typed); afterwards both the old and the new address get a notice.
 - **Light and dark mode** for the whole site: the sun / moon button in the top bar, or **My account → Appearance**. The choice is remembered on that device.
@@ -118,11 +118,11 @@ server/
   index.js       Express app
   routes/        catalog, auth, addresses, orders, payments (Stripe), points, reviews, bookings, notifications, admin
   lib/           passwords, tokens, validation, email, product / order / booking loaders
-  uploads/       product, booking and profile photos (not in git)
+  uploads/       product, booking, profile and background photos (not in git)
 database/
   schema.sql     all tables (generated, don't edit by hand)
   seed.sql       brands, categories and suppliers
-  migrations/    SQL to bring an older database up to date (002-bookings.sql … 022-stringing-grips.sql)
+  migrations/    SQL to bring an older database up to date (002-bookings.sql … 023-preferred-name-cover.sql)
   SETUP.md       database setup guide
 scripts/         create-env, create-boss (also creates the staff account), export-catalog
 docker-compose.yml   the MySQL 8 container

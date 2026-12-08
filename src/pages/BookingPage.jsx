@@ -13,7 +13,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { useAuth } from "../auth/AuthContext";
+import { callName, useAuth } from "../auth/AuthContext";
 import { clearDraft, loadDraftPhotos, readDraft, saveDraft, saveDraftPhotos } from "../bookingDraft";
 import { EMPTY_SCHEDULE, pickupSummary, scheduleFee, scheduleFields, scheduleReady } from "../bookingSchedule";
 import { MAX_FRAME_CRACKS, MAX_REPAIR_PHOTOS, SERVICES, SLOT_CAPACITY, isRepairService, racketRepairIssue } from "../constants";
@@ -744,7 +744,7 @@ export default function BookingPage() {
         {/* Back from signing in: say the form is as they left it */}
         {restored && isLoggedIn && (
           <div className="bk-fade" style={{ marginBottom: "1.25rem" }}>
-            <Callout tone="success" icon="check" title={`Welcome back, ${user.name.split(" ")[0]}`}>
+            <Callout tone="success" icon="check" title={`Welcome back, ${callName(user)}`}>
               {isRepair
                 ? restoringPhotos
                   ? "Bringing back your photos…"

@@ -5,7 +5,7 @@ import { T } from "../theme";
 import Icon from "./Icon";
 import { Avatar, Logo } from "./ui";
 import { useShop } from "../shop/ShopContext";
-import { isStaff, useAuth } from "../auth/AuthContext";
+import { callName, isStaff, useAuth } from "../auth/AuthContext";
 import NotificationBell from "./NotificationBell";
 import ThemeToggle from "./ThemeToggle";
 import SignOutDialog from "./SignOutDialog";
@@ -13,10 +13,6 @@ import { useNotifications } from "./useNotifications";
 
 // Sports-brand top bar (matches the homepage): a thin dark info strip that scrolls away, then a sticky
 // white bar with uppercase links (the current page underlined) and square icon buttons.
-
-function firstName(name) {
-  return name.split(" ")[0];
-}
 
 // Also highlights "Products" on /products/:sku
 function isActive(pathname, path) {
@@ -148,7 +144,7 @@ export default function NavBar() {
                 ) : (
                   <Link to="/profile" className="ui-nav-action" title={`Signed in as ${user.name}`} style={{ ...actionLink, paddingLeft: 6 }}>
                     <Avatar user={user} size={26} />
-                    {firstName(user.name)}
+                    {callName(user)}
                   </Link>
                 )}
                 <button type="button" className="ui-btn ui-btn-secondary" onClick={signOut} aria-label="Sign out" title="Sign out" style={iconButton}>
@@ -218,7 +214,7 @@ export default function NavBar() {
             </div>
           </div>
         )}
-        {askSignOut && <SignOutDialog name={user?.name?.split(" ")[0]} cartCount={staff ? 0 : cartCount} onConfirm={confirmSignOut} onCancel={() => setAskSignOut(false)} />}
+        {askSignOut && <SignOutDialog name={callName(user)} cartCount={staff ? 0 : cartCount} onConfirm={confirmSignOut} onCancel={() => setAskSignOut(false)} />}
       </nav>
     </>
   );

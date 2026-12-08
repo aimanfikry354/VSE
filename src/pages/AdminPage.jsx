@@ -11,7 +11,7 @@ import { Navigate, useNavigate } from "react-router-dom";
 import { T, cardStyle } from "../theme";
 import Icon from "../components/Icon";
 import { Avatar, Button, Callout } from "../components/ui";
-import { isStaff, useAuth } from "../auth/AuthContext";
+import { callName, isStaff, useAuth } from "../auth/AuthContext";
 import { useCatalog } from "../data/CatalogContext";
 import { useAdminStore } from "../admin/useAdminStore";
 import { TODAY } from "../admin/adminData";
@@ -256,7 +256,7 @@ function AdminDashboard({ user, token, logout }) {
         </div>
       </div>
       <style>{ADMIN_CSS}</style>
-      {askSignOut && <SignOutDialog name={user.name.split(" ")[0]} onConfirm={confirmSignOut} onCancel={() => setAskSignOut(false)} />}
+      {askSignOut && <SignOutDialog name={callName(user)} onConfirm={confirmSignOut} onCancel={() => setAskSignOut(false)} />}
     </div>
   );
 }

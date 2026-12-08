@@ -11,7 +11,7 @@ import { ThemeSwitch } from "../components/ThemeToggle";
 import { useThemeMode } from "../themeMode";
 import { api } from "../api";
 import ProfilePhoto from "../components/ProfilePhoto";
-import { isStaff, useAuth } from "../auth/AuthContext";
+import { callName, isStaff, useAuth } from "../auth/AuthContext";
 import { BookingStatus, OrderStatus } from "../admin/AdminUI";
 import { ORDER_FLOWS } from "../admin/adminData";
 import {
@@ -67,18 +67,30 @@ export default function ProfilePage() {
   return (
     <div className="pf-root">
       {/* Header band (sports-brand look, like the homepage hero) */}
-      <section style={{ background: T.night, color: "#fff" }}>
-        <div className="pf-head" style={{ ...pfWrap, display: "flex", alignItems: "center", gap: 22, padding: "2.5rem 1.5rem 2.25rem" }}>
-          <span style={{ borderRadius: "50%", boxShadow: "0 0 0 3px rgba(255,255,255,0.18)", flexShrink: 0 }}>
-            <Avatar user={user} size={76} />
+      {/* The background picture (user.cover) sits behind the profile photo, darkened so the text stays readable */}
+      <section
+        className="pf-cover"
+        style={{
+          position: "relative",
+          color: "#fff",
+          backgroundColor: T.night,
+          backgroundImage: user.cover ? `linear-gradient(90deg, rgba(9,16,20,0.82) 0%, rgba(9,16,20,0.45) 60%, rgba(9,16,20,0.25) 100%), url("${user.cover}")` : "none",
+          backgroundSize: "cover",
+          backgroundPosition: "center",
+        }}
+      >
+        <div className="pf-head" style={{ ...pfWrap, display: "flex", alignItems: "center", gap: 22, padding: user.cover ? "4.5rem 1.5rem 2.25rem" : "2.5rem 1.5rem 2.25rem", flexWrap: "wrap" }}>
+          <span style={{ borderRadius: "50%", boxShadow: "0 0 0 3px rgba(255,255,255,0.35)", flexShrink: 0 }}>
+            <Avatar user={user} size={84} />
           </span>
-          <div style={{ minWidth: 0 }}>
-            <p style={{ ...pfEyebrow, color: "rgba(255,255,255,0.62)" }}>My account</p>
-            <h1 style={{ fontSize: "clamp(26px, 4vw, 40px)", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.01em", lineHeight: 1.05, margin: "8px 0 6px", overflowWrap: "anywhere" }}>
-              Hi, {user.name.split(" ")[0]}
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <p style={{ ...pfEyebrow, color: "rgba(255,255,255,0.7)" }}>My account</p>
+            <h1 style={{ fontSize: "clamp(26px, 4vw, 40px)", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.01em", lineHeight: 1.05, margin: "8px 0 6px", overflowWrap: "anywhere", textShadow: user.cover ? "0 2px 12px rgba(0,0,0,0.35)" : "none" }}>
+              Hi, {callName(user)}
             </h1>
-            <p style={{ margin: 0, fontSize: 14, color: "rgba(255,255,255,0.72)", overflowWrap: "anywhere" }}>{user.email}</p>
+            <p style={{ margin: 0, fontSize: 14, color: "rgba(255,255,255,0.8)", overflowWrap: "anywhere" }}>{user.email}</p>
           </div>
+          <CoverControls />
         </div>
       </section>
 
@@ -126,8 +138,10 @@ export default function ProfilePage() {
         {tab === "history" && <HistoryTab token={token} highlight={searchParams.get("booking")} />}
         {tab === "recommendations" && <RecommendationsTab />}
       </div>
-      <style>{`.pf-tab[aria-selected="false"]:hover { color: ${T.ink} !important; box-shadow: inset 0 -3px 0 ${T.lineStrong} !important; }
-@media (max-width: 560px) { .pf-head { gap: 14px !important; padding-top: 1.75rem !important; padding-bottom: 1.5rem !important; } .pf-tab { padding: 16px 10px !important; } }`}</style>
+      <style>{`.pf-cover-btn:hover { background: rgba(255,255,255,0.16) !important; border-color: #fff !important; }
+.pf-cover-btn:focus-within { outline: 2px solid #fff; outline-offset: 2px; }
+.pf-tab[aria-selected="false"]:hover { color: ${T.ink} !important; box-shadow: inset 0 -3px 0 ${T.lineStrong} !important; }
+@media (max-width: 560px) { .pf-cover-actions { margin-left: 0 !important; align-items: flex-start !important; width: 100%; } .pf-head { gap: 14px !important; padding-top: 1.75rem !important; padding-bottom: 1.5rem !important; } .pf-tab { padding: 16px 10px !important; } }`}</style>
     </div>
   );
 }
@@ -1090,27 +1104,23 @@ function DetailsTab() {
   };
 
   async function saveProfile(changes) {
-    const { user: updated } = await api.put("/auth/me", { name: user.name, phone: user.phone || "", ...changes }, { token });
+    const { user: updated } = await api.put("/auth/me", { name: user.name, phone: user.phone || "", preferredName: user.preferredName || "", ...changes }, { token });
     setUser(updated);
   }
 
   const rows = [
     {
       id: "name",
-      label: "Full name",
+      label: "Name",
       icon: "user",
       value: user.name,
+      note: user.preferredName ? `We call you “${user.preferredName}”.` : `We call you “${callName(user)}” (your first name). Add the name you like to be called.`,
       form: (
-        <TextEdit
-          label="Full name"
-          icon="user"
-          initial={user.name}
-          autoComplete="name"
+        <NameEdit
           onCancel={close}
-          onSave={async (v) => {
-            if (!v.trim()) throw new Error("Enter your name.");
-            await saveProfile({ name: v.trim() });
-            done("name", "Your name was saved.");
+          onSave={async (name, called) => {
+            await saveProfile({ name, preferredName: called });
+            done("name", `Saved. We'll call you “${called || name.split(" ")[0]}”.`);
           }}
         />
       ),
@@ -1245,7 +1255,144 @@ function RowLabel({ icon, label }) {
   );
 }
 
-// One text value (name, phone): field + Save / Cancel
+// Full name (official, for orders and bookings) + the name they like to be called (greetings), optional
+function NameEdit({ onSave, onCancel }) {
+  const { user } = useAuth();
+  const [full, setFull] = useState(user.name);
+  const [called, setCalled] = useState(user.preferredName || "");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const first = full.trim().split(" ")[0];
+
+  async function submit(e) {
+    e.preventDefault();
+    setError("");
+    if (!full.trim()) return setError("Enter your full name.");
+    setBusy(true);
+    try {
+      await onSave(full.trim().replace(/\s+/g, " "), called.trim());
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} style={{ display: "grid", gap: 12, maxWidth: 460 }}>
+      {error && <Callout tone="danger" icon="alert">{error}</Callout>}
+      <Field
+        label="Full name"
+        icon="user"
+        autoFocus
+        autoComplete="name"
+        maxLength={100}
+        hint="As on your IC or passport. Used on orders, bookings and receipts."
+        value={full}
+        onChange={(e) => setFull(e.target.value)}
+      />
+      <Field
+        label="What should we call you? (optional)"
+        icon="user"
+        autoComplete="nickname"
+        maxLength={50}
+        placeholder={first ? `e.g. ${first}` : "e.g. Ali"}
+        hint={`Used to greet you around the site. Leave empty to use “${first || "your first name"}”.`}
+        value={called}
+        onChange={(e) => setCalled(e.target.value)}
+      />
+      <EditActions busy={busy} label="Save" busyLabel="Saving…" onCancel={onCancel} />
+    </form>
+  );
+}
+
+const COVER_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const COVER_MAX_MB = 5;
+
+// Change / remove the background picture behind the profile photo (POST / DELETE /api/auth/me/cover)
+function CoverControls() {
+  const { user, token, setUser } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function upload(file) {
+    if (!file) return;
+    setError("");
+    if (!COVER_TYPES.includes(file.type)) return setError("Choose a JPG, PNG or WebP picture.");
+    if (file.size > COVER_MAX_MB * 1024 * 1024) return setError(`The picture must be ${COVER_MAX_MB} MB or smaller.`);
+    const form = new FormData();
+    form.append("cover", file);
+    setBusy(true);
+    try {
+      setUser((await api.upload("/auth/me/cover", form, { token })).user);
+    } catch (err) {
+      setError(err.message);
+    }
+    setBusy(false);
+  }
+
+  async function remove() {
+    setError("");
+    setBusy(true);
+    try {
+      setUser((await api.del("/auth/me/cover", { token })).user);
+    } catch (err) {
+      setError(err.message);
+    }
+    setBusy(false);
+  }
+
+  return (
+    <div className="pf-cover-actions" style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8, marginLeft: "auto", alignSelf: "flex-end" }}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+        <label className="pf-cover-btn" style={{ ...coverButton, cursor: busy ? "wait" : "pointer", opacity: busy ? 0.7 : 1 }}>
+          <Icon name="camera" size={16} />
+          {busy ? "Saving…" : user.cover ? "Change background" : "Add background"}
+          <input
+            type="file"
+            accept={COVER_TYPES.join(",")}
+            disabled={busy}
+            onChange={(e) => {
+              upload(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+            style={{ position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none" }}
+          />
+        </label>
+        {user.cover && (
+          <button type="button" className="pf-cover-btn" onClick={remove} disabled={busy} aria-label="Remove background picture" title="Remove background picture" style={{ ...coverButton, padding: "0 12px" }}>
+            <Icon name="trash" size={16} />
+          </button>
+        )}
+      </div>
+      {error && (
+        <p role="alert" style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "#fff", background: "rgba(185, 28, 28, 0.9)", padding: "4px 8px", borderRadius: 2 }}>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+const coverButton = {
+  position: "relative",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 8,
+  minHeight: 38,
+  padding: "0 14px",
+  border: "1.5px solid rgba(255,255,255,0.7)",
+  borderRadius: 2,
+  background: "rgba(9,16,20,0.35)",
+  color: "#fff",
+  fontSize: 12,
+  fontWeight: 700,
+  letterSpacing: "0.12em",
+  textTransform: "uppercase",
+  cursor: "pointer",
+  backdropFilter: "blur(4px)",
+};
+
+// One text value (phone): field + Save / Cancel
 function TextEdit({ label, initial, onSave, onCancel, ...fieldProps }) {
   const [value, setValue] = useState(initial);
   const [error, setError] = useState("");
