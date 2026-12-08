@@ -152,7 +152,7 @@ There is no test framework configured.
 - **Admin area** (`/admin` → `src/pages/AdminPage.jsx`, modules in `src/admin/`):
   - `NAV` in `AdminPage` decides each role's sections:
     - Boss: Overview, Sales report, Complaints, Activity log, My account (with the staff account's password and lock). No Products or Orders: those are staff work.
-    - Boss "Do staff work" button: switches the sidebar to `NAV.bossAsStaff` (the worker menu without My account) in the same session; "Back to Boss section" returns. `go(id)` switches menus when a link points at the other one. Workers have no way up.
+    - Boss "Do staff work" button: switches the sidebar to `NAV.bossAsStaff` (the worker menu without My account) in the same session, and the badge shows "Staff section"; "Back to Boss section" returns. `go(id)` switches menus when a link points at the other one. Workers have no way up.
     - Worker: Today, Orders, Products & stock, Service bookings, My account. (No supplier purchase orders: deliveries are recorded with Restock.)
   - `useAdminStore(user, { token, onCatalogChange })` loads everything from the API (`fetchAdminData`). Actions are async API calls followed by a refresh, plus `onCatalogChange` (the shop's `reload`) when stock or prices change.
   - Notifications are derived from the data: new orders (boss), orders to pack (staff), plus a low-stock alert.

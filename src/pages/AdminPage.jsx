@@ -130,7 +130,7 @@ function AdminDashboard({ user, token, logout }) {
             <div style={{ minWidth: 0 }}>
               <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: T.ink }}>{user.name}</p>
               <div style={{ marginTop: 3 }}>
-                <RoleBadge role={user.role} />
+                <RoleBadge role={staffMode ? "worker" : user.role} />
               </div>
               {staffMode && <p style={{ margin: "4px 0 0", fontSize: 12, color: T.muted }}>Doing staff work</p>}
             </div>
