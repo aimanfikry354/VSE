@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { SERVICES } from "../constants";
 import { T } from "../theme";
 import Icon from "../components/Icon";
 import { useCatalog } from "../data/CatalogContext";
@@ -16,12 +15,6 @@ import { useCleanPhotos } from "../shop/cleanPhotos";
 const SLIDE_MS = 6500;
 const PANEL = T.panel; // light grey-blue panel behind product photos (photos are blended onto it)
 const DARK = T.night; // hero / band background, a deeper shade of the brand colour
-
-const HOW_IT_WORKS = [
-  { title: "Choose a service", desc: "Stringing or repair. Pick your string and tension online." },
-  { title: "Pick a slot", desc: "A drop-off day and time that suits you, Monday to Saturday." },
-  { title: "Drop off & collect", desc: "Bring your racket with your booking code. We handle the rest." },
-];
 
 function Shot({ url, className = "hm-tile-img", style }) {
   if (!url) return null;
@@ -92,8 +85,6 @@ export default function HomePage() {
           {LATEST.length > 0 && <ProductGrid eyebrow="In the shop" title="Latest products" products={LATEST} />}
         </section>
       )}
-
-      <ServicesBand />
 
       <RacketFinder product={badmintonRackets[1] || badmintonRackets[0]} photo={photo} />
 
@@ -313,57 +304,6 @@ function ProductGrid({ eyebrow: label, title, products }) {
   );
 }
 
-// ── Services: dark full-width band ──
-function ServicesBand() {
-  return (
-    <section style={{ background: DARK, color: "#fff" }}>
-      <div className="hm-feature" style={{ ...wrap, display: "grid", gridTemplateColumns: "minmax(0, 0.9fr) minmax(0, 1.1fr)", gap: "3rem", padding: "4.5rem 1.5rem" }}>
-        <div>
-          <p style={{ ...eyebrow, color: "rgba(255,255,255,0.65)" }}>Workshop</p>
-          <h2 style={{ fontSize: "clamp(28px, 3.6vw, 42px)", fontWeight: 800, textTransform: "uppercase", lineHeight: 1.05, margin: "10px 0 16px" }}>Stringing & repairs</h2>
-          <p style={{ fontSize: 16, lineHeight: 1.7, color: "rgba(255,255,255,0.75)", margin: "0 0 2rem" }}>
-            Book a drop-off hour online, choose your string and tension, and pay when you book. Repairs are priced from your photos first.
-          </p>
-          <ol style={{ listStyle: "none", padding: 0, margin: "0 0 2rem", display: "grid", gap: 14 }}>
-            {HOW_IT_WORKS.map((s, i) => (
-              <li key={s.title} style={{ display: "flex", gap: 14 }}>
-                <span style={{ fontSize: 13, fontWeight: 800, color: "rgba(255,255,255,0.5)", minWidth: 22, paddingTop: 2 }}>0{i + 1}</span>
-                <span>
-                  <strong style={{ display: "block", fontSize: 14, textTransform: "uppercase", letterSpacing: "0.06em" }}>{s.title}</strong>
-                  <span style={{ fontSize: 14, color: "rgba(255,255,255,0.7)" }}>{s.desc}</span>
-                </span>
-              </li>
-            ))}
-          </ol>
-          <Link to="/booking" className="hm-btn-light" style={lightButton}>
-            Book a service
-          </Link>
-        </div>
-        <div style={{ display: "grid", gap: 1, background: "rgba(255,255,255,0.12)", alignSelf: "start" }}>
-          {SERVICES.map((s) => (
-            <Link key={s.id} to={`/booking?service=${s.id}`} className="hm-service-row" style={{ display: "flex", alignItems: "center", gap: 16, padding: "1.25rem 1.25rem", background: DARK, color: "#fff", textDecoration: "none" }}>
-              <Icon name={s.icon} size={26} style={{ color: "rgba(255,255,255,0.8)", flexShrink: 0 }} />
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <strong style={{ display: "block", fontSize: 15, letterSpacing: "0.02em" }}>{s.label}</strong>
-                <span style={{ fontSize: 13, color: "rgba(255,255,255,0.65)" }}>
-                  {s.desc}
-                  {s.duration && ` · takes ${s.duration}`}
-                </span>
-              </span>
-              <span style={{ fontSize: 15, fontWeight: 700, whiteSpace: "nowrap" }}>
-                <span style={{ fontWeight: 500, fontSize: 12, color: "rgba(255,255,255,0.6)" }}>from </span>RM {s.fee.toFixed(0)}
-              </span>
-              <span className="hm-row-arrow" style={{ display: "inline-flex", color: "rgba(255,255,255,0.5)" }}>
-                <Icon name="chevronRight" size={18} />
-              </span>
-            </Link>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
 // ── Racket finder: closing banner to the quiz ──
 function RacketFinder({ product: p, photo }) {
   return (
@@ -453,10 +393,6 @@ const HOME_CSS = `
   .hm-btn-outline:hover { background: #fff !important; color: ${DARK} !important; border-color: #fff !important; }
   .hm-btn-dark:hover { background: ${T.brandHover} !important; border-color: ${T.brandHover} !important; }
   .hm-hero-arrow:hover { background: rgba(255,255,255,0.12) !important; border-color: #fff !important; }
-  .hm-service-row { transition: background .15s ease; }
-  .hm-service-row:hover { background: ${T.nightHover} !important; }
-  .hm-service-row:hover .hm-row-arrow { transform: translateX(3px); color: #fff !important; }
-  .hm-row-arrow { transition: transform .15s ease; }
 
   .hm-tile-img, .hm-slide-img { transition: transform .5s ease; }
   .hm-tile:hover .hm-tile-img { transform: scale(1.05); }
