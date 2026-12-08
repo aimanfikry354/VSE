@@ -403,6 +403,10 @@ function NotificationItem({ icon, tone, text, meta, unread, onClick }) {
 
 // Hover states and responsive rules (inline styles can't express these)
 const ADMIN_CSS = `
+  .ad-decide-card { transition: box-shadow .15s ease, transform .15s ease; }
+  .ad-decide-card:hover { box-shadow: 0 6px 18px rgba(15, 23, 42, 0.1); transform: translateY(-1px); }
+  .ad-decide-card:focus-visible { outline: 3px solid ${T.brandRing}; outline-offset: 2px; }
+  @media (max-width: 400px) { .ad-decide { grid-template-columns: 1fr !important; } }
   .ad-row:hover > td { background: ${T.subtle}; }
   .ad-nav-item:not([aria-current="page"]):hover { background: ${T.subtle} !important; color: ${T.ink} !important; }
   .ad-demo:hover, .ad-notif:hover { background: ${T.subtle} !important; }

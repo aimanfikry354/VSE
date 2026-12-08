@@ -5,7 +5,7 @@
 // Jobs then move Booked → Received → In progress → Ready → Collected, one click at a time; every change is saved
 // with who/when/note and the customer gets a notification (website bell + email). See server/lib/bookings.js.
 import { useState } from "react";
-import { T, eyebrowStyle } from "../theme";
+import { T, TONES, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
 import { Badge, Button, Callout, Drawer, EmptyState, Field, Tabs } from "../components/ui";
 import { BOOKING_ENDED, BOOKING_SLOTS, QUOTE_VALID_DAYS, SERVICES, fixedRepairTime, noShowKept, noShowRefund } from "../constants";
@@ -602,28 +602,39 @@ function NoShowPanel({ booking: b, store, onDone }) {
   );
 }
 
-// Send a price for a repair (or a new one), or tell the customer it can't be repaired
+// A repair's answer to the customer, in two steps: 1) can it be repaired? (two big buttons) → 2a) yes: the price
+// (+ days, unless the service has a fixed time) and an optional note → "Send price"; 2b) no: the reason → "Send:
+// not repairable". A price already sent shows on top with "Change price" (opens step 2a straight away).
 function QuotePanel({ booking: b, store }) {
   const hasQuote = b.status === "Quoted" && !b.quote?.expired;
   const [editing, setEditing] = useState(!hasQuote);
+  // null = not decided yet, "repair" = set a price, "refuse" = can't be repaired
+  const [decision, setDecision] = useState(hasQuote || b.status === "Declined" || b.status === "Quoted" ? "repair" : null);
   const [amount, setAmount] = useState(b.quote ? String(b.quote.amount) : "");
   const fixedTime = fixedRepairTime(b.service); // shoes 1–3 days, badminton rackets 2–3 weeks: no days to enter
   const [days, setDays] = useState(b.quote?.days ? String(b.quote.days) : "2");
   const [note, setNote] = useState("");
-  const [refusing, setRefusing] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const price = Number(amount) > 0 ? Number(amount) : 0;
+  const addons = b.addonsTotal > 0 ? b.addonsTotal : 0;
+  const addonText = [b.stringType && "new string", b.gripType && "new grip"].filter(Boolean).join(" + ");
+
+  function choose(next) {
+    setError("");
+    setNote("");
+    setDecision(next);
+  }
 
   async function send(repairable) {
     setError("");
-    if (repairable && !(Number(amount) > 0)) return setError("Enter the repair price.");
+    if (repairable && !price) return setError("Enter the repair price.");
     if (repairable && !fixedTime && !(Number.isInteger(Number(days)) && Number(days) >= 1 && Number(days) <= 30)) return setError("Days needed must be a whole number from 1 to 30.");
     if (!repairable && !note.trim()) return setError("Tell the customer why it can't be repaired.");
     setSaving(true);
     try {
       await store.quoteBooking(b.code, repairable ? { amount, days: fixedTime ? undefined : Number(days), note: note.trim() || undefined } : { repairable: false, note: note.trim() });
       setNote("");
-      setRefusing(false);
       setEditing(false);
     } catch (err) {
       setError(err.message);
@@ -634,7 +645,7 @@ function QuotePanel({ booking: b, store }) {
   return (
     <div style={{ background: T.subtle, border: `1px solid ${T.line}`, borderRadius: 14, padding: "1rem", marginBottom: "1.25rem" }}>
       {hasQuote && (
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, marginBottom: editing ? 12 : 0 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, marginBottom: editing ? 14 : 0 }}>
           <div>
             <p style={{ ...eyebrowStyle, marginBottom: 4 }}>Price sent · waiting for the customer</p>
             <p style={{ margin: 0, fontSize: 18, fontWeight: 700, color: T.ink }}>
@@ -643,7 +654,7 @@ function QuotePanel({ booking: b, store }) {
             <p style={{ margin: "2px 0 0", fontSize: 12, color: T.muted }}>Valid until {fmtDateTime(b.quote.expiresAt)}</p>
           </div>
           {!editing && (
-            <Button size="sm" variant="secondary" icon="refresh" onClick={() => setEditing(true)}>
+            <Button size="sm" variant="secondary" icon="refresh" onClick={() => (setEditing(true), choose("repair"))}>
               Change price
             </Button>
           )}
@@ -661,54 +672,60 @@ function QuotePanel({ booking: b, store }) {
       )}
 
       {editing && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {!hasQuote && b.status === "Awaiting review" && <p style={{ ...eyebrowStyle, margin: 0 }}>Your answer to the customer</p>}
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {error && <Callout tone="danger" icon="alert">{error}</Callout>}
-          {!refusing && (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              <Field
-                label="Repair price (RM)"
-                type="number"
-                min="0"
-                step="0.50"
-                placeholder="e.g. 45.00"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                hint={b.addonsTotal > 0 ? `+ ${rm(b.addonsTotal)} for the new ${[b.stringType && "string", b.gripType && "grip"].filter(Boolean).join(" and ")}, added automatically` : undefined}
-              />
-              {fixedTime ? (
-                <div style={{ fontSize: 13, color: T.muted, alignSelf: "end", paddingBottom: 10 }}>
-                  Takes {fixedTime}. The customer gets no pick-up date: mark it Ready to notify them.
-                </div>
-              ) : (
-                <Field label="Days needed" type="number" min="1" max="30" step="1" value={days} onChange={(e) => setDays(e.target.value)} hint="Earliest pick-up after drop-off" />
-              )}
-            </div>
-          )}
-          <Field
-            multiline
-            rows={2}
-            label={refusing ? "Why it can't be repaired (sent to the customer)" : "Note to the customer (optional)"}
-            placeholder={refusing ? "e.g. The crack runs through the shaft joint, so it isn't safe to repair." : "e.g. Includes 4 new grommets and a replacement grip."}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-          />
-          {refusing ? (
-            <div style={{ display: "flex", gap: 8 }}>
-              <Button variant="secondary" onClick={() => setRefusing(false)} style={{ flex: 1 }}>
-                Back
-              </Button>
-              <Button variant="danger" icon="x" disabled={saving} onClick={() => send(false)} style={{ flex: 1 }}>
-                {saving ? "Sending…" : "Can't repair"}
-              </Button>
-            </div>
-          ) : (
+
+          {/* Step 1: can it be repaired? */}
+          {decision === null && (
             <>
-              <Button icon="tag" disabled={saving} onClick={() => send(true)} full>
-                {saving ? "Sending…" : `Send price${Number(amount) > 0 ? ` · ${rm(Number(amount))}` : ""}`}
+              <div>
+                <p style={{ ...eyebrowStyle, margin: 0 }}>Step 1 of 2</p>
+                <p style={{ margin: "4px 0 0", fontSize: 16, fontWeight: 700, color: T.ink }}>Can this be repaired?</p>
+                <p style={{ margin: "2px 0 0", fontSize: 13, color: T.muted }}>Check the photos above, then choose.</p>
+              </div>
+              <div className="ad-decide" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <DecisionCard tone="success" icon="check" title="Yes, it can be repaired" text="Next: set the price" onClick={() => choose("repair")} />
+                <DecisionCard tone="danger" icon="x" title="No, it can't be repaired" text="Next: tell the customer why" onClick={() => choose("refuse")} />
+              </div>
+            </>
+          )}
+
+          {/* Step 2a: the price */}
+          {decision === "repair" && (
+            <>
+              <StepHead tone="success" icon="check" title={hasQuote ? "New price for the customer" : "Repairable · set the price"} onBack={hasQuote || b.status !== "Awaiting review" ? null : () => choose(null)} />
+              <div style={{ display: "grid", gridTemplateColumns: fixedTime ? "1fr" : "1fr 1fr", gap: 10 }}>
+                <Field label="Repair price (RM)" type="number" min="0" step="0.50" placeholder="e.g. 45.00" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus />
+                {!fixedTime && <Field label="Days needed" type="number" min="1" max="30" step="1" value={days} onChange={(e) => setDays(e.target.value)} hint="Earliest pick-up after drop-off" />}
+              </div>
+              {fixedTime && (
+                <p style={{ margin: 0, fontSize: 13, color: T.muted, display: "flex", gap: 6 }}>
+                  <Icon name="clock" size={15} style={{ flexShrink: 0, marginTop: 1 }} /> Takes {fixedTime}. No pick-up date: mark it Ready to notify the customer.
+                </p>
+              )}
+              {/* What the customer will pay */}
+              <div style={{ background: T.surface, border: `1px solid ${T.line}`, borderRadius: 10, padding: "0.7rem 0.85rem", display: "grid", gap: 4, fontSize: 13 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", color: T.muted }}>
+                  <span>Repair</span>
+                  <span>{price ? rm(price) : "—"}</span>
+                </div>
+                {addons > 0 && (
+                  <div style={{ display: "flex", justifyContent: "space-between", color: T.muted }}>
+                    <span>{addonText || "Add-ons"} (added automatically)</span>
+                    <span>{rm(addons)}</span>
+                  </div>
+                )}
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 15, fontWeight: 700, color: T.ink, borderTop: `1px solid ${T.line}`, paddingTop: 6, marginTop: 2 }}>
+                  <span>Customer pays</span>
+                  <span>{price ? rm(price + addons) : "—"}</span>
+                </div>
+              </div>
+              <Field multiline rows={2} label="Note to the customer (optional)" placeholder="e.g. Includes 4 new grommets and a replacement grip." value={note} onChange={(e) => setNote(e.target.value)} />
+              <Button icon="tag" disabled={saving || !price} onClick={() => send(true)} full>
+                {saving ? "Sending…" : `Send price to customer${price ? ` · ${rm(price + addons)}` : ""}`}
               </Button>
               <p style={{ margin: 0, fontSize: 12, color: T.muted, display: "flex", alignItems: "center", gap: 6 }}>
-                <Icon name="bell" size={14} /> The customer accepts it and picks a drop-off time within {QUOTE_VALID_DAYS} days.
+                <Icon name="bell" size={14} /> They get a notification and an email, and can accept within {QUOTE_VALID_DAYS} days.
               </p>
               <div style={{ display: "flex", justifyContent: "center", gap: 16 }}>
                 {hasQuote && (
@@ -716,13 +733,74 @@ function QuotePanel({ booking: b, store }) {
                     Keep current price
                   </button>
                 )}
-                <button type="button" onClick={() => setRefusing(true)} style={cancelLink}>
-                  It can't be repaired…
-                </button>
+                {(hasQuote || b.status !== "Awaiting review") && (
+                  <button type="button" onClick={() => choose("refuse")} style={cancelLink}>
+                    It can&apos;t be repaired…
+                  </button>
+                )}
               </div>
             </>
           )}
+
+          {/* Step 2b: not repairable */}
+          {decision === "refuse" && (
+            <>
+              <StepHead tone="danger" icon="x" title="Not repairable · tell the customer why" onBack={() => choose(hasQuote || b.status !== "Awaiting review" ? "repair" : null)} />
+              <Field
+                multiline
+                rows={3}
+                label="Reason (sent to the customer)"
+                placeholder="e.g. The crack runs through the shaft joint, so it isn't safe to repair."
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                autoFocus
+              />
+              <Button variant="danger" icon="x" disabled={saving || !note.trim()} onClick={() => send(false)} full>
+                {saving ? "Sending…" : "Send: not repairable"}
+              </Button>
+              <p style={{ margin: 0, fontSize: 12, color: T.muted, display: "flex", alignItems: "center", gap: 6 }}>
+                <Icon name="bell" size={14} /> The booking closes and the customer gets your reason by notification and email.
+              </p>
+            </>
+          )}
         </div>
+      )}
+    </div>
+  );
+}
+
+// A big "yes / no" choice button for step 1
+function DecisionCard({ tone, icon, title, text, onClick }) {
+  const c = TONES[tone];
+  return (
+    <button
+      type="button"
+      className="ad-decide-card"
+      onClick={onClick}
+      style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8, padding: "0.95rem", textAlign: "left", borderRadius: 12, border: `1.5px solid ${c.border}`, background: T.surface, cursor: "pointer" }}
+    >
+      <span style={{ width: 34, height: 34, borderRadius: "50%", display: "grid", placeItems: "center", background: c.bg, color: c.icon }}>
+        <Icon name={icon} size={18} strokeWidth={2.5} />
+      </span>
+      <span style={{ fontSize: 14, fontWeight: 700, color: c.color, lineHeight: 1.3 }}>{title}</span>
+      <span style={{ fontSize: 12, color: T.muted }}>{text}</span>
+    </button>
+  );
+}
+
+// Heading of step 2 with the chosen answer and a way back
+function StepHead({ tone, icon, title, onBack }) {
+  const c = TONES[tone];
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <span style={{ width: 26, height: 26, borderRadius: "50%", display: "grid", placeItems: "center", background: c.bg, color: c.icon, flexShrink: 0 }}>
+        <Icon name={icon} size={14} strokeWidth={2.5} />
+      </span>
+      <span style={{ flex: 1, fontSize: 14, fontWeight: 700, color: c.color }}>{title}</span>
+      {onBack && (
+        <button type="button" onClick={onBack} style={{ border: "none", background: "none", padding: 4, color: T.brand, fontSize: 12.5, fontWeight: 600, cursor: "pointer" }}>
+          Change answer
+        </button>
       )}
     </div>
   );
