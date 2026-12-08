@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { T } from "../theme";
 import Icon from "./Icon";
 import { Logo } from "./ui";
@@ -38,24 +38,30 @@ const COLUMNS = [
   },
 ];
 
+// Pages where the "Restring before your next game" band is left out
+const NO_CTA = ["/profile"];
+
 export default function Footer() {
+  const { pathname } = useLocation();
   return (
     <footer style={{ background: T.night, color: "rgba(255,255,255,0.72)", marginTop: "4rem" }}>
-      {/* Call to action */}
-      <div style={{ borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
-        <div className="ui-footer-cta" style={{ ...wrap, padding: "2.25rem 1.5rem", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1.5rem", flexWrap: "wrap" }}>
-          <div>
-            <p style={eyebrow}>Workshop</p>
-            <p style={{ margin: "8px 0 0", fontSize: "clamp(20px, 2.6vw, 28px)", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.01em", color: "#fff", lineHeight: 1.15 }}>
-              Restring before your next game
-            </p>
+      {/* Call to action (not on NO_CTA pages) */}
+      {!NO_CTA.includes(pathname) && (
+        <div style={{ borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
+          <div className="ui-footer-cta" style={{ ...wrap, padding: "2.25rem 1.5rem", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1.5rem", flexWrap: "wrap" }}>
+            <div>
+              <p style={eyebrow}>Workshop</p>
+              <p style={{ margin: "8px 0 0", fontSize: "clamp(20px, 2.6vw, 28px)", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.01em", color: "#fff", lineHeight: 1.15 }}>
+                Restring before your next game
+              </p>
+            </div>
+            <Link to="/booking" className="ui-footer-btn" style={ctaButton}>
+              Book stringing
+              <Icon name="arrowRight" size={16} />
+            </Link>
           </div>
-          <Link to="/booking" className="ui-footer-btn" style={ctaButton}>
-            Book stringing
-            <Icon name="arrowRight" size={16} />
-          </Link>
         </div>
-      </div>
+      )}
 
       <div className="ui-footer-grid" style={{ ...wrap, padding: "3rem 1.5rem 2.75rem", display: "grid", gridTemplateColumns: "1.5fr 1fr 1fr 1fr", gap: "2.25rem" }}>
         <div>
