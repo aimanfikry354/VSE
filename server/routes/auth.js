@@ -8,6 +8,8 @@
 //   PUT  /api/auth/me         update name / phone / preferredName (delivery addresses: routes/addresses.js)
 //   POST /api/auth/password/code   email a 6-digit code to change the password (needs the current password)
 //   POST /api/auth/password   change own password: current password + new password + the emailed code
+//   POST /api/auth/password/reveal/code   email a 6-digit code to see the saved password
+//   POST /api/auth/password/reveal        { code } → { password } (the saved password, from its encrypted copy)
 //   POST /api/auth/email/code { newEmail } → a 6-digit code to the CURRENT email (permission to change it)
 //   POST /api/auth/email      { newEmail, code } → the email changes; old and new address are told
 //   POST /api/auth/me/photo   upload a profile photo (multipart field "photo", JPG/PNG/WebP up to 2 MB)
@@ -26,7 +28,7 @@ import multer from "multer";
 import { logActivity, pool, withTransaction } from "../db.js";
 import { HttpError, email, newPassword, requireAuth, route, text } from "../lib/http.js";
 import { mailConfigured, sendMail } from "../lib/mail.js";
-import { hashPassword, verifyPassword } from "../lib/password.js";
+import { hashPassword, openPassword, sealPassword, verifyPassword } from "../lib/password.js";
 import { createToken } from "../lib/token.js";
 import { googleAccount, googleClientId, verifyGoogleToken } from "../lib/google.js";
 
@@ -99,8 +101,8 @@ router.post(
     if (exists) throw new HttpError(409, "An account with this email already exists. Try signing in.");
 
     const [result] = await pool.query(
-      "INSERT INTO users (name, preferred_name, email, phone, password_hash, role, last_login_at) VALUES (?, ?, ?, ?, ?, 'customer', NOW())",
-      [name, called, mail, phone, hashPassword(password)]
+      "INSERT INTO users (name, preferred_name, email, phone, password_hash, password_sealed, role, last_login_at) VALUES (?, ?, ?, ?, ?, ?, 'customer', NOW())",
+      [name, called, mail, phone, hashPassword(password), sealPassword(password)]
     );
     const [[user]] = await pool.query(`SELECT ${PROFILE_COLUMNS} FROM users WHERE id = ?`, [result.insertId]);
     res.status(201).json(session(user));
@@ -112,12 +114,14 @@ router.post(
   route(async (req, res) => {
     const mail = text(req.body.email, "Email", { max: 150 }).toLowerCase();
     const password = text(req.body.password, "Password", { max: 200 });
-    const [[user]] = await pool.query(`SELECT ${PROFILE_COLUMNS}, password_hash, is_active FROM users WHERE email = ?`, [mail]);
+    const [[user]] = await pool.query(`SELECT ${PROFILE_COLUMNS}, password_hash, password_sealed, is_active FROM users WHERE email = ?`, [mail]);
     // Same message whether the email or the password is wrong, so emails can't be probed
     if (!user || !verifyPassword(password, user.password_hash)) throw new HttpError(401, "Incorrect email or password.");
     if (!user.is_active) throw new HttpError(403, "This account has been deactivated. Please contact the shop.");
 
     await pool.query("UPDATE users SET last_login_at = NOW() WHERE id = ?", [user.id]);
+    // Accounts from before "show my password" (or after a TOKEN_SECRET change) get their encrypted copy now
+    if (openPassword(user.password_sealed) !== password) await pool.query("UPDATE users SET password_sealed = ? WHERE id = ?", [sealPassword(password), user.id]);
     if (user.role !== "customer") await logActivity(pool, user.id, "Login", `${user.name} signed in`);
     res.json(session(user));
   })
@@ -230,7 +234,7 @@ router.post(
     await withTransaction(async (db) => {
       const row = await validReset(db, req.body.token, true);
       if (!row) throw new HttpError(400, "This reset link has expired or has already been used. Ask for a new one.");
-      await db.query("UPDATE users SET password_hash = ? WHERE id = ?", [hashPassword(password), row.user_id]);
+      await db.query("UPDATE users SET password_hash = ?, password_sealed = ? WHERE id = ?", [hashPassword(password), sealPassword(password), row.user_id]);
       // This link and any older ones stop working
       await db.query("UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL", [row.user_id]);
       if (row.role !== "customer") await logActivity(db, row.user_id, "Staff", `${row.name} reset their password by email`);
@@ -401,7 +405,7 @@ router.post(
         return;
       }
       await db.query("UPDATE email_codes SET used_at = NOW() WHERE id = ?", [row.id]);
-      await db.query("UPDATE users SET password_hash = ? WHERE id = ?", [hashPassword(next), user.id]);
+      await db.query("UPDATE users SET password_hash = ?, password_sealed = ? WHERE id = ?", [hashPassword(next), sealPassword(next), user.id]);
       if (user.role !== "customer") await logActivity(db, user.id, "Staff", `${user.name} changed their password (verified by email)`);
       account = user;
     });
@@ -415,6 +419,86 @@ router.post(
       lines: ["Your VSE Sport Centre password was just changed from your account page, verified with a code sent to this email.", "If this wasn't you, contact the shop straight away."],
     });
     res.json({ ok: true });
+  })
+);
+
+// ---------------------------------------------------------------------------
+// "Show my password" (profile → Password → eye): a 6-digit code to the account's email first (purpose 'reveal',
+// same limits as above), then the saved password is decrypted from users.password_sealed. Google-only
+// accounts and accounts not signed in since this was added have no copy yet (409, nothing is sent).
+// ---------------------------------------------------------------------------
+const revealHash = (userId, code) => sha256(`${userId}:reveal:${code}`);
+const NO_COPY = "Your password can't be shown yet. Sign out and sign in again with your password (or change it), then try again.";
+
+router.post(
+  "/password/reveal/code",
+  requireAuth,
+  route(async (req, res) => {
+    const [[user]] = await pool.query("SELECT id, name, email, password_sealed FROM users WHERE id = ? AND is_active = 1", [req.user.id]);
+    if (!user) throw new HttpError(404, "Account not found.");
+    if (!openPassword(user.password_sealed)) throw new HttpError(409, NO_COPY);
+    const [[recent]] = await pool.query(
+      "SELECT COUNT(*) AS n FROM email_codes WHERE user_id = ? AND purpose = 'reveal' AND created_at > NOW() - INTERVAL 15 MINUTE",
+      [user.id]
+    );
+    if (recent.n >= CODES_PER_15_MIN) throw new HttpError(429, "Too many codes asked for. Please wait 15 minutes and try again.");
+
+    const code = String(randomInt(0, 1000000)).padStart(6, "0");
+    await pool.query("UPDATE email_codes SET used_at = NOW() WHERE user_id = ? AND purpose = 'reveal' AND used_at IS NULL", [user.id]);
+    await pool.query("INSERT INTO email_codes (user_id, purpose, code_hash, expires_at) VALUES (?, 'reveal', ?, NOW() + INTERVAL ? MINUTE)", [
+      user.id,
+      revealHash(user.id, code),
+      CODE_MINUTES,
+    ]);
+    sendMail({
+      to: user.email,
+      subject: `${code} is your verification code · VSE Sport Centre`,
+      heading: `Hi ${user.name.split(" ")[0]}, here is your code`,
+      lines: [
+        `Your code to show the password of your VSE Sport Centre account on your profile page is: ${code}`,
+        `It works once, for ${CODE_MINUTES} minutes. If you didn't ask for it, someone may be signed in to your account: change your password.`,
+      ],
+    });
+    if (!mailConfigured() && process.env.NODE_ENV !== "production") {
+      console.log(`ℹ  Email isn't set up (SMTP_* in server/.env), so here is the show-password code for ${user.email}, valid ${CODE_MINUTES} min: ${code}`);
+    }
+    res.json({ sentTo: maskEmail(user.email), minutes: CODE_MINUTES });
+  })
+);
+
+// body: { code } → { password }
+router.post(
+  "/password/reveal",
+  requireAuth,
+  route(async (req, res) => {
+    const code = String(req.body.code ?? "").replace(/\s/g, "");
+    if (!/^\d{6}$/.test(code)) throw new HttpError(400, "Enter the 6-digit code we emailed you.");
+    let result;
+    await withTransaction(async (db) => {
+      const [[user]] = await db.query("SELECT id, name, role, password_sealed FROM users WHERE id = ? AND is_active = 1", [req.user.id]);
+      if (!user) throw new HttpError(404, "Account not found.");
+      const [[row]] = await db.query(
+        `SELECT id, code_hash, attempts FROM email_codes
+          WHERE user_id = ? AND purpose = 'reveal' AND used_at IS NULL AND expires_at > NOW()
+          ORDER BY id DESC LIMIT 1 FOR UPDATE`,
+        [user.id]
+      );
+      if (!row) throw new HttpError(400, "This code has expired or was already used. Ask for a new one.");
+      if (row.attempts >= CODE_TRIES) throw new HttpError(400, "Too many wrong tries. Ask for a new code.");
+      if (row.code_hash !== revealHash(user.id, code)) {
+        await db.query("UPDATE email_codes SET attempts = attempts + 1 WHERE id = ?", [row.id]);
+        result = { wrong: CODE_TRIES - row.attempts - 1 };
+        return;
+      }
+      await db.query("UPDATE email_codes SET used_at = NOW() WHERE id = ?", [row.id]);
+      result = { password: openPassword(user.password_sealed) };
+      if (result.password && user.role !== "customer") await logActivity(db, user.id, "Staff", `${user.name} viewed their saved password (verified by email)`);
+    });
+    if (result.wrong !== undefined) {
+      throw new HttpError(400, result.wrong > 0 ? `That code isn't right. ${result.wrong} tr${result.wrong === 1 ? "y" : "ies"} left.` : "Too many wrong tries. Ask for a new code.");
+    }
+    if (!result.password) throw new HttpError(409, NO_COPY);
+    res.set("Cache-Control", "no-store").json({ password: result.password });
   })
 );
 

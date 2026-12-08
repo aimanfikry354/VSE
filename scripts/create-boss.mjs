@@ -1,11 +1,11 @@
 // Creates the boss account (Admin 1), or with --staff the shared staff account (Admin 2). Asks for the
-// details in the terminal; the password is hidden while you type it and stored only as a scrypt hash.
+// details in the terminal; the password is hidden while you type it and stored as a scrypt hash plus an encrypted copy (for "show my password").
 // Run with: npm run create:boss  or  npm run create:staff   (the database must be running: npm run db:up)
 import "../server/env.js";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import { pool } from "../server/db.js";
-import { hashPassword } from "../server/lib/password.js";
+import { hashPassword, sealPassword } from "../server/lib/password.js";
 
 const rl = createInterface({ input: stdin, output: stdout });
 const STAFF = process.argv.includes("--staff");
@@ -63,10 +63,11 @@ async function main() {
   const [[exists]] = await pool.query("SELECT id FROM users WHERE email = ?", [email]);
   if (exists) throw new Error("An account with that email already exists.");
 
-  const [r] = await pool.query("INSERT INTO users (name, email, password_hash, role, title) VALUES (?, ?, ?, ?, ?)", [
+  const [r] = await pool.query("INSERT INTO users (name, email, password_hash, password_sealed, role, title) VALUES (?, ?, ?, ?, ?, ?)", [
     name,
     email,
     hashPassword(password),
+    sealPassword(password),
     ROLE.role,
     ROLE.title,
   ]);

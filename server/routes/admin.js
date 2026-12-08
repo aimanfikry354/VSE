@@ -20,7 +20,7 @@ import { isFinished, isRepairService, loadBookings, nextStatus, noShowBooking, n
 import { loadOrders, notifyOrderCustomer, randomTracking } from "../lib/orders.js";
 import { awardPoints } from "../lib/points.js";
 import { MAX_REVIEW_POINTS } from "../../src/constants.js";
-import { hashPassword } from "../lib/password.js";
+import { hashPassword, sealPassword } from "../lib/password.js";
 import { loadProducts } from "../lib/products.js";
 import { refundPayment } from "../lib/stripe.js";
 import { returnBookingStock } from "../lib/serviceStock.js";
@@ -84,7 +84,7 @@ router.post(
     const password = newPassword(req.body.password, "Starting password");
     const [[exists]] = await pool.query("SELECT id FROM users WHERE email = ?", [mail]);
     if (exists) throw new HttpError(409, "An account with this email already exists.");
-    await pool.query("INSERT INTO users (name, email, password_hash, role, title) VALUES (?, ?, ?, ?, ?)", [name, mail, hashPassword(password), role, title]);
+    await pool.query("INSERT INTO users (name, email, password_hash, password_sealed, role, title) VALUES (?, ?, ?, ?, ?, ?)", [name, mail, hashPassword(password), sealPassword(password), role, title]);
     await logActivity(pool, req.user.id, "Staff", `Created ${role} account for ${name} (${mail})`);
     res.status(201).json({ ok: true });
   })
@@ -105,7 +105,8 @@ router.put(
     if (id === req.user.id && (role !== "boss" || !isActive)) throw new HttpError(400, "You can't remove your own boss access.");
     if (req.body.password !== undefined) {
       if (u.role !== "worker") throw new HttpError(400, "Only staff passwords can be set here. Change your own under My account.");
-      await pool.query("UPDATE users SET password_hash = ? WHERE id = ?", [hashPassword(newPassword(req.body.password, "New password")), id]);
+      const password = newPassword(req.body.password, "New password");
+      await pool.query("UPDATE users SET password_hash = ?, password_sealed = ? WHERE id = ?", [hashPassword(password), sealPassword(password), id]);
       await logActivity(pool, req.user.id, "Staff", `Set a new password for ${u.name}`);
     }
     await pool.query("UPDATE users SET role = ?, title = ?, is_active = ? WHERE id = ?", [role, title, isActive ? 1 : 0, id]);

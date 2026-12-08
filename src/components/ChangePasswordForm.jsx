@@ -93,7 +93,7 @@ export default function ChangePasswordForm({ token, title, showIcons = true, but
           </Button>
           <p style={{ display: "flex", gap: 6, fontSize: 12, color: T.muted, margin: 0, lineHeight: 1.5 }}>
             <Icon name="shield" size={14} style={{ flexShrink: 0, marginTop: 1 }} /> For your privacy we email you a code to confirm it&apos;s you. Passwords are stored
-            encrypted (hashed), never as plain text.
+            encrypted, never as plain text.
           </p>
         </>
       ) : (

@@ -1093,10 +1093,26 @@ function DetailsTab() {
   const [editing, setEditing] = useState(null); // "name" | "phone" | "email" | "password" | null
   const [saved, setSaved] = useState(null); // { row, text } after a change
   const [mode] = useThemeMode();
+  const [shownPassword, setShownPassword] = useState(null); // the saved password while it's shown
+  const [revealing, setRevealing] = useState(false); // the "show password" code step is open
   const open = (row) => {
     setSaved(null);
     setEditing(row);
+    setRevealing(false);
+    setShownPassword(null);
   };
+  // A shown password hides itself again after REVEAL_SECONDS
+  useEffect(() => {
+    if (!shownPassword) return;
+    const t = setTimeout(() => setShownPassword(null), REVEAL_SECONDS * 1000);
+    return () => clearTimeout(t);
+  }, [shownPassword]);
+  function togglePassword() {
+    setSaved(null);
+    if (shownPassword) return setShownPassword(null);
+    setEditing(null);
+    setRevealing((v) => !v);
+  }
   const close = () => setEditing(null);
   const done = (row, text) => {
     setEditing(null);
@@ -1159,8 +1175,33 @@ function DetailsTab() {
       id: "password",
       label: "Password",
       icon: "lock",
-      value: "••••••••••",
-      note: "Changing it needs your current password and a code sent to your email.",
+      value: shownPassword ?? "••••••••••",
+      mono: Boolean(shownPassword),
+      note: shownPassword
+        ? `Shown for ${REVEAL_SECONDS} seconds. Press the eye again to hide it.`
+        : "Press the eye to see it (we email you a code first). Changing it needs your current password and a code too.",
+      extra: (
+        <button
+          type="button"
+          className="pf-edit"
+          onClick={togglePassword}
+          aria-label={shownPassword ? "Hide password" : "Show password"}
+          aria-pressed={Boolean(shownPassword) || revealing}
+          title={shownPassword ? "Hide password" : "Show password"}
+          style={{ ...editButton, padding: "0 12px" }}
+        >
+          <Icon name={shownPassword || revealing ? "eyeOff" : "eye"} size={17} />
+        </button>
+      ),
+      panel: revealing && (
+        <RevealPassword
+          onCancel={() => setRevealing(false)}
+          onShow={(pw) => {
+            setRevealing(false);
+            setShownPassword(pw);
+          }}
+        />
+      ),
       form: (
         <div>
           <ChangePasswordForm token={token} />
@@ -1187,7 +1228,18 @@ function DetailsTab() {
             <div key={r.id} className="pf-row" style={{ ...rowStyle, flexWrap: "wrap", background: editing === r.id ? T.subtle : "transparent" }}>
               <RowLabel icon={r.icon} label={r.label} />
               <div style={{ flex: 1, minWidth: 180 }}>
-                <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: r.empty ? T.faint : T.ink, overflowWrap: "anywhere" }}>{r.value}</p>
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: 15,
+                    fontWeight: 600,
+                    color: r.empty ? T.faint : T.ink,
+                    overflowWrap: "anywhere",
+                    ...(r.mono && { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", letterSpacing: "0.04em" }),
+                  }}
+                >
+                  {r.value}
+                </p>
                 {r.note && editing !== r.id && <p style={{ margin: "3px 0 0", fontSize: 12, color: T.muted }}>{r.note}</p>}
                 {saved?.row === r.id && (
                   <p role="status" style={{ display: "flex", alignItems: "center", gap: 6, margin: "6px 0 0", fontSize: 13, color: T.success, fontWeight: 600 }}>
@@ -1196,6 +1248,7 @@ function DetailsTab() {
                   </p>
                 )}
               </div>
+              {editing !== r.id && r.extra}
               {editing !== r.id && (
                 <button type="button" className="pf-edit" onClick={() => open(r.id)} aria-label={`Edit ${r.label.toLowerCase()}`} style={editButton}>
                   <Icon name="pencil" size={15} />
@@ -1203,6 +1256,7 @@ function DetailsTab() {
                 </button>
               )}
               {editing === r.id && <div style={{ flexBasis: "100%", paddingTop: 14 }}>{r.form}</div>}
+              {editing !== r.id && r.panel && <div style={{ flexBasis: "100%", paddingTop: 14 }}>{r.panel}</div>}
             </div>
           ))}
         </div>
@@ -1252,6 +1306,94 @@ function RowLabel({ icon, label }) {
       <Icon name={icon} size={17} style={{ color: T.brand }} />
       {label}
     </span>
+  );
+}
+
+const REVEAL_SECONDS = 30;
+
+// "Show password": a 6-digit code to the account's email (POST /api/auth/password/reveal/code), then
+// POST /api/auth/password/reveal { code } → { password } (the saved, encrypted copy)
+function RevealPassword({ onShow, onCancel }) {
+  const { token } = useAuth();
+  const [sent, setSent] = useState(null); // { sentTo, minutes }
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function sendCode() {
+    setError("");
+    setBusy(true);
+    try {
+      setSent(await api.post("/auth/password/reveal/code", {}, { token }));
+      setCode("");
+    } catch (err) {
+      setError(err.message);
+    }
+    setBusy(false);
+  }
+
+  async function submit(e) {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      const { password } = await api.post("/auth/password/reveal", { code }, { token });
+      onShow(password);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} style={{ display: "grid", gap: 12, maxWidth: 460 }}>
+      {error && <Callout tone="danger" icon="alert">{error}</Callout>}
+      {!sent ? (
+        <>
+          <p style={{ display: "flex", gap: 8, margin: 0, fontSize: 14, color: T.body, lineHeight: 1.55 }}>
+            <Icon name="shield" size={17} style={{ flexShrink: 0, marginTop: 2, color: T.brand }} />
+            To keep your account safe, we email you a 6-digit code before showing your password.
+          </p>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <Button type="button" icon="mail" onClick={sendCode} disabled={busy} style={pfSquare}>
+              {busy ? "Sending…" : "Email me a code"}
+            </Button>
+            <button type="button" className="pf-text-btn" onClick={onCancel} style={pfTextButton}>
+              Cancel
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <Callout tone="info" icon="mail" title="Check your email">
+            We sent a 6-digit code to <strong>{sent.sentTo}</strong>. It works for {sent.minutes} minutes.
+          </Callout>
+          <Field
+            label="Verification code"
+            icon="shield"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            placeholder="123456"
+            maxLength={6}
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            inputStyle={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", letterSpacing: "0.3em", fontSize: 18 }}
+            autoFocus
+          />
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+            <Button type="submit" icon="eye" disabled={busy || code.length !== 6} style={pfSquare}>
+              {busy ? "Checking…" : "Show password"}
+            </Button>
+            <button type="button" className="pf-text-btn" onClick={sendCode} disabled={busy} style={pfTextButton}>
+              Send a new code
+            </button>
+            <button type="button" className="pf-text-btn" onClick={onCancel} style={pfTextButton}>
+              Cancel
+            </button>
+          </div>
+        </>
+      )}
+    </form>
   );
 }
 

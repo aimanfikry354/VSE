@@ -17,7 +17,7 @@ SET FOREIGN_KEY_CHECKS = 1;
 --   customer — shops, books services, sees their own orders
 --   worker   — runs the shop: orders, stock, products, price requests
 --   boss     — everything a worker can do + approves prices, sees reports, manages staff
--- Passwords are scrypt hashes, never plain text.
+-- Passwords are scrypt hashes (sign-in checks only these) plus an encrypted copy for "show my password", never plain text.
 -- =========================================================================
 CREATE TABLE users (
   id             INT AUTO_INCREMENT PRIMARY KEY,
@@ -26,6 +26,7 @@ CREATE TABLE users (
   email          VARCHAR(150) NOT NULL UNIQUE,
   phone          VARCHAR(30),
   password_hash  VARCHAR(255) NOT NULL,
+  password_sealed VARCHAR(512) NULL,          -- encrypted copy for "show my password" (server/lib/password.js), NULL until set
   role           ENUM('customer', 'worker', 'boss') NOT NULL DEFAULT 'customer',
   title          VARCHAR(60),                 -- staff job title, e.g. "Stringer"
   address        VARCHAR(500),                -- default delivery address (customers), from user_addresses, in one line
