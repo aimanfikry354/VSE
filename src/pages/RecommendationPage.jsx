@@ -140,7 +140,7 @@ export default function RecommendationPage() {
             ? saved
               ? `Your answers from ${saved.entry.date}, matched with what the shop has today.`
               : "Based on your answers, here's the setup we recommend."
-            : "Answer a few questions about your game — we'll match you with a racket, string and tension."
+            : "Our recommendations draw on guidance from professional players and the experience of our in-store specialists. Answer a few questions about your game, and we will match you with the right racket, string and tension."
         }
       />
 
