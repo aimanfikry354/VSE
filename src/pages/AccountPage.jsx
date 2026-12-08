@@ -6,16 +6,32 @@ import { useState } from "react";
 import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { destinationFor, useAuth } from "../auth/AuthContext";
-import { T, cardStyle } from "../theme";
+import { T } from "../theme";
 import Icon from "../components/Icon";
 import GoogleSignIn from "../components/GoogleSignIn";
-import { Button, Callout, Field, Logo, Tabs } from "../components/ui";
+import { Button, Callout, Field } from "../components/ui";
+import { useCatalog } from "../data/CatalogContext";
+import { useCleanPhotos } from "../shop/cleanPhotos";
 
+// Sports-brand look (matches the homepage): a dark panel with an angled edge and a racket from the shop
+// on the light panel, then the form with underline tabs, uppercase headings and square buttons.
 const BENEFITS = [
-  "Book stringing & repairs online",
-  "Track your orders and bookings",
-  "Save your racket recommendations",
+  { title: "Book online", desc: "Stringing and repairs, at a drop-off hour that suits you." },
+  { title: "Track everything", desc: "Your orders and bookings, with a bell when they change." },
+  { title: "Save your matches", desc: "Racket recommendations for you, your family and friends." },
 ];
+
+// A badminton racket from the shop with a clean photo for the panel (the first few, best sellers first)
+function usePanelRacket() {
+  const { products } = useCatalog();
+  const rackets = products
+    .filter((p) => p.category === "racket" && p.sport === "Badminton" && p.image && p.variants.some((v) => v.stock > 0))
+    .sort((a, b) => (a.badge === "bestseller" ? 0 : 1) - (b.badge === "bestseller" ? 0 : 1))
+    .slice(0, 6);
+  const clean = useCleanPhotos(rackets);
+  const racket = clean && rackets.find((p) => clean[p.sku]);
+  return racket ? clean[racket.sku] : null;
+}
 
 // Only allow redirects within this site (e.g. ?next=/products/YNX-AX99P)
 function safeNext(next) {
@@ -39,6 +55,7 @@ export default function AccountPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const racketPhoto = usePanelRacket();
 
   function switchMode(register) {
     setIsRegister(register);
@@ -90,94 +107,81 @@ export default function AccountPage() {
   if (user && !loading) return <Navigate to={destinationFor(user, next)} replace />;
 
   return (
-    <div style={{ maxWidth: 980, margin: "0 auto", padding: "3rem 1.5rem" }}>
-      <div
-        className="acc-grid ui-fade"
-        style={{
-          ...cardStyle,
-          padding: 0,
-          overflow: "hidden",
-          display: "grid",
-          gridTemplateColumns: "minmax(0, 0.9fr) minmax(0, 1.1fr)",
-          boxShadow: "0 1px 2px rgba(15, 23, 42, 0.04), 0 20px 48px rgba(15, 23, 42, 0.08)",
-        }}
-      >
-        {/* Brand panel */}
-        <div
-          className="acc-panel"
-          style={{
-            padding: "2.5rem",
-            color: "#fff",
-            display: "flex",
-            flexDirection: "column",
-            background: `radial-gradient(500px 260px at 0% 0%, rgba(255,255,255,0.12) 0%, transparent 70%), linear-gradient(160deg, ${T.brand} 0%, ${T.ink} 100%)`,
-          }}
-        >
-          <Logo light />
-          <h2 style={{ fontSize: 28, fontWeight: 800, letterSpacing: "-0.02em", lineHeight: 1.2, margin: "2.5rem 0 0.75rem" }}>
-            Welcome to VSE Sport Centre
+    <div className="acc-page ui-fade" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", minHeight: "calc(100vh - 102px)", background: T.surface }}>
+      {/* Brand panel: dark, with an angled edge and a racket on the light panel */}
+      <div className="acc-panel" style={{ position: "relative", background: T.night, color: "#fff", clipPath: "polygon(0 0, 100% 0, 92% 100%, 0 100%)", overflow: "hidden" }}>
+        <div style={{ maxWidth: 540, marginLeft: "auto", padding: "3.5rem 4.5rem 0 1.5rem", display: "flex", flexDirection: "column", height: "100%", boxSizing: "border-box" }}>
+          <p style={{ ...eyebrow, color: "rgba(255,255,255,0.65)" }}>VSE Sport Centre · Members</p>
+          <h2 style={{ fontSize: "clamp(30px, 3.6vw, 46px)", fontWeight: 800, lineHeight: 1.04, textTransform: "uppercase", margin: "14px 0 16px" }}>
+            One account.
+            <br />
+            Everything on court.
           </h2>
-          <p style={{ fontSize: 15, lineHeight: 1.6, color: "rgba(255,255,255,0.75)", margin: "0 0 2rem" }}>
-            One account for shopping, service bookings and personalised equipment advice.
+          <p style={{ fontSize: 15, lineHeight: 1.7, color: "rgba(255,255,255,0.75)", margin: "0 0 2rem", maxWidth: 400 }}>
+            Shop, book your stringing and keep your racket advice in one place.
           </p>
-          <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 14 }}>
-            {BENEFITS.map((b) => (
-              <li key={b} style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 14 }}>
-                <span
-                  style={{
-                    width: 26,
-                    height: 26,
-                    borderRadius: "50%",
-                    background: "rgba(255,255,255,0.14)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    flexShrink: 0,
-                  }}
-                >
-                  <Icon name="check" size={14} strokeWidth={2.5} />
+          <ol style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 16 }}>
+            {BENEFITS.map((b, i) => (
+              <li key={b.title} style={{ display: "flex", gap: 14 }}>
+                <span style={{ fontSize: 13, fontWeight: 800, color: "rgba(255,255,255,0.5)", minWidth: 22, paddingTop: 2 }}>0{i + 1}</span>
+                <span>
+                  <strong style={{ display: "block", fontSize: 13, letterSpacing: "0.1em", textTransform: "uppercase" }}>{b.title}</strong>
+                  <span style={{ fontSize: 14, color: "rgba(255,255,255,0.7)" }}>{b.desc}</span>
                 </span>
-                {b}
               </li>
             ))}
-          </ul>
-          <div
-            style={{
-              marginTop: "auto",
-              paddingTop: "2.5rem",
-              display: "flex",
-              gap: "1.25rem",
-              flexWrap: "wrap",
-              fontSize: 13,
-              color: "rgba(255,255,255,0.7)",
-            }}
-          >
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <Icon name="clock" size={15} /> Mon – Sat · 11 AM – 7 PM
-            </span>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <Icon name="pin" size={15} /> Parit Raja
-            </span>
+          </ol>
+          <div className="acc-racket" style={{ position: "relative", marginTop: "auto", paddingTop: "2.5rem" }}>
+            <div style={{ position: "relative", height: 210, background: T.panel, clipPath: "polygon(0 18%, 100% 0, 100% 100%, 0 100%)" }}>
+              {racketPhoto && (
+                <img src={racketPhoto} alt="" style={{ position: "absolute", left: "50%", top: "50%", width: 250, height: 640, objectFit: "contain", mixBlendMode: "multiply", transform: "translate(-50%, -44%) rotate(-66deg)" }} />
+              )}
+            </div>
           </div>
         </div>
+      </div>
 
-        {/* Form panel */}
-        <div style={{ padding: "2.5rem" }} className="acc-form">
+      <div className="acc-form-wrap" style={{ display: "flex", alignItems: "center", padding: "3.5rem 1.5rem 3.5rem 3rem" }}>
+        <div style={{ width: "100%", maxWidth: 440 }} className="acc-form">
           {forgot ? (
             <ForgotPassword initialEmail={form.email} onBack={() => switchMode(false)} />
           ) : (
             <>
-              <Tabs
-                full
-                tabs={[
-                  { id: "signin", label: "Sign In" },
-                  { id: "register", label: "Create Account" },
-                ]}
-                active={isRegister ? "register" : "signin"}
-                onChange={(id) => switchMode(id === "register")}
-              />
+              <div role="tablist" aria-label="Sign in or create an account" style={{ display: "flex", borderBottom: `1px solid ${T.line}` }}>
+                {[
+                  { id: "signin", label: "Sign in" },
+                  { id: "register", label: "Create account" },
+                ].map((t) => {
+                  const selected = (t.id === "register") === isRegister;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      className="acc-tab"
+                      onClick={() => switchMode(t.id === "register")}
+                      style={{
+                        flex: 1,
+                        padding: "14px 8px",
+                        background: "none",
+                        border: "none",
+                        boxShadow: selected ? `inset 0 -3px 0 ${T.brand}` : "none",
+                        color: selected ? T.ink : T.muted,
+                        fontSize: 12.5,
+                        fontWeight: 700,
+                        letterSpacing: "0.14em",
+                        textTransform: "uppercase",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
 
-              <h1 style={{ fontSize: 24, fontWeight: 700, color: T.ink, letterSpacing: "-0.01em", margin: "1.75rem 0 4px" }}>
+              <h1 style={formTitle}>
                 {isRegister ? "Create your account" : "Welcome back"}
               </h1>
               <p style={{ fontSize: 14, color: T.muted, margin: "0 0 1.5rem" }}>
@@ -281,7 +285,7 @@ export default function AccountPage() {
                   />
                 )}
 
-                <Button type="submit" size="lg" full disabled={loading} iconRight={loading ? undefined : "arrowRight"} style={{ marginTop: 6 }}>
+                <Button type="submit" size="lg" full disabled={loading} iconRight={loading ? undefined : "arrowRight"} style={{ ...squareButton, marginTop: 6 }}>
                   {loading ? "Please wait..." : isRegister ? "Create Account" : "Sign In"}
                 </Button>
               </form>
@@ -334,10 +338,11 @@ function ForgotPassword({ initialEmail, onBack }) {
 
   return (
     <div className="ui-fade">
-      <span style={{ width: 52, height: 52, borderRadius: 14, background: T.brandSoft, color: T.brand, display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <Icon name={sent ? "mail" : "lock"} size={24} />
-      </span>
-      <h1 style={{ fontSize: 24, fontWeight: 700, color: T.ink, letterSpacing: "-0.01em", margin: "1.25rem 0 4px" }}>
+      <p style={{ ...eyebrow, color: T.brand, display: "flex", alignItems: "center", gap: 8 }}>
+        <Icon name={sent ? "mail" : "lock"} size={16} />
+        {sent ? "Link sent" : "Password help"}
+      </p>
+      <h1 style={formTitle}>
         {sent ? "Check your email" : "Forgot your password?"}
       </h1>
 
@@ -349,10 +354,10 @@ function ForgotPassword({ initialEmail, onBack }) {
           </p>
           <Callout icon="info">Can't find it? Check your spam or junk folder, or send the link again.</Callout>
           <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: "1.5rem" }}>
-            <Button size="lg" full icon="arrowLeft" onClick={onBack}>
+            <Button size="lg" full icon="arrowLeft" onClick={onBack} style={squareButton}>
               Back to sign in
             </Button>
-            <Button variant="secondary" full disabled={loading} onClick={send}>
+            <Button variant="secondary" full disabled={loading} onClick={send} style={{ ...squareButton, fontWeight: 700 }}>
               {loading ? "Sending…" : "Send the link again"}
             </Button>
           </div>
@@ -380,7 +385,7 @@ function ForgotPassword({ initialEmail, onBack }) {
               value={mail}
               onChange={(e) => setMail(e.target.value)}
             />
-            <Button type="submit" size="lg" full disabled={loading} iconRight={loading ? undefined : "arrowRight"}>
+            <Button type="submit" size="lg" full disabled={loading} iconRight={loading ? undefined : "arrowRight"} style={squareButton}>
               {loading ? "Sending…" : "Send reset link"}
             </Button>
           </form>
@@ -396,13 +401,23 @@ function ForgotPassword({ initialEmail, onBack }) {
   );
 }
 
+const eyebrow = { margin: 0, fontSize: 12, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: T.muted };
+const formTitle = { fontSize: 28, fontWeight: 800, color: T.ink, textTransform: "uppercase", letterSpacing: "0.01em", lineHeight: 1.1, margin: "1.75rem 0 8px" };
+const squareButton = { borderRadius: 2, fontSize: 13, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase" };
+
 const linkButton = { background: "none", border: "none", padding: 0, color: T.brand, cursor: "pointer", fontWeight: 600, fontSize: 14 };
 
 // Responsive rules (inline styles can't express these)
 const ACCOUNT_CSS = `
-  @media (max-width: 760px) {
-    .acc-grid { grid-template-columns: 1fr !important; }
-    .acc-panel { display: none !important; }
-    .acc-form { padding: 1.75rem 1.5rem !important; }
+  .acc-form .ui-input { border-radius: 2px !important; }
+  .acc-tab[aria-selected="false"]:hover { color: ${T.ink} !important; box-shadow: inset 0 -3px 0 ${T.lineStrong} !important; }
+  @media (max-width: 860px) {
+    .acc-page { grid-template-columns: 1fr !important; min-height: 0 !important; }
+    .acc-panel { clip-path: none !important; }
+    .acc-panel > div { max-width: none !important; margin: 0 !important; padding: 2rem 1.5rem 2rem !important; }
+    .acc-panel ol, .acc-racket { display: none !important; }
+    .acc-panel h2 { font-size: 28px !important; margin-bottom: 8px !important; }
+    .acc-panel p:last-of-type { margin-bottom: 0 !important; }
+    .acc-form-wrap { padding: 2rem 1.5rem 2.5rem !important; justify-content: center; }
   }
 `;

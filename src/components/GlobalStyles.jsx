@@ -21,8 +21,21 @@ const GLOBAL_CSS = `
 
   .ui-chip[aria-pressed="false"]:not(:disabled):hover { border-color: ${T.brand} !important; color: ${T.brand} !important; }
   .ui-tab[aria-selected="false"]:hover { color: ${T.ink} !important; }
-  .ui-nav-link:not([data-active="true"]):hover { background: ${T.subtle} !important; color: ${T.ink} !important; }
-  .ui-footer-link:hover { color: ${T.brand} !important; }
+  /* Top bar + footer (sports-brand look, see NavBar / Footer) */
+  .ui-nav-link:not([data-active="true"]):hover { color: ${T.ink} !important; box-shadow: inset 0 -3px 0 ${T.lineStrong} !important; }
+  .ui-nav-link[data-active="false"]:hover { background: ${T.subtle}; }
+  .ui-topbar .ui-btn-secondary { border-color: transparent !important; border-radius: 2px !important; background: transparent !important; }
+  .ui-topbar .ui-btn-secondary:not(:disabled):hover { background: ${T.subtle} !important; }
+  .ui-nav-action:hover { background: ${T.subtle}; }
+  .ui-nav-cta:hover { background: ${T.nightHover} !important; }
+  .ui-nav-cta-outline:hover { background: ${T.subtle} !important; }
+  .ui-topstrip-link:hover { text-decoration: underline !important; text-underline-offset: 3px; }
+  .ui-footer-link:hover { color: #fff !important; }
+  .ui-footer-btn:hover { background: transparent !important; color: #fff !important; }
+  .ui-footer-btn svg { transition: transform .15s ease; }
+  .ui-footer-btn:hover svg { transform: translateX(3px); }
+  .ui-root .ui-topbar a:focus-visible, .ui-root .ui-topbar button:focus-visible { outline-offset: -2px; }
+  .ui-root footer a:focus-visible { outline-color: #fff; }
   .ui-row-hover:hover { background: ${T.subtle}; }
   .ui-lift { transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
   .ui-lift:hover { transform: translateY(-3px); border-color: ${T.lineStrong} !important; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08) !important; }
@@ -54,6 +67,9 @@ const GLOBAL_CSS = `
     .ui-nav-links, .ui-nav-actions { display: none !important; }
     .ui-nav-toggle { display: flex !important; }
   }
+  @media (max-width: 600px) {
+    .ui-topstrip-place, .ui-topstrip-link { display: none !important; }
+  }
 
   /* Stepper: keep only the active label on phones */
   @media (max-width: 640px) {
@@ -66,7 +82,8 @@ const GLOBAL_CSS = `
     .ui-footer-grid { grid-template-columns: 1fr 1fr !important; }
   }
   @media (max-width: 520px) {
-    .ui-footer-grid { grid-template-columns: 1fr !important; }
+    .ui-footer-grid { grid-template-columns: 1fr 1fr !important; row-gap: 2rem !important; }
+    .ui-footer-grid > :first-child { grid-column: 1 / -1; }
     .ui-footer-bottom { flex-direction: column; align-items: flex-start !important; }
   }
 `;

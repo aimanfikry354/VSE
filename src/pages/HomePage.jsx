@@ -7,82 +7,21 @@ import { useCatalog } from "../data/CatalogContext";
 import { CATEGORIES } from "../data/catalog";
 import { ProductCard } from "../shop/ShopUI";
 import { HomePoints } from "../points/PointsUI";
+import { useCleanPhotos } from "../shop/cleanPhotos";
 
 // Image-led layout: a full-width hero slider, uppercase eyebrows over big headings, sport tiles,
 // alternating product feature blocks on a shaped background, and product grids on light grey.
 // Everything comes from the live catalogue, so it fills itself as staff add products.
 
-const MIN_FEE = Math.min(...SERVICES.map((s) => s.fee));
 const SLIDE_MS = 6500;
-const PANEL = "#EEF2F4"; // light grey-blue panel behind product photos (photos are blended onto it)
-const DARK = "#14232B"; // hero / band background, a deeper shade of the brand colour
+const PANEL = T.panel; // light grey-blue panel behind product photos (photos are blended onto it)
+const DARK = T.night; // hero / band background, a deeper shade of the brand colour
 
 const HOW_IT_WORKS = [
   { title: "Choose a service", desc: "Stringing or repair. Pick your string and tension online." },
   { title: "Pick a slot", desc: "A drop-off day and time that suits you, Monday to Saturday." },
   { title: "Drop off & collect", desc: "Bring your racket with your booking code. We handle the rest." },
 ];
-
-// Product photos are blended onto a light panel, so the homepage wants one on a plain white background.
-// The first photo is usually a poster, so photos 2, 3… are tried first; a photo counts as "clean" when its four
-// corners are near-white (checked once per URL on a small canvas; the photos are served from this site).
-const cleanCache = new Map();
-function isCleanPhoto(url) {
-  if (!cleanCache.has(url)) {
-    cleanCache.set(
-      url,
-      new Promise((resolve) => {
-        const img = new Image();
-        img.onload = () => {
-          try {
-            const n = 48;
-            const c = document.createElement("canvas");
-            c.width = n;
-            c.height = n;
-            const ctx = c.getContext("2d", { willReadFrequently: true });
-            ctx.drawImage(img, 0, 0, n, n);
-            const white = [[1, 1], [n - 4, 1], [1, n - 4], [n - 4, n - 4]].every(([x, y]) => {
-              const d = ctx.getImageData(x, y, 3, 3).data;
-              for (let i = 0; i < d.length; i += 4) if (d[i] < 249 || d[i + 1] < 249 || d[i + 2] < 249) return false;
-              return true;
-            });
-            resolve(white);
-          } catch {
-            resolve(false);
-          }
-        };
-        img.onerror = () => resolve(false);
-        img.src = url;
-      })
-    );
-  }
-  return cleanCache.get(url);
-}
-
-// Photo 2, 3, then 1 (a poster is the last resort): the first clean one, or null when none is
-async function firstCleanPhoto(p) {
-  const list = p.images?.length ? p.images : [p.image].filter(Boolean);
-  for (const u of [...new Set([list[1], list[2], list[0]].filter(Boolean))]) if (await isCleanPhoto(u)) return u;
-  return null;
-}
-
-// { sku: url | null } for the given products, or null while the photos are being checked
-function useCleanPhotos(list) {
-  const key = list.map((p) => p.sku).join(",");
-  const [state, setState] = useState({ key: null, map: null });
-  useEffect(() => {
-    let alive = true;
-    Promise.all(list.map(async (p) => [p.sku, await firstCleanPhoto(p)])).then((pairs) => {
-      if (alive) setState({ key, map: Object.fromEntries(pairs) });
-    });
-    return () => {
-      alive = false;
-    };
-    // the list is rebuilt every render; its SKUs are what matter
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  return state.key === key ? state.map : null;
-}
 
 function Shot({ url, className = "hm-tile-img", style }) {
   if (!url) return null;
@@ -133,16 +72,6 @@ export default function HomePage() {
   return (
     <div className="hm-root">
       <HeroSlider slides={slides} photo={photo} />
-
-      {/* Shop facts strip */}
-      <div style={{ background: T.surface, borderBottom: `1px solid ${T.line}` }}>
-        <div className="hm-facts" style={{ ...wrap, display: "flex", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap", padding: "14px 1.5rem" }}>
-          <Fact icon="pin">Parit Raja, Batu Pahat, Johor</Fact>
-          <Fact icon="clock">Mon – Sat · 11 AM – 7 PM</Fact>
-          <Fact icon="tag">Stringing from RM {MIN_FEE.toFixed(0)}</Fact>
-          <Fact icon="shield">Pay online · track every order</Fact>
-        </div>
-      </div>
 
       {/* Signed-in customers: points balance (and the daily +1 pop-up) */}
       <HomePoints />
@@ -476,15 +405,6 @@ function Heading({ eyebrow: label, title, link }) {
   );
 }
 
-function Fact({ icon, children }) {
-  return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: T.text }}>
-      <Icon name={icon} size={16} style={{ color: T.brand }} />
-      {children}
-    </span>
-  );
-}
-
 const wrap = { maxWidth: 1200, margin: "0 auto" };
 
 const eyebrow = { margin: 0, fontSize: 12, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: T.muted };
@@ -534,7 +454,7 @@ const HOME_CSS = `
   .hm-btn-dark:hover { background: ${T.brandHover} !important; border-color: ${T.brandHover} !important; }
   .hm-hero-arrow:hover { background: rgba(255,255,255,0.12) !important; border-color: #fff !important; }
   .hm-service-row { transition: background .15s ease; }
-  .hm-service-row:hover { background: #1C313B !important; }
+  .hm-service-row:hover { background: ${T.nightHover} !important; }
   .hm-service-row:hover .hm-row-arrow { transform: translateX(3px); color: #fff !important; }
   .hm-row-arrow { transition: transform .15s ease; }
 
@@ -563,7 +483,6 @@ const HOME_CSS = `
     .hm-sports { grid-template-columns: 1fr !important; }
     .hm-finder { grid-template-columns: 1fr !important; padding: 2rem 1.5rem !important; }
     .hm-finder-img { height: 160px !important; }
-    .hm-facts { justify-content: flex-start !important; }
   }
   @media (max-width: 520px) {
     .hm-cats { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }

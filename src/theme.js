@@ -13,6 +13,10 @@ export const T = {
   brandHover: "#233841",
   brandSoft: "#EEF3F5",
   brandRing: "rgba(47, 74, 86, 0.16)",
+  // Sports-brand look (homepage, top bar, footer, sign-in): dark panels and the light panel behind product photos
+  night: "#14232B",
+  nightHover: "#1C313B",
+  panel: "#EEF2F4",
   success: "#15803D",
   successSoft: "#DCFCE7",
   warning: "#B45309",
