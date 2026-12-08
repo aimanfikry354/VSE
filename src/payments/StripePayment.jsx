@@ -10,11 +10,13 @@ import Icon from "../components/Icon";
 import { Button, Callout } from "../components/ui";
 import { useAuth } from "../auth/AuthContext";
 import { money } from "../shop/ShopContext";
-import { RETURN_PATH, STRIPE_APPEARANCE, completePayment, getStripe, paymentConfig } from "./stripeClient";
+import { RETURN_PATH, completePayment, getStripe, paymentConfig, stripeAppearance } from "./stripeClient";
+import { useThemeMode } from "../themeMode";
 
 // intent: { clientSecret, amount }; onBack: leave the payment step (e.g. to change the order)
 export default function StripePayment({ intent, onPaid, onBack, backLabel = "Back" }) {
   const [testMode, setTestMode] = useState(false);
+  const [mode] = useThemeMode();
   useEffect(() => {
     let live = true;
     paymentConfig()
@@ -26,7 +28,7 @@ export default function StripePayment({ intent, onPaid, onBack, backLabel = "Bac
   }, []);
 
   return (
-    <Elements stripe={getStripe()} options={{ clientSecret: intent.clientSecret, appearance: STRIPE_APPEARANCE, loader: "auto" }}>
+    <Elements stripe={getStripe()} options={{ clientSecret: intent.clientSecret, appearance: stripeAppearance(mode), loader: "auto" }}>
       <PayForm amount={intent.amount} testMode={testMode} onPaid={onPaid} onBack={onBack} backLabel={backLabel} />
     </Elements>
   );

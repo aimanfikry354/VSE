@@ -25,7 +25,7 @@ function variantStyle(variant, disabled) {
       boxShadow: disabled ? "none" : "0 1px 2px rgba(15, 23, 42, 0.08), 0 4px 12px rgba(47, 74, 86, 0.2)",
     };
   }
-  if (variant === "danger") return { background: T.dangerSoft, color: T.danger, border: "1px solid #FECACA" };
+  if (variant === "danger") return { background: T.dangerSoft, color: T.danger, border: `1px solid ${T.dangerLine}` };
   if (variant === "ghost") return { background: "transparent", color: T.brand, border: "1px solid transparent" };
   if (variant === "light") return { background: "#fff", color: T.brand, border: "1px solid transparent" };
   return { background: T.surface, color: T.text, border: `1px solid ${T.line}` };
@@ -231,7 +231,7 @@ export function Tabs({ tabs, active, onChange, full }) {
         padding: 4,
         maxWidth: "100%",
         overflowX: "auto",
-        background: "#EEF2F6",
+        background: T.track,
         border: `1px solid ${T.line}`,
         borderRadius: 12,
         boxSizing: "border-box",

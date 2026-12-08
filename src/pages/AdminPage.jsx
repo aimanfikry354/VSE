@@ -317,7 +317,7 @@ function NotificationBell({ store, role, go }) {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              border: "2px solid #fff",
+              border: `2px solid ${T.surface}`,
               boxSizing: "border-box",
             }}
           >

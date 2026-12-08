@@ -8,6 +8,8 @@
 //   PUT  /api/auth/me         update name / phone (delivery addresses: routes/addresses.js)
 //   POST /api/auth/password/code   email a 6-digit code to change the password (needs the current password)
 //   POST /api/auth/password   change own password: current password + new password + the emailed code
+//   POST /api/auth/email/code { newEmail } → a 6-digit code to the CURRENT email (permission to change it)
+//   POST /api/auth/email      { newEmail, code } → the email changes; old and new address are told
 //   POST /api/auth/me/photo   upload a profile photo (multipart field "photo", JPG/PNG/WebP up to 2 MB)
 //   DELETE /api/auth/me/photo remove it
 //   POST /api/auth/forgot     email a "reset your password" link (any role; same answer whether the email exists)
@@ -351,6 +353,115 @@ router.post(
       lines: ["Your VSE Sport Centre password was just changed from your account page, verified with a code sent to this email.", "If this wasn't you, contact the shop straight away."],
     });
     res.json({ ok: true });
+  })
+);
+
+// ---------------------------------------------------------------------------
+// Changing your email needs permission from the email you have now: a 6-digit code is sent there (same rules as the
+// password code: table email_codes, purpose 'email', CODE_MINUTES, CODE_TRIES, CODES_PER_15_MIN). The code is tied
+// to the new address (it is part of the hash), so it can't be used for a different one. Afterwards both the old
+// and the new address get a notice. Google sign-in keeps working (it matches by google_id).
+// ---------------------------------------------------------------------------
+const emailCodeHash = (userId, newEmail, code) => sha256(`${userId}:email:${newEmail}:${code}`);
+
+async function emailTaken(db, mail, userId) {
+  const [[row]] = await db.query("SELECT id FROM users WHERE email = ? AND id <> ?", [mail, userId]);
+  return Boolean(row);
+}
+
+// body: { newEmail } → emails the code to the CURRENT address → { sentTo (masked), minutes }
+router.post(
+  "/email/code",
+  requireAuth,
+  route(async (req, res) => {
+    const next = email(req.body.newEmail);
+    const [[user]] = await pool.query("SELECT id, name, email FROM users WHERE id = ? AND is_active = 1", [req.user.id]);
+    if (!user) throw new HttpError(401, "Please sign in again.");
+    if (next === user.email.toLowerCase()) throw new HttpError(400, "That is already your email.");
+    if (await emailTaken(pool, next, user.id)) throw new HttpError(409, "Another account already uses that email.");
+    const [[recent]] = await pool.query(
+      "SELECT COUNT(*) AS n FROM email_codes WHERE user_id = ? AND purpose = 'email' AND created_at > NOW() - INTERVAL 15 MINUTE",
+      [user.id]
+    );
+    if (recent.n >= CODES_PER_15_MIN) throw new HttpError(429, "Too many codes asked for. Please wait 15 minutes and try again.");
+
+    const code = String(randomInt(0, 1000000)).padStart(6, "0");
+    await pool.query("UPDATE email_codes SET used_at = NOW() WHERE user_id = ? AND purpose = 'email' AND used_at IS NULL", [user.id]);
+    await pool.query("INSERT INTO email_codes (user_id, purpose, code_hash, expires_at) VALUES (?, 'email', ?, NOW() + INTERVAL ? MINUTE)", [
+      user.id,
+      emailCodeHash(user.id, next, code),
+      CODE_MINUTES,
+    ]);
+    sendMail({
+      to: user.email,
+      subject: `${code} is your verification code · VSE Sport Centre`,
+      heading: `Hi ${user.name.split(" ")[0]}, here is your code`,
+      lines: [
+        `Someone asked to change the email of your VSE Sport Centre account to ${next}. To allow it, enter this code: ${code}`,
+        `It works once, for ${CODE_MINUTES} minutes. If you didn't ask for this, ignore this email: your email stays the same.`,
+      ],
+    });
+    if (!mailConfigured() && process.env.NODE_ENV !== "production") {
+      console.log(`ℹ  Email isn't set up (SMTP_* in server/.env), so here is the email-change code for ${user.email}, valid ${CODE_MINUTES} min: ${code}`);
+    }
+    res.json({ sentTo: maskEmail(user.email), minutes: CODE_MINUTES });
+  })
+);
+
+// body: { newEmail, code } → { user }
+router.post(
+  "/email",
+  requireAuth,
+  route(async (req, res) => {
+    const next = email(req.body.newEmail);
+    const code = String(req.body.code ?? "").replace(/\s/g, "");
+    if (!/^\d{6}$/.test(code)) throw new HttpError(400, "Enter the 6-digit code we emailed you.");
+    let result;
+    await withTransaction(async (db) => {
+      const [[user]] = await db.query("SELECT id, name, email, role FROM users WHERE id = ? AND is_active = 1 FOR UPDATE", [req.user.id]);
+      if (!user) throw new HttpError(401, "Please sign in again.");
+      const [[row]] = await db.query(
+        `SELECT id, code_hash, attempts FROM email_codes
+          WHERE user_id = ? AND purpose = 'email' AND used_at IS NULL AND expires_at > NOW()
+          ORDER BY id DESC LIMIT 1 FOR UPDATE`,
+        [user.id]
+      );
+      if (!row) throw new HttpError(400, "This code has expired or was already used. Ask for a new one.");
+      if (row.attempts >= CODE_TRIES) throw new HttpError(400, "Too many wrong tries. Ask for a new code.");
+      if (row.code_hash !== emailCodeHash(user.id, next, code)) {
+        await db.query("UPDATE email_codes SET attempts = attempts + 1 WHERE id = ?", [row.id]);
+        result = { wrong: CODE_TRIES - row.attempts - 1 }; // commit the counted try, then answer
+        return;
+      }
+      if (await emailTaken(db, next, user.id)) throw new HttpError(409, "Another account already uses that email.");
+      await db.query("UPDATE email_codes SET used_at = NOW() WHERE id = ?", [row.id]);
+      try {
+        await db.query("UPDATE users SET email = ? WHERE id = ?", [next, user.id]);
+      } catch (err) {
+        if (err.code === "ER_DUP_ENTRY") throw new HttpError(409, "Another account already uses that email.");
+        throw err;
+      }
+      if (user.role !== "customer") await logActivity(db, user.id, "Staff", `${user.name} changed their email (verified by email)`);
+      result = { user, oldEmail: user.email };
+    });
+    if (result.wrong !== undefined) {
+      throw new HttpError(400, result.wrong > 0 ? `That code isn't right. ${result.wrong} tr${result.wrong === 1 ? "y" : "ies"} left.` : "Too many wrong tries. Ask for a new code.");
+    }
+    const first = result.user.name.split(" ")[0];
+    sendMail({
+      to: result.oldEmail,
+      subject: "Your email was changed · VSE Sport Centre",
+      heading: `Hi ${first}, your email was changed`,
+      lines: [`Your VSE Sport Centre account now uses ${next}, approved with a code sent to this address.`, "If this wasn't you, contact the shop straight away."],
+    });
+    sendMail({
+      to: next,
+      subject: "This is now your VSE Sport Centre email",
+      heading: `Hi ${first}, welcome to your new email`,
+      lines: ["Sign in to VSE Sport Centre with this address from now on. Order and booking updates will come here."],
+    });
+    const [[user]] = await pool.query(`SELECT ${PROFILE_COLUMNS} FROM users WHERE id = ?`, [req.user.id]);
+    res.json({ user });
   })
 );
 

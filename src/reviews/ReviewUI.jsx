@@ -109,7 +109,7 @@ export function ReviewForm({ orderNo, item, onClose, onDone }) {
         </div>
 
         {/* Points guide: the more they add, the more they earn */}
-        <div style={{ background: T.brandSoft, border: "1px solid #D5E0E5", borderRadius: 14, padding: "0.9rem 1rem" }}>
+        <div style={{ background: T.brandSoft, border: `1px solid ${T.brandLine}`, borderRadius: 14, padding: "0.9rem 1rem" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 8 }}>
             <strong style={{ fontSize: 14, color: T.ink }}>Add text, photos and a video to earn {MAX_REVIEW_POINTS} points</strong>
             <span style={{ fontSize: 13, fontWeight: 700, color: T.brand, whiteSpace: "nowrap" }}>

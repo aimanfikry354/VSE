@@ -138,7 +138,7 @@ function AttentionChip({ icon, text, onClick }) {
         borderRadius: 999,
         border: `1px solid ${T.warningLine}`,
         background: T.warningSoft,
-        color: "#92400E",
+        color: T.warningText,
         fontSize: 13,
         fontWeight: 600,
         cursor: "pointer",

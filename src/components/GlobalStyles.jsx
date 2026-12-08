@@ -1,8 +1,8 @@
-import { T } from "../theme";
+import { T, THEME_CSS } from "../theme";
 
 // Site-wide hover/focus states, animations and responsive rules for the ui-* classes
 // (inline styles can't express these). Rules need !important to beat inline styles.
-const GLOBAL_CSS = `
+const GLOBAL_CSS = `${THEME_CSS}
   .ui-root a:focus-visible, .ui-root button:focus-visible { outline: 2px solid ${T.brand}; outline-offset: 2px; }
   .ui-input:focus { border-color: ${T.brand} !important; box-shadow: 0 0 0 4px ${T.brandRing}; outline: none; }
   .ui-input::placeholder { color: ${T.faint}; }
@@ -16,7 +16,7 @@ const GLOBAL_CSS = `
   .ui-btn-primary:not(:disabled):hover { background: ${T.brandHover} !important; }
   .ui-btn-secondary:not(:disabled):hover { background: ${T.subtle} !important; border-color: ${T.lineStrong} !important; color: ${T.ink} !important; }
   .ui-btn-ghost:not(:disabled):hover { background: ${T.brandSoft} !important; }
-  .ui-btn-danger:not(:disabled):hover { background: #FEE2E2 !important; }
+  .ui-btn-danger:not(:disabled):hover { background: ${T.dangerHover} !important; }
   .ui-btn-light:not(:disabled):hover { background: ${T.brandSoft} !important; }
 
   .ui-chip[aria-pressed="false"]:not(:disabled):hover { border-color: ${T.brand} !important; color: ${T.brand} !important; }
@@ -27,6 +27,7 @@ const GLOBAL_CSS = `
   .ui-topbar .ui-btn-secondary { border-color: transparent !important; border-radius: 2px !important; background: transparent !important; }
   .ui-topbar .ui-btn-secondary:not(:disabled):hover { background: ${T.subtle} !important; }
   .ui-nav-action:hover { background: ${T.subtle}; }
+  .ui-theme-option[aria-checked="false"]:hover { background: ${T.subtle} !important; color: ${T.ink} !important; }
   .ui-nav-cta:hover { background: ${T.nightHover} !important; }
   .ui-nav-cta-outline:hover { background: ${T.subtle} !important; }
   .ui-topstrip-link:hover { text-decoration: underline !important; text-underline-offset: 3px; }

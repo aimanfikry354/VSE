@@ -4,7 +4,7 @@
 import { SERVICES } from "./constants";
 import { paidWith } from "./payments/paymentText";
 import { racketSets } from "./stringingText";
-import { T } from "./theme";
+import { LIGHT as T } from "./theme"; // a canvas needs real colours; the ticket image is always light
 
 // Bookings with a drop-off time have a ticket (a repair still waiting for its price doesn't)
 export const hasTicket = (b) => Boolean(b?.date && b?.time) && !["Cancelled", "Declined", "Not repairable"].includes(b.status);

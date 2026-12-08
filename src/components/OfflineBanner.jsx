@@ -17,7 +17,7 @@ export default function OfflineBanner() {
   }
 
   return (
-    <div role="alert" style={{ background: T.dangerSoft, borderBottom: "1px solid #FECACA", color: T.danger }}>
+    <div role="alert" style={{ background: T.dangerSoft, borderBottom: `1px solid ${T.dangerLine}`, color: T.danger }}>
       <div style={{ maxWidth: 1100, margin: "0 auto", padding: "8px 1.5rem", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 13 }}>
         <Icon name="alert" size={16} />
         <span style={{ flex: 1, minWidth: 200 }}>

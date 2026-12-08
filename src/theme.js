@@ -1,6 +1,10 @@
-// Shared "clean & minimal" theme for the whole site.
+// Shared theme for the whole site, in a light and a dark mode.
 // Every page uses this theme (the old COLORS in constants.js are unused legacy).
-export const T = {
+//
+// T's values are CSS variables (`var(--vse-ink)`…), defined for both modes in THEME_CSS (GlobalStyles), so inline
+// styles follow the mode (<html data-theme="dark">, see themeMode.js) without re-rendering. Anything that needs a
+// real colour (a canvas, Stripe's payment box) reads LIGHT / DARK, or palette(mode).
+export const LIGHT = {
   ink: "#0F172A",
   text: "#334155",
   muted: "#64748B",
@@ -9,9 +13,11 @@ export const T = {
   lineStrong: "#CBD5E1",
   subtle: "#F8FAFC",
   surface: "#FFFFFF",
+  track: "#EEF2F6", // tab bars and other recessed tracks
   brand: "#2F4A56",
   brandHover: "#233841",
   brandSoft: "#EEF3F5",
+  brandLine: "#D5E0E5",
   brandRing: "rgba(47, 74, 86, 0.16)",
   // Sports-brand look (homepage, top bar, footer, sign-in): dark panels and the light panel behind product photos
   night: "#14232B",
@@ -19,25 +25,84 @@ export const T = {
   panel: "#EEF2F4",
   success: "#15803D",
   successSoft: "#DCFCE7",
+  successBg: "#F0FDF4",
+  successLine: "#BBF7D0",
   warning: "#B45309",
+  warningText: "#92400E",
   warningSoft: "#FFFBEB",
   warningLine: "#FDE68A",
   danger: "#B91C1C",
   dangerSoft: "#FEF2F2",
+  dangerHover: "#FEE2E2",
+  dangerLine: "#FECACA",
+  info: "#1D4ED8",
+  infoIcon: "#2563EB",
+  infoBg: "#EFF6FF",
+  infoLine: "#BFDBFE",
   // Chart series colour (validated: lightness band, chroma >= 0.10, >= 3:1 on white) + hover/track steps
   chart: "#2A7AA8",
   chartHover: "#1F6690",
   chartTrack: "#E4EEF5",
 };
 
+export const DARK = {
+  ink: "#F1F5F9",
+  text: "#CBD5E1",
+  muted: "#94A3B8",
+  faint: "#64748B",
+  line: "#26343D",
+  lineStrong: "#36464F",
+  subtle: "#0D1519",
+  surface: "#141F25",
+  track: "#0F181D",
+  brand: "#4F7D8F",
+  brandHover: "#5E8DA0",
+  brandSoft: "#1A2B33",
+  brandLine: "#2C4450",
+  brandRing: "rgba(110, 160, 180, 0.3)",
+  night: "#091014",
+  nightHover: "#14212A",
+  panel: "#DDE4E8", // stays light: product photos are blended onto it
+  success: "#4ADE80",
+  successSoft: "#14321F",
+  successBg: "#0F2618",
+  successLine: "#1F5132",
+  warning: "#FBBF24",
+  warningText: "#FCD34D",
+  warningSoft: "#2A2210",
+  warningLine: "#5C4A1A",
+  danger: "#F87171",
+  dangerSoft: "#2E1717",
+  dangerHover: "#3D1D1D",
+  dangerLine: "#5B2626",
+  info: "#93C5FD",
+  infoIcon: "#60A5FA",
+  infoBg: "#132238",
+  infoLine: "#1E3A5F",
+  chart: "#5AA9D6",
+  chartHover: "#7BBBE0",
+  chartTrack: "#1E2E38",
+};
+
+export const palette = (mode) => (mode === "dark" ? DARK : LIGHT);
+
+export const T = Object.fromEntries(Object.keys(LIGHT).map((k) => [k, `var(--vse-${k})`]));
+
+const vars = (p) => Object.entries(p).map(([k, v]) => `--vse-${k}: ${v};`).join(" ");
+export const THEME_CSS = `
+  :root { ${vars(LIGHT)} color-scheme: light; }
+  :root[data-theme="dark"] { ${vars(DARK)} color-scheme: dark; }
+  html, body { background: ${T.subtle}; }
+`;
+
 // Semantic colour sets for badges, callouts and stat tiles
 export const TONES = {
   neutral: { bg: T.subtle, color: T.text, border: T.line, icon: T.muted },
-  brand: { bg: T.brandSoft, color: T.brand, border: "#D5E0E5", icon: T.brand },
-  success: { bg: "#F0FDF4", color: T.success, border: "#BBF7D0", icon: T.success },
-  warning: { bg: T.warningSoft, color: "#92400E", border: T.warningLine, icon: T.warning },
-  danger: { bg: T.dangerSoft, color: T.danger, border: "#FECACA", icon: T.danger },
-  info: { bg: "#EFF6FF", color: "#1D4ED8", border: "#BFDBFE", icon: "#2563EB" },
+  brand: { bg: T.brandSoft, color: T.brand, border: T.brandLine, icon: T.brand },
+  success: { bg: T.successBg, color: T.success, border: T.successLine, icon: T.success },
+  warning: { bg: T.warningSoft, color: T.warningText, border: T.warningLine, icon: T.warning },
+  danger: { bg: T.dangerSoft, color: T.danger, border: T.dangerLine, icon: T.danger },
+  info: { bg: T.infoBg, color: T.info, border: T.infoLine, icon: T.infoIcon },
 };
 
 export const cardStyle = {

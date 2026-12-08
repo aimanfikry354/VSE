@@ -132,7 +132,7 @@ const badge = {
   alignItems: "center",
   justifyContent: "center",
   boxSizing: "border-box",
-  border: "2px solid #fff",
+  border: `2px solid ${T.surface}`,
 };
 
 const panel = {

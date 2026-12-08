@@ -7,6 +7,7 @@ import { Avatar, Logo } from "./ui";
 import { useShop } from "../shop/ShopContext";
 import { isStaff, useAuth } from "../auth/AuthContext";
 import NotificationBell from "./NotificationBell";
+import ThemeToggle from "./ThemeToggle";
 import SignOutDialog from "./SignOutDialog";
 import { useNotifications } from "./useNotifications";
 
@@ -133,6 +134,7 @@ export default function NavBar() {
 
           {/* Desktop actions */}
           <div className="ui-nav-actions" style={{ display: "flex", gap: 4, alignItems: "center" }}>
+            <ThemeToggle />
             {bell}
             {!staff && cartButton}
             <span style={{ width: 1, height: 24, background: T.line, margin: "0 8px" }} />
@@ -163,6 +165,7 @@ export default function NavBar() {
 
           {/* Mobile: bell, cart + menu toggle */}
           <div className="ui-nav-toggle" style={{ gap: 4, alignItems: "center" }}>
+            <ThemeToggle />
             {bell}
             {!staff && cartButton}
             <button

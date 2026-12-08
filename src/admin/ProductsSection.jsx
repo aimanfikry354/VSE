@@ -862,7 +862,7 @@ const tileButton = {
   justifyContent: "center",
   border: `1px solid ${T.line}`,
   borderRadius: 6,
-  background: "rgba(255, 255, 255, 0.92)",
+  background: T.surface,
   color: T.danger,
   cursor: "pointer",
   padding: 0,
@@ -1096,9 +1096,9 @@ function stockChip(stock) {
     fontSize: 12,
     padding: "2px 8px",
     borderRadius: 6,
-    border: `1px solid ${stock <= 0 ? "#FECACA" : stock < LOW_STOCK ? T.warningLine : T.line}`,
+    border: `1px solid ${stock <= 0 ? T.dangerLine : stock < LOW_STOCK ? T.warningLine : T.line}`,
     background: stock <= 0 ? T.dangerSoft : stock < LOW_STOCK ? T.warningSoft : T.subtle,
-    color: stock <= 0 ? T.danger : stock < LOW_STOCK ? "#92400E" : T.text,
+    color: stock <= 0 ? T.danger : stock < LOW_STOCK ? T.warningText : T.text,
     whiteSpace: "nowrap",
   };
 }

@@ -6,7 +6,9 @@ import { useEffect, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { T, cardStyle, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
-import { Badge, Button, Callout, Chip, EmptyState, Field, Modal, PageHeader, Tabs } from "../components/ui";
+import { Avatar, Badge, Button, Callout, Chip, EmptyState, Field, Modal } from "../components/ui";
+import { ThemeSwitch } from "../components/ThemeToggle";
+import { useThemeMode } from "../themeMode";
 import { api } from "../api";
 import ProfilePhoto from "../components/ProfilePhoto";
 import { isStaff, useAuth } from "../auth/AuthContext";
@@ -63,31 +65,81 @@ export default function ProfilePage() {
   if (isStaff(user)) return <Navigate to="/admin" replace />;
 
   return (
-    <div style={{ maxWidth: 960, margin: "0 auto", padding: "2rem 1.5rem 3rem" }}>
-      <PageHeader eyebrow="My account" title={`Hi, ${user.name.split(" ")[0]}`} subtitle={user.email} actions={<ProfilePhoto size={64} />} />
+    <div className="pf-root">
+      {/* Header band (sports-brand look, like the homepage hero) */}
+      <section style={{ background: T.night, color: "#fff" }}>
+        <div className="pf-head" style={{ ...pfWrap, display: "flex", alignItems: "center", gap: 22, padding: "2.5rem 1.5rem 2.25rem" }}>
+          <span style={{ borderRadius: "50%", boxShadow: "0 0 0 3px rgba(255,255,255,0.18)", flexShrink: 0 }}>
+            <Avatar user={user} size={76} />
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <p style={{ ...pfEyebrow, color: "rgba(255,255,255,0.62)" }}>My account</p>
+            <h1 style={{ fontSize: "clamp(26px, 4vw, 40px)", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.01em", lineHeight: 1.05, margin: "8px 0 6px", overflowWrap: "anywhere" }}>
+              Hi, {user.name.split(" ")[0]}
+            </h1>
+            <p style={{ margin: 0, fontSize: 14, color: "rgba(255,255,255,0.72)", overflowWrap: "anywhere" }}>{user.email}</p>
+          </div>
+        </div>
+      </section>
 
-      <div style={{ marginBottom: "1.5rem" }}>
-        <Tabs
-          tabs={[
-            { id: "details", label: "Account details", icon: "user" },
-            { id: "orders", label: "Orders", icon: "package" },
-            { id: "history", label: "History", icon: "calendar" },
-            { id: "recommendations", label: "Recommendations", icon: "sparkles" },
-          ]}
-          active={tab}
-          onChange={setTab}
-        />
+      {/* Underline tabs */}
+      <div style={{ background: T.surface, borderBottom: `1px solid ${T.line}` }}>
+        <div role="tablist" aria-label="My account" className="pf-tabs" style={{ ...pfWrap, display: "flex", gap: 4, overflowX: "auto", padding: "0 1.5rem" }}>
+          {PROFILE_TABS.map((t) => {
+            const on = t.id === tab;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                className="pf-tab"
+                onClick={() => setTab(t.id)}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 8,
+                  padding: "18px 14px",
+                  border: "none",
+                  background: "none",
+                  boxShadow: on ? `inset 0 -3px 0 ${T.brand}` : "none",
+                  color: on ? T.ink : T.muted,
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  letterSpacing: "0.12em",
+                  textTransform: "uppercase",
+                  whiteSpace: "nowrap",
+                  cursor: "pointer",
+                }}
+              >
+                <Icon name={t.icon} size={16} />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <div key={tab} className="ui-fade">
+      <div key={tab} className="ui-fade" style={{ ...pfWrap, padding: "2rem 1.5rem 3rem" }}>
         {tab === "details" && <DetailsTab />}
         {tab === "orders" && <OrdersTab token={token} highlight={searchParams.get("order")} />}
         {tab === "history" && <HistoryTab token={token} highlight={searchParams.get("booking")} />}
         {tab === "recommendations" && <RecommendationsTab />}
       </div>
+      <style>{`.pf-tab[aria-selected="false"]:hover { color: ${T.ink} !important; box-shadow: inset 0 -3px 0 ${T.lineStrong} !important; }
+@media (max-width: 560px) { .pf-head { gap: 14px !important; padding-top: 1.75rem !important; padding-bottom: 1.5rem !important; } .pf-tab { padding: 16px 10px !important; } }`}</style>
     </div>
   );
 }
+
+const PROFILE_TABS = [
+  { id: "details", label: "Account details", icon: "user" },
+  { id: "orders", label: "Orders", icon: "package" },
+  { id: "history", label: "History", icon: "calendar" },
+  { id: "recommendations", label: "Recommendations", icon: "sparkles" },
+];
+const pfWrap = { maxWidth: 1000, margin: "0 auto", boxSizing: "border-box" };
+const pfEyebrow = { margin: 0, fontSize: 12, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: T.muted };
 
 // ===================================================================
 // History — service bookings and repair requests with a live status tracker
@@ -759,7 +811,7 @@ function OrderCard({ order: o, token, highlighted, onChange }) {
             gap: 12,
             flexWrap: "wrap",
             background: T.brandSoft,
-            border: "1px solid #D5E0E5",
+            border: `1px solid ${T.brandLine}`,
             borderRadius: 12,
             padding: "10px 14px",
             marginBottom: "1rem",
@@ -1020,52 +1072,341 @@ function SavedRecommendation({ rec: r, products, onRename, onDelete }) {
 // Account details & password
 // ===================================================================
 
+// Every item is a row with its current value and an Edit button that opens a small form in place (one at a time).
+// Changing the email or password needs a 6-digit code sent to the current email (the account owner's permission).
 function DetailsTab() {
   const { user, token, setUser } = useAuth();
-  const [form, setForm] = useState({ name: user.name, phone: user.phone || "" });
-  const [msg, setMsg] = useState(null);
-  const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState(null); // "name" | "phone" | "email" | "password" | null
+  const [saved, setSaved] = useState(null); // { row, text } after a change
+  const [mode] = useThemeMode();
+  const open = (row) => {
+    setSaved(null);
+    setEditing(row);
+  };
+  const close = () => setEditing(null);
+  const done = (row, text) => {
+    setEditing(null);
+    setSaved({ row, text });
+  };
 
-  async function saveDetails(e) {
-    e.preventDefault();
-    setMsg(null);
-    setSaving(true);
-    try {
-      const { user: updated } = await api.put("/auth/me", form, { token });
-      setUser(updated);
-      setMsg({ tone: "success", text: "Your details have been saved." });
-    } catch (err) {
-      setMsg({ tone: "danger", text: err.message });
-    }
-    setSaving(false);
+  async function saveProfile(changes) {
+    const { user: updated } = await api.put("/auth/me", { name: user.name, phone: user.phone || "", ...changes }, { token });
+    setUser(updated);
   }
 
+  const rows = [
+    {
+      id: "name",
+      label: "Full name",
+      icon: "user",
+      value: user.name,
+      form: (
+        <TextEdit
+          label="Full name"
+          icon="user"
+          initial={user.name}
+          autoComplete="name"
+          onCancel={close}
+          onSave={async (v) => {
+            if (!v.trim()) throw new Error("Enter your name.");
+            await saveProfile({ name: v.trim() });
+            done("name", "Your name was saved.");
+          }}
+        />
+      ),
+    },
+    {
+      id: "email",
+      label: "Email",
+      icon: "mail",
+      value: user.email,
+      note: "Changing it needs a code sent to this email.",
+      form: <EmailEdit onCancel={close} onDone={(u) => (setUser(u), done("email", `Your email is now ${u.email}. We told both addresses.`))} />,
+    },
+    {
+      id: "phone",
+      label: "Phone number",
+      icon: "phone",
+      value: user.phone || "Not added",
+      empty: !user.phone,
+      form: (
+        <TextEdit
+          label="Phone number"
+          icon="phone"
+          type="tel"
+          initial={user.phone || ""}
+          placeholder="+60 12-345 6789"
+          autoComplete="tel"
+          onCancel={close}
+          onSave={async (v) => {
+            await saveProfile({ phone: v.trim() });
+            done("phone", v.trim() ? "Your phone number was saved." : "Your phone number was removed.");
+          }}
+        />
+      ),
+    },
+    {
+      id: "password",
+      label: "Password",
+      icon: "lock",
+      value: "••••••••••",
+      note: "Changing it needs your current password and a code sent to your email.",
+      form: (
+        <div>
+          <ChangePasswordForm token={token} />
+          <button type="button" onClick={close} style={{ ...pfTextButton, marginTop: 12 }}>
+            Close
+          </button>
+        </div>
+      ),
+    },
+  ];
+
   return (
-    <div className="pf-grid" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.2fr) minmax(0, 1fr)", gap: "1.25rem", alignItems: "start" }}>
-      <form onSubmit={saveDetails} style={{ ...cardStyle, padding: "1.5rem", display: "flex", flexDirection: "column", gap: 14 }}>
-        <p style={eyebrowStyle}>Your details</p>
-        {msg && <Callout tone={msg.tone} icon={msg.tone === "success" ? "check" : "alert"}>{msg.text}</Callout>}
-        <Field label="Full name" icon="user" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-        <Field label="Email" icon="mail" value={user.email} disabled hint="Contact the shop to change your email." />
-        <Field label="Phone number" icon="phone" type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-        <Button type="submit" icon="check" disabled={saving}>
-          {saving ? "Saving…" : "Save details"}
-        </Button>
-      </form>
+    <div style={{ display: "grid", gap: "2rem" }}>
+      <section>
+        <SectionTitle eyebrow="Profile" title="Personal details" />
+        <div style={pfPanel}>
+          <div className="pf-row" style={rowStyle}>
+            <RowLabel icon="camera" label="Profile photo" />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <ProfilePhoto size={52} />
+            </div>
+          </div>
+          {rows.map((r) => (
+            <div key={r.id} className="pf-row" style={{ ...rowStyle, flexWrap: "wrap", background: editing === r.id ? T.subtle : "transparent" }}>
+              <RowLabel icon={r.icon} label={r.label} />
+              <div style={{ flex: 1, minWidth: 180 }}>
+                <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: r.empty ? T.faint : T.ink, overflowWrap: "anywhere" }}>{r.value}</p>
+                {r.note && editing !== r.id && <p style={{ margin: "3px 0 0", fontSize: 12, color: T.muted }}>{r.note}</p>}
+                {saved?.row === r.id && (
+                  <p role="status" style={{ display: "flex", alignItems: "center", gap: 6, margin: "6px 0 0", fontSize: 13, color: T.success, fontWeight: 600 }}>
+                    <Icon name="check" size={15} />
+                    {saved.text}
+                  </p>
+                )}
+              </div>
+              {editing !== r.id && (
+                <button type="button" className="pf-edit" onClick={() => open(r.id)} aria-label={`Edit ${r.label.toLowerCase()}`} style={editButton}>
+                  <Icon name="pencil" size={15} />
+                  Edit
+                </button>
+              )}
+              {editing === r.id && <div style={{ flexBasis: "100%", paddingTop: 14 }}>{r.form}</div>}
+            </div>
+          ))}
+        </div>
+      </section>
 
-      <div style={{ ...cardStyle, padding: "1.5rem" }}>
-        <ChangePasswordForm token={token} title={<p style={{ ...eyebrowStyle, margin: 0 }}>Change password</p>} />
-      </div>
+      <section>
+        <SectionTitle eyebrow="Display" title="Appearance" />
+        <div style={pfPanel}>
+          <div className="pf-row" style={{ ...rowStyle, flexWrap: "wrap" }}>
+            <RowLabel icon={mode === "dark" ? "moon" : "sun"} label="Theme" />
+            <div style={{ flex: 1, minWidth: 180 }}>
+              <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: T.ink }}>{mode === "dark" ? "Dark mode" : "Light mode"}</p>
+              <p style={{ margin: "3px 0 0", fontSize: 12, color: T.muted }}>For the whole site on this device. Also in the top bar.</p>
+            </div>
+            <ThemeSwitch />
+          </div>
+        </div>
+      </section>
 
-      <AddressBook />
+      <section>
+        <SectionTitle eyebrow="Delivery" title="Addresses" />
+        <AddressBook />
+      </section>
 
-      <style>{`@media (max-width: 760px) { .pf-grid { grid-template-columns: 1fr !important; } }
-@media (max-width: 420px) { .pf-address-row { grid-template-columns: 1fr !important; } }
+      <style>{`@media (max-width: 420px) { .pf-address-row { grid-template-columns: 1fr !important; } }
 .pf-address-card { transition: border-color 0.15s ease, box-shadow 0.15s ease; }
-.pf-address-card:hover { border-color: ${T.lineStrong} !important; }`}</style>
+.pf-address-card:hover { border-color: ${T.lineStrong} !important; }
+.pf-edit:hover { background: ${T.night} !important; border-color: ${T.night} !important; color: #fff !important; }
+.pf-text-btn:hover { color: ${T.ink} !important; text-decoration: underline; }
+@media (max-width: 560px) { .pf-row { gap: 10px !important; } .pf-row-label { width: 100% !important; } }`}</style>
     </div>
   );
 }
+
+function SectionTitle({ eyebrow, title }) {
+  return (
+    <div style={{ marginBottom: 12 }}>
+      <p style={{ ...pfEyebrow, color: T.brand }}>{eyebrow}</p>
+      <h2 style={{ fontSize: 22, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.02em", color: T.ink, margin: "6px 0 0" }}>{title}</h2>
+    </div>
+  );
+}
+
+function RowLabel({ icon, label }) {
+  return (
+    <span className="pf-row-label" style={{ width: 170, flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 10, fontSize: 12, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: T.muted }}>
+      <Icon name={icon} size={17} style={{ color: T.brand }} />
+      {label}
+    </span>
+  );
+}
+
+// One text value (name, phone): field + Save / Cancel
+function TextEdit({ label, initial, onSave, onCancel, ...fieldProps }) {
+  const [value, setValue] = useState(initial);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      await onSave(value);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} style={{ display: "grid", gap: 12, maxWidth: 460 }}>
+      {error && <Callout tone="danger" icon="alert">{error}</Callout>}
+      <Field label={label} autoFocus value={value} onChange={(e) => setValue(e.target.value)} {...fieldProps} />
+      <EditActions busy={busy} label="Save" busyLabel="Saving…" onCancel={onCancel} />
+    </form>
+  );
+}
+
+function EditActions({ busy, label, busyLabel, onCancel, disabled }) {
+  return (
+    <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+      <Button type="submit" icon="check" disabled={busy || disabled} style={pfSquare}>
+        {busy ? busyLabel : label}
+      </Button>
+      <Button variant="secondary" onClick={onCancel} disabled={busy} style={{ ...pfSquare, fontWeight: 700 }}>
+        Cancel
+      </Button>
+    </div>
+  );
+}
+
+const EMAIL_RESEND_SECONDS = 60;
+
+// New email → a code is sent to the CURRENT email (permission) → enter it → the email changes
+function EmailEdit({ onCancel, onDone }) {
+  const { user, token } = useAuth();
+  const [next, setNext] = useState("");
+  const [sent, setSent] = useState(null); // { sentTo, minutes, email }
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [wait, setWait] = useState(0);
+
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+
+  async function sendCode(e) {
+    e?.preventDefault();
+    setError("");
+    const mail = next.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return setError("Enter a valid email address.");
+    if (mail === user.email.toLowerCase()) return setError("That is already your email.");
+    setBusy(true);
+    try {
+      const res = await api.post("/auth/email/code", { newEmail: mail }, { token });
+      setSent({ ...res, email: mail });
+      setCode("");
+      setWait(EMAIL_RESEND_SECONDS);
+    } catch (err) {
+      setError(err.message);
+    }
+    setBusy(false);
+  }
+
+  async function confirm(e) {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      const { user: updated } = await api.post("/auth/email", { newEmail: sent.email, code }, { token });
+      onDone(updated);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  if (!sent) {
+    return (
+      <form onSubmit={sendCode} style={{ display: "grid", gap: 12, maxWidth: 460 }}>
+        {error && <Callout tone="danger" icon="alert">{error}</Callout>}
+        <Field label="New email" icon="mail" type="email" autoFocus autoComplete="email" placeholder="you@example.com" value={next} onChange={(e) => setNext(e.target.value)} />
+        <p style={{ margin: 0, fontSize: 13, color: T.muted, lineHeight: 1.55 }}>
+          To make sure it's you, we'll send a 6-digit code to your current email, <strong style={{ color: T.ink }}>{user.email}</strong>.
+        </p>
+        <EditActions busy={busy} label="Email me a code" busyLabel="Sending…" onCancel={onCancel} />
+      </form>
+    );
+  }
+
+  return (
+    <form onSubmit={confirm} style={{ display: "grid", gap: 12, maxWidth: 460 }}>
+      <Callout tone="info" icon="mail" title="Check your current email">
+        We sent a code to {sent.sentTo}. It works for {sent.minutes} minutes. Your new email will be <strong>{sent.email}</strong>.
+      </Callout>
+      {error && <Callout tone="danger" icon="alert">{error}</Callout>}
+      <Field
+        label="6-digit code"
+        icon="lock"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        autoFocus
+        maxLength={6}
+        placeholder="123456"
+        value={code}
+        onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+      />
+      <EditActions busy={busy} label="Change email" busyLabel="Changing…" onCancel={onCancel} disabled={code.length !== 6} />
+      <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+        <button type="button" className="pf-text-btn" onClick={sendCode} disabled={busy || wait > 0} style={pfTextButton}>
+          {wait > 0 ? `Send a new code in ${wait}s` : "Send a new code"}
+        </button>
+        <button
+          type="button"
+          className="pf-text-btn"
+          onClick={() => {
+            setSent(null);
+            setError("");
+          }}
+          disabled={busy}
+          style={pfTextButton}
+        >
+          Use a different email
+        </button>
+      </div>
+    </form>
+  );
+}
+
+const pfPanel = { background: T.surface, border: `1px solid ${T.line}`, borderRadius: 4 };
+const rowStyle = { display: "flex", alignItems: "center", gap: 16, padding: "18px 20px", borderBottom: `1px solid ${T.line}` };
+const pfSquare = { borderRadius: 2, fontSize: 12.5, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase" };
+const editButton = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 7,
+  minHeight: 38,
+  padding: "0 16px",
+  border: `1.5px solid ${T.ink}`,
+  borderRadius: 2,
+  background: "transparent",
+  color: T.ink,
+  fontSize: 12,
+  fontWeight: 700,
+  letterSpacing: "0.12em",
+  textTransform: "uppercase",
+  cursor: "pointer",
+  transition: "background .15s ease, color .15s ease, border-color .15s ease",
+};
+const pfTextButton = { padding: 0, border: "none", background: "none", color: T.brand, fontSize: 13, fontWeight: 700, cursor: "pointer" };
 
 // ===================================================================
 // Address book: several delivery addresses (up to MAX_ADDRESSES), one default. The default is what
@@ -1121,15 +1462,14 @@ function AddressBook() {
   const oldAddress = addresses && addresses.length === 0 && user.address ? user.address : null;
 
   return (
-    <section style={{ ...cardStyle, padding: "1.5rem", gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ ...pfPanel, padding: "1.25rem", display: "flex", flexDirection: "column", gap: 14 }}>
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>
-          <p style={eyebrowStyle}>Delivery addresses</p>
-          <p style={{ fontSize: 13, color: T.muted, margin: "4px 0 0" }}>
+          <p style={{ fontSize: 13, color: T.muted, margin: 0, lineHeight: 1.55, maxWidth: 560 }}>
             Save up to {MAX_ADDRESSES} addresses, like home and office. Your default is filled in at checkout, and you can pick another there.
           </p>
         </div>
-        <Button size="sm" icon="plus" disabled={!addresses || full} onClick={() => setEditing("new")} title={full ? `You can save up to ${MAX_ADDRESSES} addresses` : undefined}>
+        <Button size="sm" icon="plus" style={pfSquare} disabled={!addresses || full} onClick={() => setEditing("new")} title={full ? `You can save up to ${MAX_ADDRESSES} addresses` : undefined}>
           Add address
         </Button>
       </div>
@@ -1193,7 +1533,7 @@ function AddressBook() {
           </div>
         </Modal>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -1203,7 +1543,7 @@ function AddressCard({ address: a, busy, onEdit, onDefault, onRemove }) {
       className="pf-address-card"
       style={{
         border: `1.5px solid ${a.isDefault ? T.brand : T.line}`,
-        borderRadius: 14,
+        borderRadius: 4,
         padding: "14px 16px",
         display: "flex",
         flexDirection: "column",

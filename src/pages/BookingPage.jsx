@@ -833,7 +833,7 @@ export default function BookingPage() {
             alignItems: "center",
             gap: 12,
             padding: "12px 16px",
-            background: "rgba(255, 255, 255, 0.95)",
+            background: T.surface,
             backdropFilter: "blur(10px)",
             borderTop: `1px solid ${T.line}`,
             boxShadow: "0 -6px 20px rgba(15, 23, 42, 0.06)",
