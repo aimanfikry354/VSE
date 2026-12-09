@@ -102,7 +102,7 @@ There is no test framework configured.
 
 - **Entry:** `index.html` → `src/main.jsx` → `src/App.jsx`.
   - `App.jsx` holds the `BrowserRouter`, all routes, and the shell: `NavBar`, `OfflineBanner`, `Footer` and `GlobalStyles`.
-  - `NavBar` and `Footer` follow the homepage's sports-brand look: a thin dark info strip (`ui-topstrip`: place, hours, "Stringing from RM …" link; scrolls away, phones show the hours only), then the sticky white bar (`ui-topbar`, 68 px: uppercase links, the current page underlined, square icon buttons, "Sign in" / avatar + name; the phone menu is a full-width list with square buttons). The footer is a dark band: a "Book stringing" call to action (left out on the pages in `NO_CTA`: `/profile`), the shop's details, Shop / Services / My account columns and a bottom bar.
+  - `NavBar` and `Footer` follow the homepage's sports-brand look: a thin dark info strip (`ui-topstrip`: place, hours, "Stringing from RM …" link; scrolls away, phones show the hours only), then the sticky white bar (`ui-topbar`, 68 px: uppercase links, the current page underlined, square icon buttons, "Sign in" / avatar + name; the phone menu is a full-width list with square buttons). The footer is a dark band: a "Book stringing" call to action (left out on the pages in `NO_CTA`: `/profile`); the whole footer is left out on `/admin` (`NO_FOOTER`, boss and staff), the shop's details, Shop / Services / My account columns and a bottom bar.
   - Providers, from outside in: `AuthProvider` → `CatalogProvider` → `ShopProvider`. `ShopProvider` is keyed by the signed-in user id, so each account gets a fresh cart.
   - `NavBar`'s `NAV_ITEMS` list must be updated alongside new routes.
 - **Sign-in** (`src/auth/`):

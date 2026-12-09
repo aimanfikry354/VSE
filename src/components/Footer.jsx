@@ -40,9 +40,12 @@ const COLUMNS = [
 
 // Pages where the "Restring before your next game" band is left out
 const NO_CTA = ["/profile"];
+// Pages with no footer at all (the boss / staff admin is a work tool, not a shop page)
+const NO_FOOTER = ["/admin"];
 
 export default function Footer() {
   const { pathname } = useLocation();
+  if (NO_FOOTER.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return null;
   return (
     <footer style={{ background: T.night, color: "rgba(255,255,255,0.72)", marginTop: "4rem" }}>
       {/* Call to action (not on NO_CTA pages) */}
