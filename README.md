@@ -32,7 +32,7 @@ Customers can browse and buy equipment, book stringing or repair services, and t
 
 | Role | Shown as | Can do |
 |---|---|---|
-| Boss | Boss section | Overview dashboard, sales report (revenue, profit, best sellers), activity log (including every price change and who made it), control the staff account (set its password, lock or unlock it). **Do staff work** switches to the staff menu without signing out. |
+| Boss | Boss section | Business overview per **day, month or year** (total income from shop sales and services, each compared with the period before, income chart, best sellers, where the money came from, what needs attention), sales report for a day, month, year or all time (revenue, profit, best sellers), activity log (including every price change and who made it), control the staff account (set its password, lock or unlock it). **Do staff work** switches to the staff menu without signing out. |
 | Staff | Staff section | Daily tasks, pack and ship orders, a **Service bookings** page (price repairs from their photos or mark them not repairable, a workshop board to move jobs along in one click, change the pick-up day and time, add a note or extra charge, mark collected and paid, and a **Strings & grips** tab showing the string / grip stock per colour that customers choose from), and one **Products & stock** page (also where strings and grips are added and restocked, categories *Strings* and *Grips*, one option per colour): stock per option, restock, stock and price history, add (quick-add form; pick a brand or type a new one; up to 8 photos per product), duplicate, edit (including prices and photos) and remove products. Staff **cannot** see sales figures. |
 
 ## Tech stack

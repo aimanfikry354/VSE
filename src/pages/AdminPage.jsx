@@ -420,7 +420,7 @@ const ADMIN_CSS = `
 
   @media (max-width: 1000px) {
     .ad-shell { grid-template-columns: 1fr !important; }
-    .ad-sidebar { position: static !important; padding: 0.5rem !important; }
+    .ad-sidebar { position: static !important; padding: 0.5rem !important; min-width: 0; }
     .ad-sidebar-extra { display: none !important; }
     .ad-nav { flex-direction: row !important; overflow-x: auto; }
     .ad-mobile-only { display: inline-flex !important; }
@@ -430,5 +430,14 @@ const ADMIN_CSS = `
     .ad-split { grid-template-columns: 1fr !important; }
     .ad-approval { grid-template-columns: 1fr 1fr !important; }
     .ad-po-line { grid-template-columns: 1fr 1fr !important; }
+    .ad-headline { grid-template-columns: 1fr 1fr !important; }
+    .ad-headline > :first-child { grid-column: 1 / -1; }
   }
+  @media (max-width: 560px) {
+    .ad-period > div { margin-left: 0 !important; width: 100%; justify-content: space-between; }
+    .ad-period > div > span { min-width: 0 !important; flex: 1; font-size: 14px !important; }
+    .ad-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; }
+    .ad-tile-value { font-size: 20px !important; }
+  }
+  .ad-period-btn:not(:disabled):hover { background: ${T.subtle} !important; }
 `;

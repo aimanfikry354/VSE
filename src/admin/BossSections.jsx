@@ -4,8 +4,25 @@ import { T } from "../theme";
 import Icon from "../components/Icon";
 import { Badge, Button, Tabs } from "../components/ui";
 import { brandName, categoryName } from "../data/catalog";
-import { userName } from "./adminData";
-import { dailyRevenue, ordersInRange, productSales, revenueBy, spanInDays, statusCounts, summary } from "./analytics";
+import { SERVICES } from "../constants";
+import { TODAY, isRevenue, userName } from "./adminData";
+import {
+  BUCKET_TEXT,
+  CURRENT_TEXT,
+  PERIODS,
+  PREVIOUS_TEXT,
+  dailyRevenue,
+  isCurrentPeriod,
+  ordersInPeriod,
+  periodBounds,
+  periodLabel,
+  periodReport,
+  productSales,
+  revenueBy,
+  shiftPeriod,
+  spanInDays,
+  summary,
+} from "./analytics";
 import {
   BarList,
   ColumnChart,
@@ -24,104 +41,179 @@ import {
   Td,
   Th,
 } from "./AdminUI";
-import { downloadCSV, fmtDate, fmtDateTime, pctChange, relativeDay, rm, rmCompact } from "./format";
+import { downloadCSV, fmtDate, fmtDateTime, pctChange, relativeDay, rm } from "./format";
 
 // ===================================================================
-// Overview — last 30 days vs the 30 days before
+// Business overview — one day, month or year at a time, compared with the one before
 // ===================================================================
+
+const SERVICE_NAMES = { ...Object.fromEntries(SERVICES.map((x) => [x.id, x.label])), tennisRepair: "Tennis repair" };
 
 export function OverviewSection({ store, go }) {
-  const current = ordersInRange(store.orders, 30);
-  const previous = ordersInRange(store.orders, 30, 30);
-  const now = summary(current, store.products);
-  const before = summary(previous, store.products);
-  const sales = productSales(current, store.products);
-  const counts = statusCounts(current);
+  const [kind, setKind] = useState("day");
+  const [anchor, setAnchor] = useState(TODAY);
+  const r = periodReport(kind, anchor, store.orders, store.bookings, store.products);
+  const prev = periodReport(kind, shiftPeriod(kind, anchor, -1), store.orders, store.bookings, store.products);
+  const vs = `vs ${PREVIOUS_TEXT[kind]}`;
+  const paidOrders = r.orders.filter(isRevenue);
+  const recent = [...r.orders].sort((x, y) => y.date - x.date).slice(0, 6);
+  const services = Object.entries(r.byService)
+    .sort((x, y) => y[1] - x[1])
+    .map(([id, value]) => ({ key: id, label: SERVICE_NAMES[id] || id, value }));
+
+  // Things to act on today (not tied to the period)
+  const toPack = store.orders.filter((o) => o.status === "Paid").length;
+  const toPrice = store.bookings.filter((b) => b.status === "Awaiting review").length;
   const openComplaints = store.complaints.filter((c) => c.status !== "Resolved");
-  const unassigned = openComplaints.filter((c) => !c.assignedTo);
-  const biggest = [...current].sort((a, b) => b.total - a.total).slice(0, 5);
+  const attention = [
+    toPack && { icon: "package", text: `${toPack} order${toPack > 1 ? "s" : ""} to pack`, to: "orders" },
+    toPrice && { icon: "camera", text: `${toPrice} repair${toPrice > 1 ? "s" : ""} waiting for a price`, to: "bookings" },
+    store.lowStock.length && { icon: "hourglass", text: `${store.lowStock.length} product${store.lowStock.length > 1 ? "s" : ""} low on stock`, to: "products" },
+    openComplaints.length && { icon: "alert", text: `${openComplaints.length} open complaint${openComplaints.length > 1 ? "s" : ""}`, to: "complaints" },
+  ].filter(Boolean);
 
   return (
     <>
-      <SectionHeader title="Overview" subtitle="Last 30 days, compared with the 30 days before." />
+      <SectionHeader title="Business overview" subtitle="How the shop is doing. Pick a day, a month or a year; every number compares with the one before." />
+
+      <PeriodBar kind={kind} anchor={anchor} onKind={(k) => (setKind(k), setAnchor(TODAY))} onAnchor={setAnchor} />
+
+      {/* Headline: total income */}
+      <section className="ad-headline" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr)", gap: 1, background: T.line, border: `1px solid ${T.line}`, borderRadius: 14, overflow: "hidden", marginBottom: "1.25rem" }}>
+        <div style={{ background: T.night, color: "#fff", padding: "1.35rem 1.5rem" }}>
+          <p style={{ margin: 0, fontSize: 12, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: "rgba(255,255,255,0.7)" }}>Total income</p>
+          <p style={{ margin: "8px 0 6px", fontSize: 34, fontWeight: 800, letterSpacing: "-0.01em", fontVariantNumeric: "tabular-nums" }}>{rm(r.income)}</p>
+          <Delta now={r.income} before={prev.income} text={vs} light />
+        </div>
+        <HeadlinePart label="Shop sales" hint="Products, excl. SST" value={r.shop.revenue} before={prev.shop.revenue} vs={vs} />
+        <HeadlinePart label="Services" hint="Stringing & repairs" value={r.serviceIncome} before={prev.serviceIncome} vs={vs} />
+      </section>
 
       <div className="ad-tiles" style={tilesGrid}>
-        <StatTile label="Revenue (excl. SST)" value={rmCompact(now.revenue)} delta={pctChange(now.revenue, before.revenue)} sub="vs previous 30 days" icon="wallet" />
-        <StatTile label="Paid orders" value={now.orders} delta={pctChange(now.orders, before.orders)} sub="vs previous 30 days" icon="package" />
-        <StatTile label="Average order" value={rm(now.avgOrder)} delta={pctChange(now.avgOrder, before.avgOrder)} sub="vs previous 30 days" icon="tag" />
-        <StatTile label="Gross profit" value={rmCompact(now.profit)} sub={now.missingCost ? "some cost prices missing" : `${now.margin.toFixed(0)}% margin`} icon="trophy" tone="success" />
-        <StatTile label="Open complaints" value={openComplaints.length} sub={`${unassigned.length} unassigned`} icon="alert" tone={openComplaints.length ? "danger" : "success"} />
-        <StatTile label="Low-stock products" value={store.lowStock.length} sub="an option below 5 units" icon="hourglass" tone={store.lowStock.length ? "warning" : "success"} />
+        <StatTile label="Paid orders" value={r.shop.orders} delta={pctChange(r.shop.orders, prev.shop.orders)} sub={vs} icon="package" />
+        <StatTile label="Items sold" value={r.shop.units} delta={pctChange(r.shop.units, prev.shop.units)} sub={vs} icon="bag" />
+        <StatTile label="Average order" value={rm(r.shop.avgOrder)} delta={pctChange(r.shop.avgOrder, prev.shop.avgOrder)} sub={vs} icon="tag" />
+        <StatTile label="Shop profit" value={rm(r.shop.profit)} sub={r.shop.missingCost ? "some cost prices missing" : r.shop.revenue ? `${r.shop.margin.toFixed(0)}% margin` : "no sales"} icon="trophy" tone="success" />
+        <StatTile label="Service jobs paid" value={r.jobs} delta={pctChange(r.jobs, prev.jobs)} sub={vs} icon="string" />
       </div>
 
-      {/* Needs attention */}
-      {unassigned.length > 0 && (
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: "1.25rem" }}>
-          {unassigned.length > 0 && (
-            <AttentionChip icon="alert" text={`${unassigned.length} complaint${unassigned.length > 1 ? "s" : ""} not assigned yet`} onClick={() => go("complaints")} />
-          )}
-        </div>
-      )}
+      <Panel title={`Income per ${BUCKET_TEXT[kind]}`} subtitle={`${periodLabel(kind, anchor)} · shop sales + services · hover a column for details`} style={{ marginBottom: "1.25rem" }}>
+        {r.income > 0 ? <ColumnChart data={r.buckets} valueLabel="Income" /> : <Empty text={`No income ${kind === "day" ? "on this day" : `in this ${kind}`}.`} />}
+      </Panel>
 
-      <div className="ad-grid" style={{ ...twoCol, gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)" }}>
-        <Panel title="Revenue per day" subtitle="Excluding SST · hover a day for its total">
-          <ColumnChart data={dailyRevenue(store.orders, 30)} />
+      <div className="ad-grid" style={twoCol}>
+        <Panel title="Best-selling products" subtitle={periodLabel(kind, anchor)}>
+          {r.sales.length ? <BarList items={r.sales.slice(0, 6).map((x) => ({ key: x.sku, label: x.name, sub: `${x.units} sold`, value: x.revenue }))} /> : <Empty text="No products sold." />}
         </Panel>
-        <Panel title="Purchase status" subtitle={`${current.length} orders in the last 30 days`} action={<Button variant="ghost" size="sm" onClick={() => go("sales")}>Sales report</Button>}>
-          <BarList
-            items={Object.entries(counts)
-              .sort((a, b) => b[1] - a[1])
-              .map(([status, n]) => ({ key: status, label: <OrderStatus status={status} />, value: n }))}
-            format={(n) => `${n}`}
-          />
+        <Panel title="Where the money came from" subtitle="Product categories and services">
+          {r.income > 0 ? <BarList items={[...revenueBy(r.sales, "category"), ...services].sort((x, y) => y.value - x.value)} /> : <Empty text="Nothing yet." />}
         </Panel>
       </div>
 
       <div className="ad-grid" style={twoCol}>
-        <Panel title="Top products by revenue" subtitle="Highest-value products, last 30 days">
-          <BarList items={sales.slice(0, 6).map((s) => ({ key: s.sku, label: s.name, sub: `${s.units} sold`, value: s.revenue }))} />
-        </Panel>
-        <Panel title="Highest-value orders" subtitle="Last 30 days">
-          {biggest.map((o, i) => (
-            <div key={o.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderBottom: i < biggest.length - 1 ? `1px solid ${T.line}` : "none" }}>
-              <span style={{ width: 24, fontSize: 13, fontWeight: 700, color: T.muted }}>#{i + 1}</span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: T.ink }}>{o.customer}</p>
-                <p style={{ margin: 0, fontSize: 12, color: T.muted }}>
-                  {o.id} · {fmtDate(o.date)} · {o.items.length} item{o.items.length > 1 ? "s" : ""}
-                </p>
-              </div>
-              <OrderStatus status={o.status} />
-              <span style={{ fontSize: 14, fontWeight: 700, color: T.ink, fontVariantNumeric: "tabular-nums", minWidth: 92, textAlign: "right" }}>{rm(o.total)}</span>
-            </div>
-          ))}
-        </Panel>
-      </div>
-
-      <div className="ad-grid" style={twoCol}>
-        <Panel title="Revenue by category">
-          <BarList items={revenueBy(sales, "category")} />
-        </Panel>
-        <Panel title="Recent complaints" action={<Button variant="ghost" size="sm" onClick={() => go("complaints")}>View all</Button>}>
-          {openComplaints.length === 0 ? (
-            <p style={{ fontSize: 14, color: T.muted, margin: 0 }}>No open complaints.</p>
+        <Panel
+          title="Orders"
+          subtitle={`${paidOrders.length} paid · ${r.orders.length} in total`}
+          action={
+            <Button variant="ghost" size="sm" onClick={() => go("sales")}>
+              Sales report
+            </Button>
+          }
+        >
+          {recent.length === 0 ? (
+            <Empty text="No orders." />
           ) : (
-            openComplaints.slice(0, 4).map((c, i) => (
-              <div key={c.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "10px 0", borderBottom: i < Math.min(4, openComplaints.length) - 1 ? `1px solid ${T.line}` : "none" }}>
+            recent.map((o, i) => (
+              <div key={o.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 0", borderBottom: i < recent.length - 1 ? `1px solid ${T.line}` : "none" }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: T.ink }}>{c.subject}</p>
+                  <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: T.ink }}>{o.customer}</p>
                   <p style={{ margin: 0, fontSize: 12, color: T.muted }}>
-                    {c.customer} · {relativeDay(c.createdAt)} · {c.assignedTo ? userName(c.assignedTo) : "Unassigned"}
+                    {o.id} · {kind === "day" ? o.date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : fmtDate(o.date)}
                   </p>
                 </div>
-                <ComplaintStatus status={c.status} />
+                <OrderStatus status={o.status} />
+                <span style={{ fontSize: 14, fontWeight: 700, color: T.ink, fontVariantNumeric: "tabular-nums", minWidth: 86, textAlign: "right" }}>{rm(o.total)}</span>
               </div>
             ))
+          )}
+        </Panel>
+        <Panel title="Needs attention" subtitle="Right now">
+          {attention.length === 0 ? (
+            <p style={{ display: "flex", alignItems: "center", gap: 8, margin: 0, fontSize: 14, color: T.success, fontWeight: 600 }}>
+              <Icon name="check" size={17} /> All clear.
+            </p>
+          ) : (
+            <div style={{ display: "grid", gap: 8 }}>
+              {attention.map((x) => (
+                <AttentionChip key={x.text} icon={x.icon} text={x.text} onClick={() => go(x.to)} />
+              ))}
+            </div>
           )}
         </Panel>
       </div>
     </>
   );
+}
+
+// Day / Month / Year + ‹ period › + "Today"; the future can't be picked. allowAll adds an "All time" choice.
+function PeriodBar({ kind, anchor, onKind, onAnchor, allowAll = false }) {
+  const atNow = kind === "all" || isCurrentPeriod(kind, anchor);
+  const kinds = allowAll ? [...PERIODS, { id: "all", label: "All time" }] : PERIODS;
+  return (
+    <div className="ad-period" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: "1.25rem" }}>
+      <Tabs tabs={kinds} active={kind} onChange={onKind} />
+      {kind !== "all" && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: "auto" }}>
+          <button type="button" className="ad-period-btn" aria-label={`Previous ${kind}`} onClick={() => onAnchor(shiftPeriod(kind, anchor, -1))} style={arrowBtn}>
+            <Icon name="chevronLeft" size={18} />
+          </button>
+          <span aria-live="polite" style={{ minWidth: kind === "day" ? 230 : 140, textAlign: "center", fontSize: 15, fontWeight: 700, color: T.ink }}>
+            {periodLabel(kind, anchor)}
+          </span>
+          <button type="button" className="ad-period-btn" aria-label={`Next ${kind}`} disabled={atNow} onClick={() => onAnchor(shiftPeriod(kind, anchor, 1))} style={{ ...arrowBtn, opacity: atNow ? 0.35 : 1, cursor: atNow ? "default" : "pointer" }}>
+            <Icon name="chevronRight" size={18} />
+          </button>
+          {!atNow && (
+            <Button variant="secondary" size="sm" onClick={() => onAnchor(TODAY)}>
+              {CURRENT_TEXT[kind]}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HeadlinePart({ label, hint, value, before, vs }) {
+  return (
+    <div style={{ background: T.surface, padding: "1.35rem 1.5rem" }}>
+      <p style={{ margin: 0, fontSize: 12, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: T.muted }}>{label}</p>
+      <p style={{ margin: "8px 0 2px", fontSize: 24, fontWeight: 800, color: T.ink, fontVariantNumeric: "tabular-nums" }}>{rm(value)}</p>
+      <p style={{ margin: "0 0 6px", fontSize: 12, color: T.faint }}>{hint}</p>
+      <Delta now={value} before={before} text={vs} />
+    </div>
+  );
+}
+
+// ▲ 12% vs the day before (or "RM 0 the day before" when there is nothing to compare with)
+function Delta({ now, before, text, light }) {
+  const change = pctChange(now, before);
+  const muted = light ? "rgba(255,255,255,0.7)" : T.muted;
+  if (change === null) return <p style={{ margin: 0, fontSize: 12.5, color: muted }}>{now > 0 ? `Nothing ${text.replace("vs ", "")}` : `Same as ${text.replace("vs ", "")}`}</p>;
+  const up = change >= 0;
+  const color = light ? (up ? "#BBF7D0" : "#FECACA") : up ? T.success : T.danger;
+  return (
+    <p style={{ margin: 0, fontSize: 12.5, color: muted }}>
+      <strong style={{ color }}>
+        {up ? "▲" : "▼"} {Math.abs(change).toFixed(0)}%
+      </strong>{" "}
+      {text} ({rm(before)})
+    </p>
+  );
+}
+
+function Empty({ text }) {
+  return <p style={{ margin: 0, padding: "1.5rem 0", textAlign: "center", fontSize: 14, color: T.muted }}>{text}</p>;
 }
 
 function AttentionChip({ icon, text, onClick }) {
@@ -131,49 +223,48 @@ function AttentionChip({ icon, text, onClick }) {
       onClick={onClick}
       className="ad-attention"
       style={{
-        display: "inline-flex",
+        display: "flex",
         alignItems: "center",
-        gap: 8,
-        padding: "8px 14px",
-        borderRadius: 999,
+        gap: 10,
+        width: "100%",
+        padding: "10px 14px",
+        borderRadius: 10,
         border: `1px solid ${T.warningLine}`,
         background: T.warningSoft,
         color: T.warningText,
-        fontSize: 13,
+        fontSize: 14,
         fontWeight: 600,
         cursor: "pointer",
+        textAlign: "left",
       }}
     >
-      <Icon name={icon} size={15} />
-      {text}
-      <Icon name="arrowRight" size={14} />
+      <Icon name={icon} size={16} />
+      <span style={{ flex: 1 }}>{text}</span>
+      <Icon name="arrowRight" size={15} />
     </button>
   );
 }
 
 // ===================================================================
-// Sales report — date range presets scope every number on the page
+// Sales report — the same day / month / year picker (plus all time) scopes every number on the page
 // ===================================================================
 
-const RANGES = [
-  { id: "7", label: "7 days", days: 7 },
-  { id: "30", label: "30 days", days: 30 },
-  { id: "90", label: "90 days", days: 90 },
-  { id: "all", label: "All time", days: null },
-];
-
 export function SalesSection({ store }) {
-  const [range, setRange] = useState("30");
-  const days = RANGES.find((r) => r.id === range).days;
-  const orders = ordersInRange(store.orders, days);
+  const [kind, setKind] = useState("month");
+  const [anchor, setAnchor] = useState(TODAY);
+  const all = kind === "all";
+  const orders = all ? store.orders : ordersInPeriod(store.orders, periodBounds(kind, anchor));
   const s = summary(orders, store.products);
   const sales = productSales(orders, store.products);
-  const chartDays = days ?? spanInDays(store.orders);
-  const label = days ? `last ${days} days` : "all time";
+  const label = all ? "all time" : periodLabel(kind, anchor);
+  // file name part in local time: 2026 / 2026-12 / 2026-12-10
+  const pad = (n) => String(n).padStart(2, "0");
+  const fileTag = all ? "all-time" : [anchor.getFullYear(), kind !== "year" && pad(anchor.getMonth() + 1), kind === "day" && pad(anchor.getDate())].filter(Boolean).join("-");
+  const chart = all ? dailyRevenue(store.orders, spanInDays(store.orders)) : periodReport(kind, anchor, orders, [], store.products).buckets;
 
   function exportOrders() {
     downloadCSV(
-      `vse-sales-orders-${range}.csv`,
+      `vse-sales-orders-${fileTag}.csv`,
       ["Order", "Date", "Customer", "Items", "Subtotal (RM)", "SST (RM)", "Total (RM)", "Payment", "Status"],
       orders.map((o) => [o.id, fmtDateTime(o.date), o.customer, o.items.reduce((n, i) => n + i.qty, 0), o.subtotal.toFixed(2), o.sst.toFixed(2), o.total.toFixed(2), o.payment, o.status])
     );
@@ -181,7 +272,7 @@ export function SalesSection({ store }) {
 
   function exportProducts() {
     downloadCSV(
-      `vse-sales-products-${range}.csv`,
+      `vse-sales-products-${fileTag}.csv`,
       ["SKU", "Product", "Brand", "Category", "Units sold", "Revenue (RM)", "Est. cost (RM)", "Est. profit (RM)"],
       sales.map((p) => [p.sku, p.name, brandName(p.brand), categoryName(p.category, true), p.units, p.revenue.toFixed(2), p.cost.toFixed(2), (p.revenue - p.cost).toFixed(2)])
     );
@@ -191,7 +282,7 @@ export function SalesSection({ store }) {
     <>
       <SectionHeader
         title="Sales report"
-        subtitle={`Revenue excludes SST · profit uses the cost price recorded at the time of each sale · ${label}`}
+        subtitle={`Shop sales only · revenue excludes SST · profit uses the cost price recorded at the time of each sale · ${label}`}
         actions={
           <>
             <ExportButton onClick={exportOrders} label="Orders CSV" />
@@ -200,10 +291,7 @@ export function SalesSection({ store }) {
         }
       />
 
-      {/* Filter row above everything it scopes */}
-      <div style={{ marginBottom: "1.25rem" }}>
-        <Tabs tabs={RANGES.map((r) => ({ id: r.id, label: r.label }))} active={range} onChange={setRange} />
-      </div>
+      <PeriodBar kind={kind} anchor={anchor} onKind={(k) => (setKind(k), setAnchor(TODAY))} onAnchor={setAnchor} allowAll />
 
       <div className="ad-tiles" style={tilesGrid}>
         <StatTile label="Revenue" value={rm(s.revenue)} icon="wallet" />
@@ -213,8 +301,8 @@ export function SalesSection({ store }) {
         <StatTile label="Gross profit" value={rm(s.profit)} sub={s.missingCost ? "some cost prices missing" : `${s.margin.toFixed(1)}% margin`} icon="trophy" tone="success" />
       </div>
 
-      <Panel title="Revenue per day" subtitle={`Excluding SST · ${label}`} style={{ marginBottom: "1.25rem" }}>
-        <ColumnChart data={dailyRevenue(store.orders, chartDays)} />
+      <Panel title={all ? "Revenue per day" : `Revenue per ${BUCKET_TEXT[kind]}`} subtitle={`Excluding SST · ${label}`} style={{ marginBottom: "1.25rem" }}>
+        <ColumnChart data={chart} />
       </Panel>
 
       <div className="ad-grid" style={twoCol}>
@@ -413,4 +501,5 @@ export function ActivitySection({ store }) {
 // ===================================================================
 
 const tilesGrid = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12, marginBottom: "1.25rem" };
+const arrowBtn = { width: 34, height: 34, display: "grid", placeItems: "center", border: `1px solid ${T.line}`, borderRadius: 8, background: T.surface, color: T.ink, cursor: "pointer" };
 const twoCol = { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "1.25rem", marginBottom: "1.25rem" };
