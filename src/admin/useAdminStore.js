@@ -156,6 +156,21 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     await afterChange();
   }
 
+  // Several jobs at once (the job list's "Move to next step"): [{ code, status }], one refresh at the end.
+  // Stops at the first error; the ones before it stay moved. → number moved
+  async function moveBookings(moves) {
+    let done = 0;
+    try {
+      for (const m of moves) {
+        await api.post(`/admin/bookings/${encodeURIComponent(m.code)}/status`, { status: m.status }, opts);
+        done++;
+      }
+    } finally {
+      if (done) await afterChange();
+    }
+    return done;
+  }
+
   // Missed stringing drop-off: cancel as a no-show (labour kept, the rest refunded) → { kept, refunded }
   async function markNoShow(code, note) {
     const result = await api.post(`/admin/bookings/${encodeURIComponent(code)}/no-show`, { note }, opts);
@@ -264,6 +279,7 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     saveProduct,
     deleteProduct,
     updateBooking,
+    moveBookings,
     markNoShow,
     quoteBooking,
     changePickup,

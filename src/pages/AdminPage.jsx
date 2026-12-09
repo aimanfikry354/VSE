@@ -403,6 +403,20 @@ function NotificationItem({ icon, tone, text, meta, unread, onClick }) {
 
 // Hover states and responsive rules (inline styles can't express these)
 const ADMIN_CSS = `
+  .ad-jobrow { transition: background .12s ease; }
+  .ad-jobrow:hover { background: ${T.subtle} !important; }
+  .ad-jobrow:focus-visible { outline: 3px solid ${T.brandRing}; outline-offset: -3px; }
+  .ad-stage:hover { color: ${T.ink} !important; }
+  @media (max-width: 720px) {
+    .ad-jobrow { grid-template-columns: 26px minmax(0, 1fr) auto !important; grid-template-areas: "check who action" "check job job" !important; row-gap: 4px !important; }
+    .ad-jr-check { grid-area: check; align-self: start; padding-top: 2px; }
+    .ad-jr-who { grid-area: who; }
+    .ad-jr-job { grid-area: job; }
+    .ad-jr-action { grid-area: action; }
+    .ad-jr-time, .ad-jr-extra { display: none !important; }
+    .ad-jr-ptime { display: inline !important; }
+    .ad-jr-job > span:first-child { white-space: normal !important; }
+  }
   .ad-decide-card { transition: box-shadow .15s ease, transform .15s ease; }
   .ad-decide-card:hover { box-shadow: 0 6px 18px rgba(15, 23, 42, 0.1); transform: translateY(-1px); }
   .ad-decide-card:focus-visible { outline: 3px solid ${T.brandRing}; outline-offset: 2px; }

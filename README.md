@@ -33,7 +33,7 @@ Customers can browse and buy equipment, book stringing or repair services, and t
 | Role | Shown as | Can do |
 |---|---|---|
 | Boss | Boss section | Business overview per **day, month or year** (total income from shop sales and services, each compared with the period before, income chart, best sellers, where the money came from, what needs attention), sales report for a day, month, year or all time (revenue, profit, best sellers), activity log (including every price change and who made it), control the staff account (set its password, lock or unlock it). **Do staff work** switches to the staff menu without signing out. |
-| Staff | Staff section | Daily tasks, pack and ship orders, a **Service bookings** page (price repairs from their photos or mark them not repairable, a workshop board to move jobs along in one click, change the pick-up day and time, add a note or extra charge, mark collected and paid, and a **Strings & grips** tab showing the string / grip stock per colour that customers choose from), and one **Products & stock** page (also where strings and grips are added and restocked, categories *Strings* and *Grips*, one option per colour): stock per option, restock, stock and price history, add (quick-add form; pick a brand or type a new one; up to 8 photos per product), duplicate, edit (including prices and photos) and remove products. Staff **cannot** see sales figures. |
+| Staff | Staff section | Daily tasks, pack and ship orders, a **Service bookings** page (price repairs from their photos or mark them not repairable, a compact **Workshop** job list (one short row per job so 20+ jobs a day fit on one screen; tabs To receive / In workshop / Ready / Needs attention with counts, Today / Tomorrow filter, same-day and late jobs first, one-click next step, tick several jobs to move them together), change the pick-up day and time, add a note or extra charge, mark collected and paid, and a **Strings & grips** tab showing the string / grip stock per colour that customers choose from), and one **Products & stock** page (also where strings and grips are added and restocked, categories *Strings* and *Grips*, one option per colour): stock per option, restock, stock and price history, add (quick-add form; pick a brand or type a new one; up to 8 photos per product), duplicate, edit (including prices and photos) and remove products. Staff **cannot** see sales figures. |
 
 ## Tech stack
 
@@ -160,7 +160,7 @@ Done:
 - Orders and a full checkout page with Stripe payments and refunds (orders, stringing bookings and repair prices)
 - Racket recommendation quiz
 - Shipping with courier tracking numbers, "Order received", product reviews with photos and video, and points (daily visit + reviews) to spend at checkout
-- Service bookings: stringing for 1–2 rackets with a drop-off hour of your own and an optional pick-up (same day = priority), a downloadable booking ticket, repair requests priced from photos (accept / decline), slot limits, a staff workshop board, customer History tracker, notifications and email
+- Service bookings: stringing for 1–2 rackets with a drop-off hour of your own and an optional pick-up (same day = priority), a downloadable booking ticket, repair requests priced from photos (accept / decline), slot limits, a staff workshop job list (bulk moves), customer History tracker, notifications and email
 - Admin portal: products & stock, orders, bookings, sales report, activity log, staff account controls
 
 Next:

@@ -1,4 +1,6 @@
-// Service bookings — the workshop board for staff (and the boss in "Do staff work").
+// Service bookings — the workshop for staff (and the boss in "Do staff work"). Active jobs are a compact job list
+// (JobList: one row each, stage tabs, day filter, one-click next step, tick several to move them together) so 20+
+// jobs a day stay on one screen; a row opens the same detail drawer.
 // Repairs arrive as photos first: in "Photo review" staff send a price (or say it can't be repaired), and the
 // customer accepts it and picks a drop-off time. Stringing is booked straight onto the board.
 // The "Strings & grips" tab (StringsPanel.jsx) shows the string / grip stock customers choose from (Products & stock).
@@ -114,7 +116,7 @@ export function BookingsSection({ store, go }) {
         <Tabs
           tabs={[
             { id: "review", label: "Photo review", count: reviewing.filter(matches).length },
-            { id: "board", label: "Workshop board", count: active.filter(matches).length },
+            { id: "board", label: "Workshop", count: active.filter(matches).length },
             { id: "finished", label: "Finished", count: finished.length },
             { id: "strings", label: "Strings & grips" },
           ]}
@@ -144,6 +146,8 @@ export function BookingsSection({ store, go }) {
         </TableWrap>
       ) : view === "finished" ? (
         <FinishedTable bookings={finished} onOpen={setOpenCode} />
+      ) : view === "board" ? (
+        <JobList jobs={active.filter(matches)} store={store} busy={busy} onOpen={setOpenCode} onMove={quickMove} />
       ) : (
         <div className="ad-board" style={{ ...boardGrid, gridTemplateColumns: `repeat(${columns.length}, minmax(220px, 1fr))` }}>
           {columns.map((status) => {
@@ -267,6 +271,224 @@ function BookingCard({ booking: b, busy, onOpen, onMove }) {
         </Button>
       )}
     </article>
+  );
+}
+
+// ===================================================================
+// Workshop job list: one short row per job, built for 20+ jobs a day
+// ===================================================================
+
+// Stage tabs over the active jobs
+const STAGES = [
+  { id: "all", label: "All", test: () => true },
+  { id: "receive", label: "To receive", test: (b) => b.status === "Booked" },
+  { id: "workshop", label: "In workshop", test: (b) => b.status === "Received" || b.status === "In progress" },
+  { id: "ready", label: "Ready", test: (b) => b.status === "Ready" },
+  { id: "late", label: "Needs attention", test: (b) => Boolean(alertFor(b)) },
+];
+
+// Drop-off or pick-up on that day
+const DAYS = [
+  { id: "any", label: "Any day" },
+  { id: "today", label: "Today", offset: 0 },
+  { id: "tomorrow", label: "Tomorrow", offset: 1 },
+];
+const onDay = (b, offset) => {
+  const day = new Date(TODAY.getFullYear(), TODAY.getMonth(), TODAY.getDate() + offset);
+  return (b.slot && sameDay(b.slot, day)) || (b.pickup && sameDay(b.pickup, day));
+};
+
+// Short button text for the next step (the full text is its tooltip)
+const NEXT_SHORT = { Received: "Received", "In progress": "Start", Ready: "Ready", Collected: "Collect" };
+
+// Urgent first: same-day pick-ups, then late / waiting jobs, then by drop-off time
+const urgency = (b) => (b.priority ? 0 : alertFor(b) ? 1 : 2);
+
+function JobList({ jobs, store, busy, onOpen, onMove }) {
+  const [stage, setStage] = useState("all");
+  const [day, setDay] = useState("any");
+  const [picked, setPicked] = useState(() => new Set());
+  const [moving, setMoving] = useState(false);
+  const [note, setNote] = useState("");
+
+  const dayDef = DAYS.find((d) => d.id === day);
+  const inDay = jobs.filter((b) => day === "any" || onDay(b, dayDef.offset));
+  const rows = inDay.filter(STAGES.find((x) => x.id === stage).test).sort((a, b) => urgency(a) - urgency(b) || sortTime(a) - sortTime(b));
+  const selected = rows.filter((b) => picked.has(b.code));
+  // Collecting needs the payment check in the drawer, so Ready jobs aren't moved in bulk
+  const movable = selected.filter((b) => nextOf(b.status) && nextOf(b.status) !== "Collected");
+  const sameNext = movable.length > 0 && movable.every((b) => nextOf(b.status) === nextOf(movable[0].status)) ? nextOf(movable[0].status) : null;
+  const allPicked = rows.length > 0 && rows.every((b) => picked.has(b.code));
+
+  function toggle(code) {
+    setNote("");
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(code)) next.delete(code);
+      else next.add(code);
+      return next;
+    });
+  }
+
+  async function moveSelected() {
+    setMoving(true);
+    setNote("");
+    try {
+      const done = await store.moveBookings(movable.map((b) => ({ code: b.code, status: nextOf(b.status) })));
+      setPicked(new Set());
+      setNote(`${done} job${done === 1 ? "" : "s"} moved. Each customer was notified.`);
+    } catch (err) {
+      setNote(`Stopped: ${err.message}`);
+    }
+    setMoving(false);
+  }
+
+  return (
+    <section style={{ ...cardStyleLite, padding: 0, overflow: "hidden" }}>
+      {/* Stage tabs with counts */}
+      <div className="ad-stages" role="tablist" aria-label="Job stage" style={{ display: "flex", overflowX: "auto", borderBottom: `1px solid ${T.line}` }}>
+        {STAGES.map((x) => {
+          const n = inDay.filter(x.test).length;
+          const on = stage === x.id;
+          return (
+            <button
+              key={x.id}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              className="ad-stage"
+              onClick={() => (setStage(x.id), setPicked(new Set()), setNote(""))}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+                padding: "12px 16px",
+                border: "none",
+                borderBottom: `3px solid ${on ? T.brand : "transparent"}`,
+                background: "none",
+                color: on ? T.ink : T.muted,
+                fontSize: 13.5,
+                fontWeight: on ? 700 : 600,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {x.id === "late" && <Icon name="alert" size={14} style={{ color: n ? T.danger : T.faint }} />}
+              {x.label}
+              <span style={{ minWidth: 22, padding: "1px 7px", borderRadius: 999, fontSize: 12, fontWeight: 700, background: x.id === "late" && n ? T.dangerSoft : T.subtle, color: x.id === "late" && n ? T.danger : T.muted }}>{n}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Day filter + select all */}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "10px 14px", borderBottom: `1px solid ${T.line}`, background: T.subtle }}>
+        {DAYS.map((d) => (
+          <button key={d.id} type="button" className="ui-chip" aria-pressed={day === d.id} onClick={() => (setDay(d.id), setPicked(new Set()), setNote(""))} style={filterChip(day === d.id)}>
+            {d.label}
+          </button>
+        ))}
+        <span style={{ fontSize: 12, color: T.muted }}>{day === "any" ? "" : "drop-off or pick-up"}</span>
+        <label style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: T.text, cursor: rows.length ? "pointer" : "default" }}>
+          <input type="checkbox" checked={allPicked} disabled={!rows.length} onChange={() => (setNote(""), setPicked(allPicked ? new Set() : new Set(rows.map((b) => b.code))))} style={checkbox} />
+          Select all
+        </label>
+      </div>
+
+      {/* Bulk bar */}
+      {(selected.length > 0 || note) && (
+        <div role="status" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 14px", background: T.brandSoft, borderBottom: `1px solid ${T.brandLine}` }}>
+          {selected.length > 0 ? (
+            <>
+              <strong style={{ fontSize: 13.5, color: T.ink }}>{selected.length} selected</strong>
+              {movable.length > 0 && <Button size="sm" icon={sameNext ? NEXT_ACTION[sameNext].icon : "arrowRight"} disabled={!movable.length || moving} onClick={moveSelected}>
+                {moving ? "Moving…" : sameNext ? `${NEXT_ACTION[sameNext].label} (${movable.length})` : `Move ${movable.length} to next step`}
+              </Button>}
+              {movable.length < selected.length && <span style={{ fontSize: 12, color: T.muted }}>Ready jobs are collected one by one (payment check).</span>}
+              <button type="button" onClick={() => setPicked(new Set())} style={{ marginLeft: "auto", border: "none", background: "none", color: T.brand, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+                Clear
+              </button>
+            </>
+          ) : (
+            <span style={{ fontSize: 13, color: T.ink }}>{note}</span>
+          )}
+        </div>
+      )}
+
+      {/* Rows */}
+      {rows.length === 0 ? (
+        <p style={{ margin: 0, padding: "2.5rem 1rem", textAlign: "center", fontSize: 14, color: T.muted }}>No jobs here.</p>
+      ) : (
+        <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+          {rows.map((b) => (
+            <JobRow key={b.code} booking={b} showStatus={stage === "all" || stage === "late" || stage === "workshop"} picked={picked.has(b.code)} busy={busy === b.code} onPick={() => toggle(b.code)} onOpen={() => onOpen(b.code)} onMove={() => onMove(b)} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function JobRow({ booking: b, showStatus, picked, busy, onPick, onOpen, onMove }) {
+  const next = nextOf(b.status);
+  const alert = alertFor(b);
+  const today = b.slot && sameDay(b.slot, TODAY);
+  return (
+    <li
+      className="ad-jobrow"
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(e) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen())}
+      aria-label={`${b.customer}, ${SHORT_LABEL[b.service]}, ${b.status}. Open details.`}
+      style={{ display: "grid", gridTemplateColumns: "26px 96px minmax(0, 1.1fr) minmax(0, 2fr) auto auto", alignItems: "center", gap: 12, padding: "9px 14px", borderBottom: `1px solid ${T.line}`, background: picked ? T.brandSoft : T.surface, cursor: "pointer" }}
+    >
+      <span className="ad-jr-check" onClick={(e) => e.stopPropagation()}>
+        <input type="checkbox" checked={picked} onChange={onPick} aria-label={`Select ${b.code}`} style={checkbox} />
+      </span>
+      <span className="ad-jr-time" style={{ fontSize: 13, fontWeight: 700, color: T.ink, fontVariantNumeric: "tabular-nums", lineHeight: 1.25 }}>
+        {b.slot ? (today ? b.time : shortDay(b.slot)) : "—"}
+        {b.slot && !today && <span style={{ display: "block", fontSize: 11.5, fontWeight: 500, color: T.muted }}>{b.time}</span>}
+      </span>
+      <span className="ad-jr-who" style={{ minWidth: 0 }}>
+        <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 14, fontWeight: 600, color: T.ink }}>
+          <span title={SHORT_LABEL[b.service]} style={{ width: 9, height: 9, borderRadius: "50%", flexShrink: 0, background: SERVICE_COLOR[b.service] }} />
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{b.customer}</span>
+        </span>
+        <span style={{ display: "block", marginLeft: 16, fontSize: 11.5, color: T.faint, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>{b.code}</span>
+      </span>
+      <span className="ad-jr-job" style={{ minWidth: 0 }}>
+        <span style={{ display: "block", fontSize: 13, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {b.slot && <strong className="ad-jr-ptime" style={{ display: "none", color: T.ink }}>{today ? b.time : `${shortDay(b.slot)}, ${b.time}`} · </strong>}
+          {b.rackets > 1 && <strong>{b.rackets} rackets · </strong>}
+          {jobLine(b) || b.itemName || SHORT_LABEL[b.service]}
+        </span>
+        <span style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 3 }}>
+          {showStatus && <BookingStatus status={b.status} />}
+          {b.priority && (
+            <Badge tone="warning" icon="clock">
+              Same-day {b.pickupTime || "pick-up"}
+            </Badge>
+          )}
+          {alert && <Badge tone="danger" icon="alert">{alert}</Badge>}
+          {!b.priority && b.pickup && <span style={{ ...meta, fontSize: 11.5, color: T.muted }}><Icon name="bag" size={12} /> Pick-up {shortDay(b.pickup)}</span>}
+        </span>
+      </span>
+      <span className="ad-jr-extra" style={{ fontSize: 12, color: T.muted, whiteSpace: "nowrap" }}>
+        {b.photos.length > 0 && (
+          <span style={meta}>
+            <Icon name="camera" size={13} /> {b.photos.length}
+          </span>
+        )}
+      </span>
+      <span className="ad-jr-action" onClick={(e) => e.stopPropagation()}>
+        {next && (
+          <Button size="sm" variant={next === "Collected" ? "secondary" : "primary"} iconRight="arrowRight" disabled={busy} onClick={onMove} title={NEXT_ACTION[next].label} style={{ minWidth: 104 }}>
+            {busy ? "Saving…" : NEXT_SHORT[next]}
+          </Button>
+        )}
+      </span>
+    </li>
   );
 }
 
@@ -927,6 +1149,8 @@ const card = {
   outline: "none",
 };
 const meta = { display: "inline-flex", alignItems: "center", gap: 4 };
+const cardStyleLite = { background: T.surface, border: `1px solid ${T.line}`, borderRadius: 14 };
+const checkbox = { width: 17, height: 17, accentColor: T.brand, cursor: "pointer", margin: 0 };
 const sectionLabel = { ...eyebrowStyle, margin: "0 0 8px" };
 const cancelLink = { alignSelf: "center", border: "none", background: "none", color: T.danger, fontSize: 13, fontWeight: 600, cursor: "pointer", padding: 4 };
 
