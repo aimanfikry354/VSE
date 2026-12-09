@@ -94,6 +94,9 @@ docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < databas
 docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/020-no-show.sql
 docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/021-service-stock.sql
 docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/022-stringing-grips.sql
+docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/023-preferred-name-cover.sql
+docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/024-password-reveal.sql
+docker exec -i vse-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/migrations/025-complaints-review-replies.sql
 ```
 or open each file in Workbench (as root) and run it.
 

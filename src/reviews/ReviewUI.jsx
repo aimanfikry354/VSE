@@ -5,7 +5,7 @@ import { T, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
 import { Button, Callout, Field, Modal } from "../components/ui";
 import { api } from "../api";
-import { useAuth } from "../auth/AuthContext";
+import { isStaff, useAuth } from "../auth/AuthContext";
 import { MAX_REVIEW_PHOTOS, MAX_REVIEW_POINTS, MIN_REVIEW_PHOTOS, REVIEW_POINTS, reviewPoints } from "../constants";
 
 const MAX_PHOTO_MB = 5;
@@ -241,9 +241,26 @@ function PointStep({ done, icon, label, points }) {
 }
 
 // The reviews on a product page (GET /api/reviews/product/:sku). Shown even when there are none yet.
+// The product page's reviews. Everyone sees the shop's reply under a review; a staff account (worker or boss) also gets
+// a reply box. ?review=ID (from the admin's shortcuts) scrolls to that review and highlights it.
 export function ProductReviews({ sku }) {
   const [data, setData] = useState(null);
   const [open, setOpen] = useState(null); // photo URL shown large
+  const [editing, setEditing] = useState(null); // review id whose reply is being written
+  const { user, token } = useAuth();
+  const staff = isStaff(user);
+  const focus = Number(new URLSearchParams(window.location.search).get("review")) || null;
+
+  useEffect(() => {
+    if (!data || !focus) return;
+    const el = document.getElementById(`review-${focus}`);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [data, focus]);
+
+  async function saveReply(id, reply) {
+    const res = await api.put(`/admin/reviews/${id}/reply`, { reply }, { token });
+    setData((d) => ({ ...d, reviews: d.reviews.map((r) => (r.id === id ? { ...r, reply: res.reply ? { body: res.reply, date: res.repliedAt } : null } : r)) }));
+  }
 
   useEffect(() => {
     let live = true;
@@ -276,7 +293,18 @@ export function ProductReviews({ sku }) {
       ) : (
         <div style={{ display: "grid", gap: 12 }}>
           {data.reviews.map((r) => (
-            <article key={r.id} style={{ border: `1px solid ${T.line}`, borderRadius: 14, padding: "1rem 1.1rem", background: T.surface }}>
+            <article
+              key={r.id}
+              id={`review-${r.id}`}
+              style={{
+                border: `1px solid ${r.id === focus ? T.brand : T.line}`,
+                boxShadow: r.id === focus ? `0 0 0 3px ${T.brandRing}` : "none",
+                borderRadius: 14,
+                padding: "1rem 1.1rem",
+                background: T.surface,
+                scrollMarginTop: 90,
+              }}
+            >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
                   <span style={{ width: 32, height: 32, borderRadius: "50%", background: T.brandSoft, color: T.brand, fontWeight: 700, fontSize: 14, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
@@ -300,6 +328,21 @@ export function ProductReviews({ sku }) {
                   {r.video && <video src={r.video} controls preload="metadata" style={{ height: 84, maxWidth: 200, borderRadius: 10, background: "#000" }} />}
                 </div>
               )}
+              {staff && (editing === r.id || !r.reply) ? (
+                <div style={{ marginTop: 12 }}>
+                  <ReplyForm initial={r.reply?.body || ""} onSave={(text) => saveReply(r.id, text)} onDone={() => setEditing(null)} onCancel={r.reply ? () => setEditing(null) : null} />
+                </div>
+              ) : (
+                r.reply && (
+                  <div style={{ marginTop: 12 }}>
+                    <ShopReply
+                      body={r.reply.body}
+                      meta={r.reply.date ? new Date(r.reply.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : null}
+                      onEdit={staff ? () => setEditing(r.id) : null}
+                    />
+                  </div>
+                )
+              )}
             </article>
           ))}
         </div>
@@ -309,6 +352,75 @@ export function ProductReviews({ sku }) {
           <img src={open} alt="Review photo" style={{ width: "100%", borderRadius: 12, display: "block" }} />
         </Modal>
       )}
+    </div>
+  );
+}
+
+// The shop's reply as it shows under the review
+export function ShopReply({ body, meta, onEdit }) {
+  return (
+    <div style={{ background: T.subtle, border: `1px solid ${T.line}`, borderLeft: `3px solid ${T.brand}`, borderRadius: 10, padding: "0.7rem 0.9rem" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 700, color: T.brand }}>
+          <Icon name="message" size={14} /> Reply from VSE Sport Centre
+        </span>
+        {onEdit && (
+          <button type="button" onClick={onEdit} style={{ border: "none", background: "none", color: T.brand, fontSize: 12.5, fontWeight: 600, cursor: "pointer", padding: 0 }}>
+            Edit reply
+          </button>
+        )}
+      </div>
+      <p style={{ margin: "5px 0 0", fontSize: 13.5, color: T.text, lineHeight: 1.55, whiteSpace: "pre-line" }}>{body}</p>
+      {meta && <p style={{ margin: "4px 0 0", fontSize: 11.5, color: T.faint }}>{meta}</p>}
+    </div>
+  );
+}
+
+// Write / edit / remove the shop's reply. onSave(text) → promise; "" removes it.
+export function ReplyForm({ initial = "", onSave, onDone, onCancel }) {
+  const [text, setText] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save(value) {
+    setBusy(true);
+    setError("");
+    try {
+      await onSave(value);
+      onDone?.();
+    } catch (err) {
+      setError(err.message);
+    }
+    setBusy(false);
+  }
+
+  return (
+    <div>
+      <Field
+        multiline
+        rows={2}
+        label="Reply as VSE Sport Centre"
+        placeholder="Thank the customer, answer their question or say what you'll do about it…"
+        value={text}
+        maxLength={1000}
+        onChange={(e) => setText(e.target.value)}
+      />
+      {error && <p style={{ margin: "6px 0 0", fontSize: 13, color: T.danger }}>{error}</p>}
+      <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+        <Button size="sm" icon="message" disabled={busy || !text.trim() || text.trim() === initial} onClick={() => save(text.trim())}>
+          {busy ? "Saving…" : initial ? "Save reply" : "Post reply"}
+        </Button>
+        {onCancel && (
+          <Button size="sm" variant="secondary" disabled={busy} onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
+        {initial && (
+          <Button size="sm" variant="ghost" icon="trash" disabled={busy} onClick={() => save("")}>
+            Remove reply
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

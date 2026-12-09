@@ -5,6 +5,9 @@
 //   both roles  — service bookings: list them, quote repairs from their photos, move them along the workshop
 //                 flow, change the pick-up date, cancel them; the strings offered for stringing (add,
 //                 rename, available / out of stock, remove)
+//   both roles  — product reviews: list them and reply under a review (shown on the product page)
+//   boss        — complaints: read all, share one with the staff section (no customer details) or take it back, reply
+//                 to the customer (→ Resolved); staff (and the boss) answer a shared complaint
 //   boss        — the staff account (password, lock), the activity log, full order money figures
 import { randomBytes } from "node:crypto";
 import { mkdirSync, unlink } from "node:fs";
@@ -23,6 +26,8 @@ import { MAX_REVIEW_POINTS } from "../../src/constants.js";
 import { hashPassword, sealPassword } from "../lib/password.js";
 import { loadProducts } from "../lib/products.js";
 import { refundPayment } from "../lib/stripe.js";
+import { sendMail } from "../lib/mail.js";
+import { shortName } from "./reviews.js";
 import { returnBookingStock } from "../lib/serviceStock.js";
 
 const router = Router();
@@ -803,6 +808,161 @@ router.delete(
     });
     await removeUnusedFiles([old]);
     res.json({ ok: true });
+  })
+);
+
+// ---------------------------------------------------------------------------
+// Product reviews: staff and the boss reply under a review (one reply per review, can be edited or removed)
+// ---------------------------------------------------------------------------
+
+router.get(
+  "/reviews",
+  route(async (req, res) => {
+    const [rows] = await pool.query(
+      `SELECT r.id, r.sku, r.product_name, r.rating, r.body, r.reply, r.replied_at, r.created_at, u.name, ru.name AS reply_name, p.image_url
+         FROM product_reviews r JOIN users u ON u.id = r.user_id
+         LEFT JOIN users ru ON ru.id = r.reply_by
+         LEFT JOIN products p ON p.id = r.product_id
+        ORDER BY r.created_at DESC, r.id DESC
+        LIMIT 1000`
+    );
+    const [media] = rows.length ? await pool.query("SELECT review_id, kind, url FROM review_media WHERE review_id IN (?) ORDER BY id", [rows.map((r) => r.id)]) : [[]];
+    res.json({
+      reviews: rows.map((r) => ({
+        id: r.id,
+        sku: r.sku,
+        product: r.product_name,
+        image: r.image_url,
+        customer: shortName(r.name),
+        rating: r.rating,
+        body: r.body,
+        photos: media.filter((m) => m.review_id === r.id && m.kind === "photo").map((m) => m.url),
+        video: media.find((m) => m.review_id === r.id && m.kind === "video")?.url ?? null,
+        reply: r.reply,
+        replyBy: r.reply_name,
+        repliedAt: r.replied_at,
+        createdAt: r.created_at,
+      })),
+    });
+  })
+);
+
+// { reply } — empty removes it. The customer gets a notification the first time the shop replies.
+router.put(
+  "/reviews/:id/reply",
+  route(async (req, res) => {
+    const reply = text(req.body.reply, "Reply", { max: 1000, optional: true });
+    const id = positiveInt(req.params.id, "Review");
+    const [[r]] = await pool.query("SELECT id, user_id, sku, product_name, reply FROM product_reviews WHERE id = ?", [id]);
+    if (!r) throw new HttpError(404, "Review not found.");
+    await pool.query("UPDATE product_reviews SET reply = ?, reply_by = ?, replied_at = ? WHERE id = ?", [reply, reply ? req.user.id : null, reply ? new Date() : null, id]);
+    if (reply && !r.reply) {
+      await pool.query("INSERT INTO notifications (user_id, title, message, link) VALUES (?, ?, ?, ?)", [
+        r.user_id,
+        "The shop replied to your review",
+        `VSE Sport Centre answered your review of ${r.product_name}.`.slice(0, 255),
+        `/products/${encodeURIComponent(r.sku)}?review=${r.id}#reviews`,
+      ]);
+    }
+    await logActivity(pool, req.user.id, "Review", `${reply ? (r.reply ? "Edited the reply to" : "Replied to") : "Removed the reply to"} a review of ${r.product_name}`.slice(0, 255));
+    res.json({ reply, repliedAt: reply ? new Date() : null });
+  })
+);
+
+// ---------------------------------------------------------------------------
+// Complaints. The boss sees everything; staff only complaints the boss shared, without who sent them.
+// ---------------------------------------------------------------------------
+
+function adminComplaint(c, boss) {
+  return {
+    code: c.complaint_code,
+    topic: c.topic,
+    staffName: c.staff_name,
+    ref: c.ref,
+    happenedOn: c.happened_on,
+    subject: c.subject,
+    message: c.message,
+    status: c.status,
+    shared: Boolean(c.shared),
+    sharedAt: c.shared_at,
+    bossNote: c.boss_note,
+    staffResponse: c.staff_response,
+    staffResponseAt: c.staff_response_at,
+    reply: boss ? c.reply : null,
+    resolvedAt: c.resolved_at,
+    createdAt: c.created_at,
+    // Who sent it: the boss only
+    customer: boss ? { name: c.name, email: c.email, phone: c.phone } : null,
+  };
+}
+
+async function complaintByCode(code) {
+  const [[c]] = await pool.query("SELECT c.*, u.name, u.email, u.phone FROM complaints c JOIN users u ON u.id = c.user_id WHERE c.complaint_code = ?", [code]);
+  if (!c) throw new HttpError(404, "Complaint not found.");
+  return c;
+}
+
+router.get(
+  "/complaints",
+  route(async (req, res) => {
+    const boss = req.user.role === "boss";
+    const [rows] = await pool.query(
+      `SELECT c.*, u.name, u.email, u.phone FROM complaints c JOIN users u ON u.id = c.user_id
+        ${boss ? "" : "WHERE c.shared = 1"} ORDER BY c.created_at DESC, c.id DESC LIMIT 1000`
+    );
+    res.json({ complaints: rows.map((c) => adminComplaint(c, boss)) });
+  })
+);
+
+// Boss: { shared: true, note? } puts it in the staff section, { shared: false } takes it back
+router.post(
+  "/complaints/:code/share",
+  requireRole("boss"),
+  route(async (req, res) => {
+    const c = await complaintByCode(req.params.code);
+    const shared = req.body.shared === true;
+    const note = text(req.body.note, "Note for staff", { max: 1000, optional: true });
+    await pool.query("UPDATE complaints SET shared = ?, shared_at = ?, boss_note = ? WHERE id = ?", [shared ? 1 : 0, shared ? c.shared_at || new Date() : null, shared ? note : c.boss_note, c.id]);
+    await logActivity(pool, req.user.id, "Complaint", `${shared ? "Shared" : "Took back"} complaint ${c.complaint_code} ${shared ? "with" : "from"} the staff section`);
+    res.json({ complaint: adminComplaint(await complaintByCode(c.complaint_code), true) });
+  })
+);
+
+// Boss: { reply } answers the customer and closes it (notification + email)
+router.post(
+  "/complaints/:code/reply",
+  requireRole("boss"),
+  route(async (req, res) => {
+    const c = await complaintByCode(req.params.code);
+    const reply = text(req.body.reply, "Reply", { max: 1000 });
+    await pool.query("UPDATE complaints SET reply = ?, status = 'Resolved', resolved_at = NOW() WHERE id = ?", [reply, c.id]);
+    await pool.query("INSERT INTO notifications (user_id, title, message, link) VALUES (?, ?, ?, ?)", [
+      c.user_id,
+      "We answered your complaint",
+      `${c.subject}: ${reply}`.slice(0, 255),
+      `/profile?tab=complaints&complaint=${c.complaint_code}`,
+    ]);
+    await logActivity(pool, req.user.id, "Complaint", `Answered and closed complaint ${c.complaint_code}`);
+    sendMail({
+      to: c.email,
+      subject: `Your complaint · ${c.complaint_code}`,
+      heading: `Hi ${c.name?.split(" ")[0] || "there"}, we've answered your complaint`,
+      lines: [`About: ${c.subject}`, "", reply, "", "You can read it again under My Profile → Complaints on our website."],
+    });
+    res.json({ complaint: adminComplaint(await complaintByCode(c.complaint_code), true) });
+  })
+);
+
+// Staff (or the boss): { response } — their side of a shared complaint, for the boss
+router.post(
+  "/complaints/:code/response",
+  route(async (req, res) => {
+    const c = await complaintByCode(req.params.code);
+    if (!c.shared && req.user.role !== "boss") throw new HttpError(404, "Complaint not found.");
+    const response = text(req.body.response, "Response", { max: 1000 });
+    await pool.query("UPDATE complaints SET staff_response = ?, staff_response_at = NOW() WHERE id = ?", [response, c.id]);
+    await logActivity(pool, req.user.id, "Complaint", `Staff answered complaint ${c.complaint_code}`);
+    res.json({ complaint: adminComplaint(await complaintByCode(c.complaint_code), req.user.role === "boss") });
   })
 );
 

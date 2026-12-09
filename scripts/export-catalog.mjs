@@ -30,7 +30,7 @@ CREATE DATABASE IF NOT EXISTS vse_sport_centre
 USE vse_sport_centre;
 
 SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS email_codes, review_media, product_reviews, point_transactions, payments, user_addresses, password_resets, string_options, notifications, booking_status_history, booking_photos, bookings,
+DROP TABLE IF EXISTS complaints, email_codes, review_media, product_reviews, point_transactions, payments, user_addresses, password_resets, string_options, notifications, booking_status_history, booking_photos, bookings,
   activity_log, price_history, price_change_requests, stock_movements, order_items, orders,
   racket_fit, product_images, product_specs, product_variants, products, categories, brands, suppliers, users, admin_users;
 SET FOREIGN_KEY_CHECKS = 1;
@@ -387,12 +387,16 @@ CREATE TABLE product_reviews (
   rating        TINYINT UNSIGNED NOT NULL,    -- 1–5 stars
   body          VARCHAR(1000) NULL,
   points        INT NOT NULL DEFAULT 0,       -- points it earned
+  reply         VARCHAR(1000) NULL,           -- the shop's answer, shown under the review (staff or boss)
+  reply_by      INT NULL,
+  replied_at    DATETIME NULL,
   created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_review_order_sku (order_id, sku),
   INDEX idx_reviews_product (product_id, created_at),
   CONSTRAINT fk_reviews_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   CONSTRAINT fk_reviews_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
-  CONSTRAINT fk_reviews_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL
+  CONSTRAINT fk_reviews_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL,
+  CONSTRAINT fk_reviews_reply_by FOREIGN KEY (reply_by) REFERENCES users(id) ON DELETE SET NULL
 );
 
 CREATE TABLE review_media (
@@ -438,6 +442,34 @@ CREATE TABLE email_codes (
 );
 
 -- Messages for the customer's notification bell
+-- A customer's complaint (e.g. about a staff member) for the boss. The boss reads it, may share it with the
+-- staff section (without the customer's name or contact details) so staff can review it and answer, and closes
+-- it with a reply to the customer (status Resolved; the customer gets a notification and an email).
+CREATE TABLE complaints (
+  id                 INT AUTO_INCREMENT PRIMARY KEY,
+  complaint_code     VARCHAR(12) NOT NULL UNIQUE,   -- CMP-XXXXXX
+  user_id            INT NOT NULL,
+  topic              VARCHAR(40) NOT NULL,          -- COMPLAINT_TOPICS in src/constants.js
+  staff_name         VARCHAR(80) NULL,              -- who it is about, as the customer describes them
+  ref                VARCHAR(20) NULL,              -- the customer's own order no or booking code
+  happened_on        DATE NULL,
+  subject            VARCHAR(120) NOT NULL,
+  message            VARCHAR(2000) NOT NULL,
+  status             ENUM('Open', 'Resolved') NOT NULL DEFAULT 'Open',
+  shared             TINYINT(1) NOT NULL DEFAULT 0, -- shown in the staff section
+  shared_at          DATETIME NULL,
+  boss_note          VARCHAR(1000) NULL,            -- the boss's note for staff
+  staff_response     VARCHAR(1000) NULL,            -- staff's answer to the boss (never shown to the customer)
+  staff_response_at  DATETIME NULL,
+  reply              VARCHAR(1000) NULL,            -- the boss's reply to the customer
+  resolved_at        DATETIME NULL,
+  created_at         TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at         TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_complaints_user (user_id),
+  INDEX idx_complaints_created (created_at),
+  CONSTRAINT fk_complaints_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
 CREATE TABLE notifications (
   id          INT AUTO_INCREMENT PRIMARY KEY,
   user_id     INT NOT NULL,

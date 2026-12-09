@@ -1,10 +1,10 @@
-// Sections used by both roles: customer orders and the complaint detail drawer.
+// Sections used by both roles: customer orders.
 import { Fragment, useState } from "react";
 import { T, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
-import { Badge, Button, Drawer, EmptyState, Field, Tabs } from "../components/ui";
-import { COMPLAINT_STATUSES, nextOrderStatus, userName } from "./adminData";
-import { ComplaintStatus, ExportButton, OrderStatus, PriorityBadge, SearchBox, SectionHeader, Select, Table, TableWrap, Td, Th } from "./AdminUI";
+import { Badge, Button, EmptyState, Tabs } from "../components/ui";
+import { nextOrderStatus } from "./adminData";
+import { ExportButton, OrderStatus, SearchBox, SectionHeader, Table, TableWrap, Td, Th } from "./AdminUI";
 import { downloadCSV, fmtDate, fmtDateTime, relativeDay, shippedNotice } from "./format";
 import { paidWith } from "../payments/paymentText";
 
@@ -183,103 +183,5 @@ function OrderDetail({ order, onCancel }) {
         )}
       </div>
     </div>
-  );
-}
-
-// ===================================================================
-// Complaint drawer — boss assigns; workers update status and add notes
-// ===================================================================
-
-export function ComplaintDrawer({ complaint, store, user, canAssign, onClose }) {
-  const [status, setStatus] = useState(complaint.status);
-  const [assignedTo, setAssignedTo] = useState(complaint.assignedTo || "");
-  const [note, setNote] = useState("");
-
-  const changed = status !== complaint.status || (assignedTo || null) !== complaint.assignedTo || note.trim();
-
-  function save() {
-    const patch = {};
-    if (status !== complaint.status) patch.status = status;
-    if (canAssign && (assignedTo || null) !== complaint.assignedTo) patch.assignedTo = assignedTo || null;
-    store.updateComplaint(complaint.id, patch, note.trim() || null);
-    onClose();
-  }
-
-  return (
-    <Drawer
-      onClose={onClose}
-      title={complaint.subject}
-      subtitle={`${complaint.id} · ${complaint.customer}`}
-      footer={
-        <div style={{ display: "flex", gap: 8 }}>
-          <Button variant="secondary" onClick={onClose} style={{ flex: 1 }}>
-            Close
-          </Button>
-          <Button onClick={save} disabled={!changed} style={{ flex: 1 }}>
-            Save changes
-          </Button>
-        </div>
-      }
-    >
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: "1rem" }}>
-        <ComplaintStatus status={complaint.status} />
-        <PriorityBadge priority={complaint.priority} />
-        <Badge tone="neutral">{complaint.type}</Badge>
-      </div>
-
-      <div style={{ background: T.subtle, border: `1px solid ${T.line}`, borderRadius: 12, padding: "0.9rem 1rem", marginBottom: "1rem" }}>
-        <p style={{ margin: 0, fontSize: 14, color: T.text, lineHeight: 1.6 }}>"{complaint.message}"</p>
-        <p style={{ margin: "8px 0 0", fontSize: 12, color: T.muted }}>
-          {complaint.customer} · {complaint.email} · {fmtDateTime(complaint.createdAt)}
-          {complaint.ref && ` · Ref ${complaint.ref}`}
-        </p>
-      </div>
-
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: "1rem" }}>
-        <label style={{ fontSize: 13, fontWeight: 600, color: T.ink }}>
-          Status
-          <Select value={status} onChange={setStatus} options={COMPLAINT_STATUSES} label="Status" style={{ width: "100%", marginTop: 6 }} />
-        </label>
-        <label style={{ fontSize: 13, fontWeight: 600, color: T.ink }}>
-          Assigned to
-          {canAssign ? (
-            <Select
-              value={assignedTo}
-              onChange={setAssignedTo}
-              options={[{ value: "", label: "Unassigned" }, ...store.staff.filter((w) => w.role === "worker" && w.isActive).map((w) => ({ value: w.id, label: `${w.name}${w.title ? ` (${w.title})` : ""}` }))]}
-              label="Assigned to"
-              style={{ width: "100%", marginTop: 6 }}
-            />
-          ) : (
-            <span style={{ display: "block", marginTop: 14, fontWeight: 500, color: T.text }}>{userName(complaint.assignedTo)}</span>
-          )}
-        </label>
-      </div>
-
-      <p style={{ ...eyebrowStyle, marginBottom: 8 }}>Notes & history</p>
-      {complaint.notes.length === 0 ? (
-        <p style={{ fontSize: 13, color: T.muted, margin: "0 0 1rem" }}>No notes yet.</p>
-      ) : (
-        <ol style={{ listStyle: "none", padding: 0, margin: "0 0 1rem", display: "flex", flexDirection: "column", gap: 10 }}>
-          {complaint.notes.map((n, i) => (
-            <li key={i} style={{ borderLeft: `2px solid ${T.line}`, paddingLeft: 12 }}>
-              <p style={{ margin: 0, fontSize: 14, color: T.text }}>{n.text}</p>
-              <p style={{ margin: "2px 0 0", fontSize: 12, color: T.muted }}>
-                {userName(n.by)} · {fmtDateTime(n.at)}
-              </p>
-            </li>
-          ))}
-        </ol>
-      )}
-
-      <Field
-        multiline
-        rows={3}
-        label={`Add a note as ${user.name}`}
-        placeholder="What was done, or what happens next…"
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-      />
-    </Drawer>
   );
 }

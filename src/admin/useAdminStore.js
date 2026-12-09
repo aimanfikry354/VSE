@@ -1,6 +1,6 @@
 // All admin data and actions, loaded from and saved to MySQL through the API.
-// Complaints are connected in a later step (empty until then).
-// Notifications are derived from the data (new orders, orders to pack…).
+// Notifications are derived from the data (new orders, orders to pack, new complaints, reviews to answer…); each has a
+// section to open and an action label for its shortcut button.
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { finalPrice } from "../data/catalog.js";
@@ -44,12 +44,14 @@ function normaliseBooking(b) {
 // Everything the admin needs, normalised to the shapes the sections use
 async function fetchAdminData(token, role) {
   const auth = { token };
-  const [{ staff }, { products }, { suppliers }, { orders }, { bookings }] = await Promise.all([
+  const [{ staff }, { products }, { suppliers }, { orders }, { bookings }, { complaints }, { reviews }] = await Promise.all([
     api.get("/admin/staff", auth),
     api.get("/admin/products", auth),
     api.get("/admin/suppliers", auth),
     api.get("/admin/orders", auth),
     api.get("/admin/bookings", auth),
+    api.get("/admin/complaints", auth),
+    api.get("/admin/reviews", auth),
   ]);
   for (const s of staff) rememberUser(s.id, s.name, s.role);
   const activity = role === "boss" ? (await api.get("/admin/activity", auth)).activity : [];
@@ -60,6 +62,8 @@ async function fetchAdminData(token, role) {
     suppliers,
     orders: orders.map((o) => ({ ...o, date: toDate(o.date), updatedAt: toDate(o.updatedAt) })),
     bookings: bookings.map(normaliseBooking),
+    complaints: complaints.map((c) => ({ ...c, createdAt: toDate(c.createdAt), sharedAt: toDate(c.sharedAt), staffResponseAt: toDate(c.staffResponseAt), resolvedAt: toDate(c.resolvedAt) })),
+    reviews: reviews.map((r) => ({ ...r, createdAt: toDate(r.createdAt), repliedAt: toDate(r.repliedAt) })),
     activity: activity.map((a) => ({ at: toDate(a.at), by: a.userId, name: a.name, role: a.role, type: a.type, text: a.text })),
   };
 }
@@ -221,6 +225,31 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     await afterChange({ catalog: true });
   }
 
+  // --- Reviews: the shop's reply under a review ("" removes it) ---
+  async function replyReview(id, reply) {
+    await api.put(`/admin/reviews/${id}/reply`, { reply }, opts);
+    await afterChange();
+  }
+
+  // --- Complaints ---
+  // Boss: share with the staff section (with a note for staff) or take it back
+  async function shareComplaint(code, shared, note) {
+    await api.post(`/admin/complaints/${encodeURIComponent(code)}/share`, { shared, note }, opts);
+    await afterChange();
+  }
+
+  // Boss: answer the customer and close it
+  async function replyComplaint(code, reply) {
+    await api.post(`/admin/complaints/${encodeURIComponent(code)}/reply`, { reply }, opts);
+    await afterChange();
+  }
+
+  // Staff: their side of a shared complaint, for the boss
+  async function respondComplaint(code, response) {
+    await api.post(`/admin/complaints/${encodeURIComponent(code)}/response`, { response }, opts);
+    await afterChange();
+  }
+
   // --- Staff account (boss) ---
   async function updateStaff(id, patch) {
     await api.put(`/admin/staff/${id}`, patch, opts);
@@ -232,8 +261,35 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
   const lowStock = products.filter((p) => p.isActive !== false && p.variants.some((v) => v.stock < LOW_STOCK));
   const lastRestocked = (sku) => product(sku)?.lastRestocked ?? null;
 
-  // Notifications from the current data, for this user's role
+  // Notifications from the current data, for this user's role. The boss gets the staff ones too while doing staff
+  // work (AdminPage shows the ones for the current menu: to "boss" or "worker").
+  const complaints = data?.complaints ?? [];
+  const reviews = data?.reviews ?? [];
   const notifications = [];
+  const newComplaints = complaints.filter((c) => c.status === "Open" && !c.shared);
+  const answered = complaints.filter((c) => c.status === "Open" && c.staffResponse);
+  const toAnswer = complaints.filter((c) => c.shared && c.status === "Open" && !c.staffResponse);
+  const unanswered = reviews.filter((r) => !r.reply);
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  if (user.role === "boss") {
+    if (newComplaints.length)
+      notifications.push({ id: `complaints-${newComplaints.map((c) => c.code).join()}`, to: "boss", text: `${plural(newComplaints.length, "new complaint")} from customers`, section: "complaints", action: "Read now", at: newComplaints[0].createdAt });
+    if (answered.length)
+      notifications.push({ id: `answered-${answered.map((c) => c.code + c.staffResponseAt?.getTime()).join()}`, to: "boss", text: `Staff answered ${plural(answered.length, "complaint")}`, section: "complaints", action: "See answers", at: answered[0].staffResponseAt });
+  }
+  if (toAnswer.length)
+    notifications.push({ id: `shared-${toAnswer.map((c) => c.code).join()}`, to: "worker", text: `The boss shared ${plural(toAnswer.length, "complaint")} for you to review`, section: "complaints", action: "Review", at: toAnswer[0].sharedAt });
+  if (unanswered.length)
+    notifications.push({
+      id: `reviews-${unanswered.map((r) => r.id).join()}`,
+      to: "worker",
+      text: unanswered.length === 1 ? `New ${unanswered[0].rating}-star review of ${unanswered[0].product}` : `${unanswered.length} new product reviews to reply to`,
+      section: "reviews",
+      action: "Reply",
+      // one review: straight to its product page
+      href: unanswered.length === 1 ? `/products/${encodeURIComponent(unanswered[0].sku)}?review=${unanswered[0].id}#reviews` : null,
+      at: unanswered[0].createdAt,
+    });
   if (user.role === "boss") {
     const today = orders.filter((o) => o.date >= new Date(TODAY.getTime() - DAY));
     if (today.length) notifications.push({ id: `orders-${today.length}`, text: `${today.length} new order${today.length > 1 ? "s" : ""} in the last 24 hours`, section: "overview", at: today[0].date });
@@ -245,7 +301,7 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     const toPack = orders.filter((o) => o.status === "Paid");
     if (toPack.length) notifications.push({ id: `pack-${toPack.map((o) => o.id).join()}`, text: `${toPack.length} order${toPack.length > 1 ? "s" : ""} waiting to be packed`, section: "orders", at: toPack[0].date });
   }
-  const notificationList = notifications.map((n) => ({ ...n, to: user.role, read: readIds.has(n.id) }));
+  const notificationList = notifications.map((n) => ({ to: user.role, ...n, read: readIds.has(n.id) }));
 
   function markRead(id) {
     setReadIds((prev) => new Set(prev).add(id));
@@ -266,8 +322,8 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     activity: data?.activity ?? [],
     notifications: notificationList,
     bookings: data?.bookings ?? [],
-    // Connected in a later step
-    complaints: [],
+    complaints,
+    reviews,
     lowStock,
     totalStockOf,
     lastRestocked,
@@ -288,6 +344,10 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     makeMainImage,
     removeImage,
     updateStaff,
+    replyReview,
+    shareComplaint,
+    replyComplaint,
+    respondComplaint,
     markRead,
     markAllRead,
   };

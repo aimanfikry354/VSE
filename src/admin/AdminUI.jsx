@@ -284,13 +284,6 @@ export function OrderStatus({ status }) {
   return <Badge tone={tone} icon={icon}>{status}</Badge>;
 }
 
-const COMPLAINT_TONE = { Open: ["danger", "alert"], "In progress": ["warning", "hourglass"], Resolved: ["success", "check"] };
-
-export function ComplaintStatus({ status }) {
-  const [tone, icon] = COMPLAINT_TONE[status];
-  return <Badge tone={tone} icon={icon}>{status}</Badge>;
-}
-
 export function PriorityBadge({ priority }) {
   const tone = { High: "danger", Medium: "warning", Low: "neutral" }[priority];
   return <Badge tone={tone}>{priority} priority</Badge>;

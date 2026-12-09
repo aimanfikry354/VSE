@@ -32,8 +32,8 @@ Customers can browse and buy equipment, book stringing or repair services, and t
 
 | Role | Shown as | Can do |
 |---|---|---|
-| Boss | Boss section | Business overview per **day, month or year** (total income from shop sales and services, each compared with the period before, income chart, best sellers, where the money came from, what needs attention), sales report for a day, month, year or all time (revenue, profit, best sellers), activity log (including every price change and who made it), control the staff account (set its password, lock or unlock it). **Do staff work** switches to the staff menu without signing out. |
-| Staff | Staff section | Daily tasks, pack and ship orders, a **Service bookings** page (price repairs from their photos or mark them not repairable, a compact **Workshop** job list (one short row per job so 20+ jobs a day fit on one screen; tabs To receive / In workshop / Ready / Needs attention with counts, Today / Tomorrow filter, same-day and late jobs first, one-click next step, tick several jobs to move them together), change the pick-up day and time, add a note or extra charge, mark collected and paid, and a **Strings & grips** tab showing the string / grip stock per colour that customers choose from), and one **Products & stock** page (also where strings and grips are added and restocked, categories *Strings* and *Grips*, one option per colour): stock per option, restock, stock and price history, add (quick-add form; pick a brand or type a new one; up to 8 photos per product), duplicate, edit (including prices and photos) and remove products. Staff **cannot** see sales figures. |
+| Boss | Boss section | Business overview per **day, month or year** (total income from shop sales and services, each compared with the period before, income chart, best sellers, where the money came from, what needs attention), sales report for a day, month, year or all time (revenue, profit, best sellers), **Complaints** from customers (only the boss sees who sent them; share one with the staff section, without the customer's name, so staff can give their side; reply to the customer to close it), activity log (including every price change and who made it), control the staff account (set its password, lock or unlock it). **Do staff work** switches to the staff menu without signing out. |
+| Staff | Staff section | Daily tasks, pack and ship orders, a **Service bookings** page (price repairs from their photos or mark them not repairable, a compact **Workshop** job list (one short row per job so 20+ jobs a day fit on one screen; tabs To receive / In workshop / Ready / Needs attention with counts, Today / Tomorrow filter, same-day and late jobs first, one-click next step, tick several jobs to move them together), change the pick-up day and time, add a note or extra charge, mark collected and paid, and a **Strings & grips** tab showing the string / grip stock per colour that customers choose from), and one **Products & stock** page (also where strings and grips are added and restocked, categories *Strings* and *Grips*, one option per colour): stock per option, restock, stock and price history, add (quick-add form; pick a brand or type a new one; up to 8 photos per product), duplicate, edit (including prices and photos) and remove products. A **Reviews** page (every customer review by day, month, year or all time; reply to each one there or on the product page, where the reply shows under the review) and **Complaints** the boss shared (write their side for the boss). Alerts with shortcut buttons for new reviews and shared complaints. Staff **cannot** see sales figures. |
 
 ## Tech stack
 
@@ -116,7 +116,7 @@ src/
   theme.js       colours and shared styles
 server/
   index.js       Express app
-  routes/        catalog, auth, addresses, orders, payments (Stripe), points, reviews, bookings, notifications, admin
+  routes/        catalog, auth, addresses, orders, payments (Stripe), points, reviews, bookings, complaints, notifications, admin
   lib/           passwords, tokens, validation, email, product / order / booking loaders
   uploads/       product, booking, profile and background photos (not in git)
 database/
@@ -134,8 +134,8 @@ There are 26 tables in five groups:
 
 - **Users:** `users`, for customers, staff and the boss, with a `role` column (and the customer's points balance); `point_transactions` (every point earned or spent, never twice for the same thing); `email_codes` (the 6-digit codes for changing a password: only a hash, when it expires, tries); `user_addresses` (each customer's saved delivery addresses, up to 5, one of them the default); `password_resets` (forgot-password links: only a hash of each link, when it expires and whether it was used).
 - **Catalogue:** `products`, `product_variants` (stock per option), `product_specs`, `product_images` (extra photos for the gallery), `brands`, `categories`, `suppliers`, `racket_fit` (quiz data).
-- **Sales:** `orders` (with the Stripe payment reference, courier and tracking number, and points used), `product_reviews` + `review_media` (one review per product per order, with photos and a video), `order_items` (price and cost copied at the time of sale), `stock_movements` (every stock change), `payments` (each Stripe payment in progress and what it is for; the order or booking is created once it succeeds).
-- **Services:** `bookings` (stringing and repairs: drop-off slot, rackets, optional pick-up day and time, the repair price and its status), `booking_photos`, `booking_status_history` (every step, who and when), `notifications` (the customer's bell).
+- **Sales:** `orders` (with the Stripe payment reference, courier and tracking number, and points used), `product_reviews` + `review_media` (one review per product per order, with photos and a video, and the shop's reply), `order_items` (price and cost copied at the time of sale), `stock_movements` (every stock change), `payments` (each Stripe payment in progress and what it is for; the order or booking is created once it succeeds).
+- **Services:** `bookings` (stringing and repairs: drop-off slot, rackets, optional pick-up day and time, the repair price and its status), `booking_photos`, `booking_status_history` (every step, who and when), `notifications` (the customer's bell), `complaints` (customer complaints, whether the boss shared them with staff, staff's answer and the boss's reply).
 - **Admin:** `price_history` (every price change and who made it), `activity_log`.
 
 ## Security notes
@@ -162,7 +162,7 @@ Done:
 - Shipping with courier tracking numbers, "Order received", product reviews with photos and video, and points (daily visit + reviews) to spend at checkout
 - Service bookings: stringing for 1–2 rackets with a drop-off hour of your own and an optional pick-up (same day = priority), a downloadable booking ticket, repair requests priced from photos (accept / decline), slot limits, a staff workshop job list (bulk moves), customer History tracker, notifications and email
 - Admin portal: products & stock, orders, bookings, sales report, activity log, staff account controls
+- Customer complaints (profile → Complaints → the boss, who can share them with staff and replies to the customer) and shop replies under product reviews
 
 Next:
-- Customer complaints
 - Recommendation history saved per account

@@ -1,6 +1,7 @@
 // Product reviews, written after "Order received". One per product per order; they earn points
 // (text +1, at least 2 photos +3, a video +5: reviewPoints() in src/constants.js) and show on the product page.
-//   GET  /api/reviews/product/:sku   public: { average, count, reviews: [{ name, rating, body, photos, video, date }] }
+//   GET  /api/reviews/product/:sku   public: { average, count, reviews: [{ id, name, rating, body, photos, video, date, reply: { body, date } | null }] }
+//   (the shop's reply is written by staff in routes/admin.js: PUT /api/admin/reviews/:id/reply)
 //   POST /api/reviews                customers, multipart: orderNo, sku, rating (1–5), body?, photos (0–5), video (0–1)
 //                                    → { review, earned, points (new balance) }
 // Files go to server/uploads/reviews/ under random names; photos up to 5 MB, a video up to 30 MB.
@@ -43,7 +44,7 @@ const fields = upload.fields([
 const removeFiles = (files) => files.forEach((f) => unlink(join(uploadDir, f.filename), () => {}));
 
 // "Nurul A." — first name and the first letter of the last
-function shortName(name) {
+export function shortName(name) {
   const parts = String(name || "Customer").trim().split(/\s+/);
   return parts.length > 1 ? `${parts[0]} ${parts.at(-1)[0].toUpperCase()}.` : parts[0];
 }
@@ -52,7 +53,7 @@ router.get(
   "/product/:sku",
   route(async (req, res) => {
     const [rows] = await pool.query(
-      `SELECT r.id, r.rating, r.body, r.created_at, u.name
+      `SELECT r.id, r.rating, r.body, r.reply, r.replied_at, r.created_at, u.name
          FROM product_reviews r JOIN products p ON p.id = r.product_id JOIN users u ON u.id = r.user_id
         WHERE p.sku = ? ORDER BY r.created_at DESC, r.id DESC LIMIT 100`,
       [req.params.sku]
@@ -66,6 +67,7 @@ router.get(
       date: r.created_at,
       photos: media.filter((m) => m.review_id === r.id && m.kind === "photo").map((m) => m.url),
       video: media.find((m) => m.review_id === r.id && m.kind === "video")?.url ?? null,
+      reply: r.reply ? { body: r.reply, date: r.replied_at } : null,
     }));
     const average = reviews.length ? Math.round((reviews.reduce((s, r) => s + r.rating, 0) / reviews.length) * 10) / 10 : null;
     res.json({ average, count: reviews.length, reviews });

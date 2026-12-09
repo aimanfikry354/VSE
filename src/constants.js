@@ -101,6 +101,10 @@ export const MALAYSIA_STATES = [
   "Sabah", "Sarawak", "Selangor", "Terengganu", "W.P. Kuala Lumpur", "W.P. Labuan", "W.P. Putrajaya",
 ];
 // Saved delivery addresses per customer (table user_addresses), and the quick labels offered for them
+// Complaints from customers (profile → Complaints), read by the boss
+export const COMPLAINT_TOPICS = ["Staff attitude or behaviour", "Stringing or repair work", "Order or delivery", "Waiting time", "Something else"];
+export const MAX_COMPLAINTS_PER_DAY = 3;
+
 export const MAX_ADDRESSES = 5;
 export const ADDRESS_LABELS = ["Home", "Office", "Family"];
 

@@ -16,7 +16,9 @@ import { useCatalog } from "../data/CatalogContext";
 import { useAdminStore } from "../admin/useAdminStore";
 import { TODAY } from "../admin/adminData";
 import { RoleBadge } from "../admin/AdminUI";
-import { ActivitySection, ComplaintsSection, OverviewSection, SalesSection } from "../admin/BossSections";
+import { ActivitySection, OverviewSection, SalesSection } from "../admin/BossSections";
+import { ComplaintsSection } from "../admin/ComplaintsSection";
+import { ReviewsSection } from "../admin/ReviewsSection";
 import { TasksSection } from "../admin/WorkerSections";
 import { BookingsSection } from "../admin/BookingsSection";
 import { ProductsSection } from "../admin/ProductsSection";
@@ -30,7 +32,7 @@ const NAV = {
   boss: [
     { id: "overview", label: "Overview", icon: "grid" },
     { id: "sales", label: "Sales report", icon: "wallet" },
-    { id: "complaints", label: "Complaints", icon: "alert" },
+    { id: "complaints", label: "Complaints", icon: "message" },
     { id: "activity", label: "Activity log", icon: "clock" },
     { id: "account", label: "My account", icon: "lock" },
   ],
@@ -40,12 +42,16 @@ const NAV = {
     { id: "orders", label: "Orders", icon: "package" },
     { id: "products", label: "Products & stock", icon: "bag" },
     { id: "bookings", label: "Service bookings", icon: "calendar" },
+    { id: "reviews", label: "Reviews", icon: "star" },
+    { id: "complaints", label: "Complaints", icon: "message" },
   ],
   worker: [
     { id: "tasks", label: "Today", icon: "check" },
     { id: "orders", label: "Orders", icon: "package" },
     { id: "products", label: "Products & stock", icon: "bag" },
     { id: "bookings", label: "Service bookings", icon: "calendar" },
+    { id: "reviews", label: "Reviews", icon: "star" },
+    { id: "complaints", label: "Complaints", icon: "message" },
     { id: "account", label: "My account", icon: "lock" },
   ],
 };
@@ -102,7 +108,12 @@ function AdminDashboard({ user, token, logout }) {
   }
 
   // Sidebar counters
+  const bossView = isBoss && !staffMode;
   const counts = {
+    reviews: bossView ? 0 : store.reviews.filter((r) => !r.reply).length,
+    complaints: bossView
+      ? store.complaints.filter((c) => c.status === "Open" && (!c.shared || c.staffResponse)).length
+      : store.complaints.filter((c) => c.shared && c.status === "Open" && !c.staffResponse).length,
     orders: !isBoss || staffMode ? store.orders.filter((o) => ["Paid", "Packed"].includes(o.status)).length : 0,
     bookings: !isBoss || staffMode ? store.bookings.filter((b) => b.status === "Awaiting review" || (b.status === "Booked" && b.slot?.toDateString() === TODAY.toDateString())).length : 0,
   };
@@ -112,7 +123,8 @@ function AdminDashboard({ user, token, logout }) {
     overview: <OverviewSection {...props} />,
     sales: <SalesSection {...props} />,
     orders: <OrdersSection {...props} />,
-    complaints: <ComplaintsSection {...props} />,
+    complaints: <ComplaintsSection {...props} mode={bossView ? "boss" : "staff"} />,
+    reviews: <ReviewsSection {...props} />,
     products: <ProductsSection {...props} />,
     activity: <ActivitySection {...props} />,
     account: <MyAccountSection user={user} token={token} store={store} />,
@@ -208,7 +220,7 @@ function AdminDashboard({ user, token, logout }) {
         {/* ── Main ── */}
         <div style={{ minWidth: 0 }}>
           <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: "1rem" }}>
-            <NotificationBell store={store} role={user.role} go={go} />
+            <NotificationBell store={store} role={bossView ? "boss" : "worker"} go={go} />
             <Button variant="secondary" size="sm" icon="logout" className="ad-mobile-only" onClick={() => setAskSignOut(true)}>
               Sign out
             </Button>
@@ -267,6 +279,7 @@ function AdminDashboard({ user, token, logout }) {
 
 function NotificationBell({ store, role, go }) {
   const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
   const events = store.notifications.filter((n) => n.to === role);
   const unread = events.filter((n) => !n.read).length;
   const lowStock = store.lowStock.length;
@@ -274,7 +287,8 @@ function NotificationBell({ store, role, go }) {
   function openItem(n) {
     if (n.id) store.markRead(n.id);
     setOpen(false);
-    go(n.section);
+    if (n.href) navigate(n.href);
+    else go(n.section);
   }
 
   return (
@@ -363,7 +377,18 @@ function NotificationBell({ store, role, go }) {
               )}
               {events.length === 0 && lowStock === 0 && <p style={{ fontSize: 14, color: T.muted, padding: "1rem", margin: 0 }}>You're all caught up.</p>}
               {events.map((n) => (
-                <NotificationItem key={n.id} icon="bell" tone={n.read ? T.faint : T.brand} text={n.text} meta={fmtDateTime(n.at)} unread={!n.read} onClick={() => openItem(n)} />
+                <NotificationItem
+                  key={n.id}
+                  icon={n.section === "reviews" ? "star" : n.section === "complaints" ? "message" : "bell"}
+                  tone={n.read ? T.faint : T.brand}
+                  text={n.text}
+                  meta={fmtDateTime(n.at)}
+                  unread={!n.read}
+                  action={n.action}
+                  onClick={() => openItem(n)}
+                  // a second shortcut: the list, when the main one opens a single product page
+                  extra={n.href ? { label: "All reviews", onClick: () => openItem({ ...n, href: null }) } : null}
+                />
               ))}
             </div>
           </div>
@@ -373,13 +398,16 @@ function NotificationBell({ store, role, go }) {
   );
 }
 
-function NotificationItem({ icon, tone, text, meta, unread, onClick }) {
+function NotificationItem({ icon, tone, text, meta, unread, action, extra, onClick }) {
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={onClick}
+      onKeyDown={(e) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onClick())}
       className="ad-notif"
       style={{
+        boxSizing: "border-box",
         display: "flex",
         gap: 10,
         alignItems: "flex-start",
@@ -396,8 +424,22 @@ function NotificationItem({ icon, tone, text, meta, unread, onClick }) {
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: "block", fontSize: 13, color: T.ink, fontWeight: unread ? 600 : 400, lineHeight: 1.45 }}>{text}</span>
         <span style={{ display: "block", fontSize: 12, color: T.muted, marginTop: 2 }}>{meta}</span>
+        {(action || extra) && (
+          <span style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+            {action && (
+              <Button size="sm" iconRight="arrowRight" onClick={(e) => (e.stopPropagation(), onClick())}>
+                {action}
+              </Button>
+            )}
+            {extra && (
+              <Button size="sm" variant="secondary" onClick={(e) => (e.stopPropagation(), extra.onClick())}>
+                {extra.label}
+              </Button>
+            )}
+          </span>
+        )}
       </span>
-    </button>
+    </div>
   );
 }
 

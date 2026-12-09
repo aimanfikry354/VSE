@@ -44,11 +44,8 @@ export function costPrice(p) {
 }
 
 // ---------------------------------------------------------------------------
-// Complaints & bookings (connected to MySQL in step 2)
 // ---------------------------------------------------------------------------
 
-export const COMPLAINT_TYPES = ["Faulty product", "Late delivery", "Wrong item", "Stringing quality", "Service"];
-export const COMPLAINT_STATUSES = ["Open", "In progress", "Resolved"];
 export { BOOKING_FLOW } from "../constants.js";
 
 // ---------------------------------------------------------------------------

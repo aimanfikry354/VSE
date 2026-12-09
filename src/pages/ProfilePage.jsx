@@ -46,6 +46,7 @@ import { paidWith } from "../payments/paymentText";
 import { usePaymentsEnabled } from "../payments/usePayments";
 import { ReviewForm, Stars } from "../reviews/ReviewUI";
 import ChangePasswordForm from "../components/ChangePasswordForm";
+import ComplaintsTab from "../complaints/ComplaintsTab";
 import CoverEditor from "../components/CoverEditor";
 import { PointsEarnedPopup } from "../points/PointsUI";
 import { money } from "../shop/ShopContext";
@@ -57,7 +58,7 @@ function fmtDate(d) {
 export default function ProfilePage() {
   const { user, token, status } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const TABS = ["details", "orders", "history", "recommendations"];
+  const TABS = ["details", "orders", "history", "recommendations", "complaints"];
   const tab = TABS.includes(searchParams.get("tab")) ? searchParams.get("tab") : "details";
   const setTab = (id) => setSearchParams(id === "details" ? {} : { tab: id }, { replace: true });
 
@@ -138,6 +139,7 @@ export default function ProfilePage() {
         {tab === "orders" && <OrdersTab token={token} highlight={searchParams.get("order")} />}
         {tab === "history" && <HistoryTab token={token} highlight={searchParams.get("booking")} />}
         {tab === "recommendations" && <RecommendationsTab />}
+        {tab === "complaints" && <ComplaintsTab token={token} highlight={searchParams.get("complaint")} />}
       </div>
       <style>{`.pf-cover-btn:hover { background: rgba(255,255,255,0.16) !important; border-color: #fff !important; }
 .pf-cover-btn:focus-within { outline: 2px solid #fff; outline-offset: 2px; }
@@ -152,6 +154,7 @@ const PROFILE_TABS = [
   { id: "orders", label: "Orders", icon: "package" },
   { id: "history", label: "History", icon: "calendar" },
   { id: "recommendations", label: "Recommendations", icon: "sparkles" },
+  { id: "complaints", label: "Complaints", icon: "message" },
 ];
 const pfWrap = { maxWidth: 1000, margin: "0 auto", boxSizing: "border-box" };
 const pfEyebrow = { margin: 0, fontSize: 12, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: T.muted };

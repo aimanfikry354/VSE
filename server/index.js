@@ -11,6 +11,7 @@ import adminRoutes from "./routes/admin.js";
 import authRoutes from "./routes/auth.js";
 import bookingRoutes from "./routes/bookings.js";
 import catalogRoutes from "./routes/catalog.js";
+import complaintRoutes from "./routes/complaints.js";
 import notificationRoutes from "./routes/notifications.js";
 import orderRoutes from "./routes/orders.js";
 import paymentRoutes, { stripeWebhook } from "./routes/payments.js";
@@ -43,6 +44,7 @@ app.use("/api/payments", paymentRoutes);
 app.use("/api/points", pointRoutes);
 app.use("/api/reviews", reviewRoutes);
 app.use("/api/bookings", bookingRoutes);
+app.use("/api/complaints", complaintRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/admin", adminRoutes);
 

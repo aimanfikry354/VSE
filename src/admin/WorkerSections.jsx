@@ -1,12 +1,10 @@
 // Worker (staff) home screen: today's tasks. Products & stock live in ProductsSection.jsx and the
 // service bookings board in BookingsSection.jsx.
-import { useState } from "react";
 import { T } from "../theme";
 import { Button } from "../components/ui";
 import { TODAY, nextOrderStatus } from "./adminData";
 import { BookingStatus, OrderStatus, Panel, SectionHeader, StatTile } from "./AdminUI";
-import { ComplaintCard } from "./BossSections";
-import { ComplaintDrawer } from "./SharedSections";
+import { Stars } from "../reviews/ReviewUI";
 import { relativeDay, shippedNotice } from "./format";
 import { LOW_STOCK } from "./useAdminStore";
 
@@ -15,14 +13,13 @@ import { LOW_STOCK } from "./useAdminStore";
 // ===================================================================
 
 export function TasksSection({ store, user, go }) {
-  const [openId, setOpenId] = useState(null);
   const toPack = store.orders.filter((o) => o.status === "Paid");
   const toSend = store.orders.filter((o) => o.status === "Packed");
   const waiting = [...toPack, ...toSend].sort((a, b) => a.date - b.date);
-  const myComplaints = store.complaints.filter((c) => c.assignedTo === user.id && c.status !== "Resolved");
+  const complaints = store.complaints.filter((c) => c.shared && c.status === "Open" && !c.staffResponse).sort((a, b) => b.sharedAt - a.sharedAt);
+  const reviews = store.reviews.filter((r) => !r.reply).sort((a, b) => b.createdAt - a.createdAt);
   const upcoming = store.bookings.filter((b) => ["Booked", "Received", "In progress", "Ready"].includes(b.status)).sort((a, b) => a.slot - b.slot);
   const toReview = store.bookings.filter((b) => b.status === "Awaiting review");
-  const selected = store.complaints.find((c) => c.id === openId);
 
   return (
     <>
@@ -34,7 +31,8 @@ export function TasksSection({ store, user, go }) {
         <StatTile label="Service jobs open" value={upcoming.length} icon="calendar" />
         <StatTile label="Repair photos to price" value={toReview.length} icon="camera" tone={toReview.length ? "warning" : "success"} />
         <StatTile label="Low-stock products" value={store.lowStock.length} icon="alert" tone={store.lowStock.length ? "warning" : "success"} />
-        <StatTile label="My open complaints" value={myComplaints.length} icon="user" tone={myComplaints.length ? "danger" : "success"} />
+        <StatTile label="Reviews to reply to" value={reviews.length} icon="star" tone={reviews.length ? "info" : "success"} />
+        <StatTile label="Complaints to review" value={complaints.length} icon="message" tone={complaints.length ? "danger" : "success"} />
       </div>
 
       <div className="ad-grid" style={twoCol}>
@@ -60,15 +58,23 @@ export function TasksSection({ store, user, go }) {
           )}
         </Panel>
 
-        <Panel title="Complaints assigned to you">
-          {myComplaints.length === 0 ? (
-            <p style={mutedText}>No open complaints assigned to you.</p>
+        <Panel title="New reviews" subtitle="Newest first: reply on the product page" action={<Button variant="ghost" size="sm" onClick={() => go("reviews")}>All reviews</Button>}>
+          {reviews.length === 0 ? (
+            <p style={mutedText}>Every review has a reply.</p>
           ) : (
-            <div style={{ display: "grid", gap: 10 }}>
-              {myComplaints.map((c) => (
-                <ComplaintCard key={c.id} complaint={c} onOpen={() => setOpenId(c.id)} />
-              ))}
-            </div>
+            reviews.slice(0, 5).map((r, i) => (
+              <div key={r.id} style={{ ...listRow, borderBottom: i < Math.min(5, reviews.length) - 1 ? `1px solid ${T.line}` : "none" }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <p style={{ ...rowTitle, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.product}</p>
+                  <p style={{ ...rowSub, display: "flex", alignItems: "center", gap: 6 }}>
+                    <Stars value={r.rating} size={12} /> {r.customer} · {relativeDay(r.createdAt)}
+                  </p>
+                </div>
+                <Button size="sm" iconRight="arrowRight" to={`/products/${encodeURIComponent(r.sku)}?review=${r.id}#reviews`}>
+                  Reply
+                </Button>
+              </div>
+            ))
           )}
         </Panel>
       </div>
@@ -102,7 +108,24 @@ export function TasksSection({ store, user, go }) {
         </Panel>
       </div>
 
-      {selected && <ComplaintDrawer key={selected.id} complaint={selected} store={store} user={user} canAssign={false} onClose={() => setOpenId(null)} />}
+      {complaints.length > 0 && (
+        <Panel title="Complaints from the boss" subtitle="Read them and write your side" action={<Button variant="ghost" size="sm" onClick={() => go("complaints")}>All complaints</Button>}>
+          {complaints.slice(0, 5).map((c, i) => (
+            <div key={c.code} style={{ ...listRow, borderBottom: i < Math.min(5, complaints.length) - 1 ? `1px solid ${T.line}` : "none" }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <p style={rowTitle}>{c.subject}</p>
+                <p style={rowSub}>
+                  {c.topic}
+                  {c.staffName ? ` · about ${c.staffName}` : ""} · shared {relativeDay(c.sharedAt).toLowerCase()}
+                </p>
+              </div>
+              <Button size="sm" iconRight="arrowRight" onClick={() => go("complaints")}>
+                Review
+              </Button>
+            </div>
+          ))}
+        </Panel>
+      )}
     </>
   );
 }

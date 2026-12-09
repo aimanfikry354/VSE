@@ -1,11 +1,11 @@
-// Boss (owner) sections: overview dashboard, sales report, complaints, activity log.
+// Boss (owner) sections: overview dashboard, sales report, activity log (complaints: ComplaintsSection.jsx).
 import { useState } from "react";
 import { T } from "../theme";
 import Icon from "../components/Icon";
 import { Badge, Button, Tabs } from "../components/ui";
 import { brandName, categoryName } from "../data/catalog";
 import { SERVICES } from "../constants";
-import { TODAY, isRevenue, userName } from "./adminData";
+import { TODAY, isRevenue } from "./adminData";
 import {
   BUCKET_TEXT,
   CURRENT_TEXT,
@@ -26,12 +26,9 @@ import {
 import {
   BarList,
   ColumnChart,
-  ComplaintStatus,
   ExportButton,
-  NotConnectedYet,
   OrderStatus,
   Panel,
-  PriorityBadge,
   RoleBadge,
   SectionHeader,
   Select,
@@ -41,7 +38,7 @@ import {
   Td,
   Th,
 } from "./AdminUI";
-import { downloadCSV, fmtDate, fmtDateTime, pctChange, relativeDay, rm } from "./format";
+import { downloadCSV, fmtDate, fmtDateTime, pctChange, rm } from "./format";
 
 // ===================================================================
 // Business overview — one day, month or year at a time, compared with the one before
@@ -156,7 +153,7 @@ export function OverviewSection({ store, go }) {
 }
 
 // Day / Month / Year + ‹ period › + "Today"; the future can't be picked. allowAll adds an "All time" choice.
-function PeriodBar({ kind, anchor, onKind, onAnchor, allowAll = false }) {
+export function PeriodBar({ kind, anchor, onKind, onAnchor, allowAll = false }) {
   const atNow = kind === "all" || isCurrentPeriod(kind, anchor);
   const kinds = allowAll ? [...PERIODS, { id: "all", label: "All time" }] : PERIODS;
   return (
@@ -352,67 +349,6 @@ export function SalesSection({ store }) {
         )}
       </Panel>
     </>
-  );
-}
-
-// ===================================================================
-// Complaints — boss assigns them to workers and tracks resolution
-// ===================================================================
-
-export function ComplaintsSection() {
-  return (
-    <NotConnectedYet
-      title="Complaints"
-      subtitle="Customer complaints about products, deliveries and services."
-      icon="alert"
-      step={2}
-      what="Complaints submitted by customers from their account"
-    />
-  );
-}
-
-export function ComplaintCard({ complaint: c, onOpen }) {
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="ui-lift"
-      style={{
-        textAlign: "left",
-        width: "100%",
-        background: T.surface,
-        border: `1px solid ${T.line}`,
-        borderLeft: `4px solid ${c.status === "Open" ? T.danger : c.status === "In progress" ? T.warning : T.success}`,
-        borderRadius: 14,
-        padding: "1rem 1.25rem",
-        cursor: "pointer",
-        display: "flex",
-        gap: 16,
-        alignItems: "flex-start",
-        flexWrap: "wrap",
-      }}
-    >
-      <div style={{ flex: "1 1 280px", minWidth: 0 }}>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
-          <ComplaintStatus status={c.status} />
-          <PriorityBadge priority={c.priority} />
-          <Badge tone="neutral">{c.type}</Badge>
-        </div>
-        <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: T.ink }}>{c.subject}</p>
-        <p style={{ margin: "4px 0 0", fontSize: 13, color: T.muted, lineHeight: 1.5 }}>
-          {c.message.length > 120 ? `${c.message.slice(0, 120)}…` : c.message}
-        </p>
-      </div>
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4, fontSize: 13, color: T.muted, minWidth: 150 }}>
-        <span style={{ color: T.ink, fontWeight: 600 }}>{c.customer}</span>
-        <span>{c.id}{c.ref && ` · ${c.ref}`}</span>
-        <span>{relativeDay(c.createdAt)}</span>
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-          <Icon name="user" size={13} />
-          {c.assignedTo ? userName(c.assignedTo) : <span style={{ color: T.danger, fontWeight: 600 }}>Unassigned</span>}
-        </span>
-      </div>
-    </button>
   );
 }
 
