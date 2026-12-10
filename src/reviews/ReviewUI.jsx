@@ -1,6 +1,6 @@
 // Product reviews: star display, the review form (after "Order received"), and the list on the product page.
 // Points for a review add up: text +1, at least 2 photos +3, a video +5 (reviewPoints in src/constants.js).
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { T, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
 import { Button, Callout, Field, Modal } from "../components/ui";
@@ -23,13 +23,16 @@ export function Stars({ value, size = 16 }) {
 }
 
 // Review one product of a completed order. onDone(result) gets { earned, points, value } from the server.
-export function ReviewForm({ orderNo, item, onClose, onDone }) {
+// existing = { id, rating, body, photos: [url], video: url | null, points }: edit that review instead (PUT); onDone
+// then gets { change, points, value } (change = points added or taken back).
+export function ReviewForm({ orderNo, item, existing, onClose, onDone }) {
   const { token } = useAuth();
-  const [rating, setRating] = useState(5);
+  const [rating, setRating] = useState(existing?.rating ?? 5);
   const [hover, setHover] = useState(0);
-  const [body, setBody] = useState("");
-  const [photos, setPhotos] = useState([]); // [{ file, url }]
-  const [video, setVideo] = useState(null); // { file, url }
+  const [body, setBody] = useState(existing?.body ?? "");
+  // [{ file, url }]; photos already in the review have file null
+  const [photos, setPhotos] = useState(() => (existing?.photos ?? []).map((url) => ({ file: null, url })));
+  const [video, setVideo] = useState(() => (existing?.video ? { file: null, url: existing.video } : null)); // { file, url }
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const urls = useRef(new Set());
@@ -84,14 +87,20 @@ export function ReviewForm({ orderNo, item, onClose, onDone }) {
     setSaving(true);
     setError("");
     const form = new FormData();
-    form.append("orderNo", orderNo);
-    form.append("sku", item.sku);
     form.append("rating", String(rating));
     form.append("body", body.trim());
-    photos.forEach((p) => form.append("photos", p.file));
-    if (video) form.append("video", video.file);
+    photos.forEach((p) => p.file && form.append("photos", p.file));
+    if (video?.file) form.append("video", video.file);
     try {
-      onDone(await api.upload("/reviews", form, { token }));
+      if (existing) {
+        form.append("keepPhotos", JSON.stringify(photos.filter((p) => !p.file).map((p) => p.url)));
+        form.append("keepVideo", video && !video.file ? "1" : "0");
+        onDone(await api.upload(`/reviews/${existing.id}`, form, { token, method: "PUT" }));
+      } else {
+        form.append("orderNo", orderNo);
+        form.append("sku", item.sku);
+        onDone(await api.upload("/reviews", form, { token }));
+      }
     } catch (err) {
       setError(err.message);
       setSaving(false);
@@ -103,7 +112,7 @@ export function ReviewForm({ orderNo, item, onClose, onDone }) {
     <Modal onClose={() => !saving && onClose()} maxWidth={560}>
       <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <div style={{ paddingRight: 36 }}>
-          <p style={{ ...eyebrowStyle, color: T.brand, margin: 0 }}>Review · {orderNo}</p>
+          <p style={{ ...eyebrowStyle, color: T.brand, margin: 0 }}>{existing ? "Edit your review" : `Review · ${orderNo}`}</p>
           <h2 style={{ fontSize: 20, fontWeight: 700, color: T.ink, margin: "4px 0 0" }}>{item.name}</h2>
           {item.variant && <p style={{ margin: "2px 0 0", fontSize: 13, color: T.muted }}>{item.variant}</p>}
         </div>
@@ -121,7 +130,13 @@ export function ReviewForm({ orderNo, item, onClose, onDone }) {
             <PointStep done={parts.photos} icon="camera" label={`${MIN_REVIEW_PHOTOS}+ photos`} points={REVIEW_POINTS.photos} />
             <PointStep done={parts.video} icon="video" label="Video" points={REVIEW_POINTS.video} />
           </div>
-          <p style={{ margin: "8px 0 0", fontSize: 12, color: T.muted }}>All optional: add what you like. 1 point = RM 0.10 off your next order.</p>
+          <p style={{ margin: "8px 0 0", fontSize: 12, color: T.muted }}>
+            {existing && existing.points != null && points !== existing.points
+              ? points > existing.points
+                ? `Saving adds ${points - existing.points} point${points - existing.points === 1 ? "" : "s"} (it earned ${existing.points}).`
+                : `Saving takes back ${existing.points - points} point${existing.points - points === 1 ? "" : "s"} (it earned ${existing.points}).`
+              : "All optional: add what you like. 1 point = RM 0.10 off your next order."}
+          </p>
         </div>
 
         <div>
@@ -207,7 +222,7 @@ export function ReviewForm({ orderNo, item, onClose, onDone }) {
             Cancel
           </Button>
           <Button type="submit" icon="check" disabled={saving} style={{ flex: 1 }}>
-            {saving ? "Sending…" : points > 0 ? `Post review · +${points} points` : "Post review"}
+            {existing ? (saving ? "Saving…" : "Save changes") : saving ? "Sending…" : points > 0 ? `Post review · +${points} points` : "Post review"}
           </Button>
         </div>
       </form>
@@ -243,7 +258,7 @@ function PointStep({ done, icon, label, points }) {
 // The reviews on a product page (GET /api/reviews/product/:sku). Shown even when there are none yet.
 // The product page's reviews. Everyone sees the shop's reply under a review; a staff account (worker or boss) also gets
 // a reply box. ?review=ID (from the admin's shortcuts) scrolls to that review and highlights it.
-export function ProductReviews({ sku }) {
+export function ProductReviews({ sku, name }) {
   const [data, setData] = useState(null);
   const [open, setOpen] = useState(null); // photo URL shown large
   const [editing, setEditing] = useState(null); // review id whose reply is being written
@@ -251,9 +266,11 @@ export function ProductReviews({ sku }) {
   const staff = isStaff(user);
   const params = new URLSearchParams(window.location.search);
   const focus = Number(params.get("review")) || null;
-  // ?mine=1 (the profile's "See my review"): the customer's own review opens in a popup first
-  const [mineOpen, setMineOpen] = useState(params.get("mine") === "1");
-  const mine = mineOpen && data ? data.reviews.find((r) => r.id === focus) : null;
+  // ?mine=1 (the profile's "See my review"): the customer's own review opens in a popup first; "Manage" on their
+  // review in the list opens it too. Only reviews the API marks mine: true (signed in as their author).
+  const [myId, setMyId] = useState(params.get("mine") === "1" ? focus : null);
+  const mine = myId && data ? data.reviews.find((r) => r.id === myId && r.mine) : null;
+  const [notice, setNotice] = useState(""); // after editing / deleting
 
   useEffect(() => {
     if (!data || !focus) return;
@@ -266,16 +283,23 @@ export function ProductReviews({ sku }) {
     setData((d) => ({ ...d, reviews: d.reviews.map((r) => (r.id === id ? { ...r, reply: res.reply ? { body: res.reply, date: res.repliedAt } : null } : r)) }));
   }
 
+  // With the sign-in token, so the visitor's own reviews come back marked mine: true
+  const load = useCallback(() => api.get(`/reviews/product/${encodeURIComponent(sku)}`, { token }), [sku, token]);
   useEffect(() => {
     let live = true;
-    api
-      .get(`/reviews/product/${encodeURIComponent(sku)}`)
+    load()
       .then((d) => live && setData(d))
       .catch(() => live && setData({ average: null, count: 0, reviews: [] }));
     return () => {
       live = false;
     };
-  }, [sku]);
+  }, [load]);
+
+  async function afterChange(message, closePopup) {
+    setNotice(message);
+    if (closePopup) setMyId(null);
+    setData(await load().catch(() => data));
+  }
 
   if (!data) return null;
   return (
@@ -292,6 +316,13 @@ export function ProductReviews({ sku }) {
           </span>
         )}
       </div>
+      {notice && !mine && (
+        <div style={{ marginBottom: "1rem" }}>
+          <Callout tone="success" icon="check">
+            {notice}
+          </Callout>
+        </div>
+      )}
       {data.count === 0 ? (
         <p style={{ margin: 0, fontSize: 14, color: T.muted }}>No reviews yet. Bought this? Review it from My account → Orders and earn up to {MAX_REVIEW_POINTS} points.</p>
       ) : (
@@ -315,11 +346,22 @@ export function ProductReviews({ sku }) {
                     {r.name[0]}
                   </span>
                   <span>
-                    <strong style={{ display: "block", fontSize: 14, color: T.ink }}>{r.name}</strong>
+                    <strong style={{ display: "block", fontSize: 14, color: T.ink }}>
+                      {r.name}
+                      {r.mine && <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: T.brand }}>· You</span>}
+                    </strong>
                     <Stars value={r.rating} size={14} />
                   </span>
                 </span>
-                <span style={{ fontSize: 12, color: T.faint }}>{new Date(r.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 10, fontSize: 12, color: T.faint }}>
+                  {new Date(r.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
+                  {r.edited && " · edited"}
+                  {r.mine && (
+                    <Button size="sm" variant="secondary" icon="pencil" onClick={() => (setNotice(""), setMyId(r.id))}>
+                      Edit or delete
+                    </Button>
+                  )}
+                </span>
               </div>
               {r.body && <p style={{ margin: "10px 0 0", fontSize: 14, color: T.text, lineHeight: 1.6, whiteSpace: "pre-line" }}>{r.body}</p>}
               {(r.photos.length > 0 || r.video) && (
@@ -351,7 +393,7 @@ export function ProductReviews({ sku }) {
           ))}
         </div>
       )}
-      {mine && !open && <MyReviewPopup review={mine} onPhoto={setOpen} onClose={() => setMineOpen(false)} />}
+      {mine && !open && <MyReviewPopup key={mine.id} review={mine} productName={name} notice={notice} onPhoto={setOpen} onClose={() => setMyId(null)} onChanged={afterChange} />}
       {open && (
         <Modal onClose={() => setOpen(null)} maxWidth={720}>
           <img src={open} alt="Review photo" style={{ width: "100%", borderRadius: 12, display: "block" }} />
@@ -362,14 +404,56 @@ export function ProductReviews({ sku }) {
 }
 
 // "Your review" popup on the product page (from the profile's Orders → "See my review")
-function MyReviewPopup({ review: r, onPhoto, onClose }) {
+// Edit opens ReviewForm with the review; Delete asks first and says how many points go back.
+function MyReviewPopup({ review: r, productName, notice, onPhoto, onClose, onChanged }) {
+  const { token } = useAuth();
+  const [mode, setMode] = useState("view"); // view | edit | delete
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pts = (n) => `${n} point${n === 1 ? "" : "s"}`;
+  const were = (n) => (n === 1 ? "was" : "were");
+
+  async function remove() {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await api.del(`/reviews/${r.id}`, { token });
+      await onChanged(`Your review was deleted${res.taken ? `, and ${pts(res.taken)} ${were(res.taken)} taken off your balance` : ""}. You can review it again from My account → Orders.`, true);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  if (mode === "edit") {
+    return (
+      <ReviewForm
+        item={{ name: productName || "Your review" }}
+        existing={{ id: r.id, rating: r.rating, body: r.body, photos: r.photos, video: r.video, points: r.points }}
+        onClose={() => setMode("view")}
+        onDone={async (res) => {
+          setMode("view");
+          await onChanged(res.change > 0 ? `Saved. You earned ${pts(res.change)} more.` : res.change < 0 ? `Saved. ${pts(-res.change)} ${were(-res.change)} taken back.` : "Your changes are saved.", false);
+        }}
+      />
+    );
+  }
+
   return (
     <Modal onClose={onClose} maxWidth={560}>
       <p style={{ ...eyebrowStyle, margin: 0 }}>Your review</p>
+      {notice && (
+        <div style={{ marginTop: 10 }}>
+          <Callout tone="success" icon="check">
+            {notice}
+          </Callout>
+        </div>
+      )}
       <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "8px 0 0", flexWrap: "wrap" }}>
         <Stars value={r.rating} size={20} />
         <span style={{ fontSize: 13, color: T.muted }}>
-          Posted {new Date(r.date).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} · shown as “{r.name}”
+          Posted {new Date(r.date).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}
+          {r.edited && " · edited"} · shown as “{r.name}”{r.points > 0 && ` · earned ${pts(r.points)}`}
         </span>
       </div>
       {r.body ? (
@@ -392,14 +476,39 @@ function MyReviewPopup({ review: r, onPhoto, onClose }) {
           <ShopReply body={r.reply.body} meta={r.reply.date ? new Date(r.reply.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : null} />
         </div>
       )}
-      <div style={{ display: "flex", gap: 8, marginTop: 18, flexWrap: "wrap" }}>
-        <Button icon="star" onClick={onClose}>
-          See all reviews
-        </Button>
-        <Button variant="secondary" to="/profile?tab=orders">
-          Back to my orders
-        </Button>
-      </div>
+      {mode === "delete" ? (
+        <div style={{ marginTop: 18, padding: "0.9rem 1rem", border: `1px solid ${T.dangerLine}`, background: T.dangerSoft, borderRadius: 12 }}>
+          <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: T.ink }}>Delete this review?</p>
+          <p style={{ margin: "4px 0 0", fontSize: 13, color: T.text, lineHeight: 1.5 }}>
+            It disappears from the product page with its photos and video
+            {r.points > 0 ? `, and the ${pts(r.points)} it earned ${r.points === 1 ? "comes" : "come"} off your balance` : ""}. You can write a new one later from My account → Orders.
+          </p>
+          {error && <p style={{ margin: "8px 0 0", fontSize: 13, color: T.danger }}>{error}</p>}
+          <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+            <Button variant="danger" icon="trash" disabled={busy} onClick={remove}>
+              {busy ? "Deleting…" : "Yes, delete it"}
+            </Button>
+            <Button variant="secondary" disabled={busy} onClick={() => (setMode("view"), setError(""))}>
+              Keep it
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: "flex", gap: 8, marginTop: 18, flexWrap: "wrap" }}>
+          <Button icon="pencil" onClick={() => setMode("edit")}>
+            Edit
+          </Button>
+          <Button variant="secondary" icon="trash" onClick={() => setMode("delete")}>
+            Delete
+          </Button>
+          <Button variant="ghost" icon="star" onClick={onClose}>
+            See all reviews
+          </Button>
+          <Button variant="ghost" to="/profile?tab=orders">
+            My orders
+          </Button>
+        </div>
+      )}
     </Modal>
   );
 }

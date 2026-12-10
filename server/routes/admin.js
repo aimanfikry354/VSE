@@ -819,7 +819,7 @@ router.get(
   "/reviews",
   route(async (req, res) => {
     const [rows] = await pool.query(
-      `SELECT r.id, r.sku, r.product_name, r.rating, r.body, r.reply, r.replied_at, r.created_at, u.name, ru.name AS reply_name, p.image_url
+      `SELECT r.id, r.sku, r.product_name, r.rating, r.body, r.reply, r.replied_at, r.edited_at, r.created_at, u.name, ru.name AS reply_name, p.image_url
          FROM product_reviews r JOIN users u ON u.id = r.user_id
          LEFT JOIN users ru ON ru.id = r.reply_by
          LEFT JOIN products p ON p.id = r.product_id
@@ -841,6 +841,7 @@ router.get(
         reply: r.reply,
         replyBy: r.reply_name,
         repliedAt: r.replied_at,
+        editedAt: r.edited_at,
         createdAt: r.created_at,
       })),
     });

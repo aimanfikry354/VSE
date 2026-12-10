@@ -238,7 +238,7 @@ function ProductDetail({ product, products }) {
       {/* Reviews from customers who bought it (written after "Order received") */}
       {/* id="reviews": staff shortcuts link here with ?review=ID */}
       <section id="reviews" style={{ ...cardStyle, padding: "1.5rem", marginTop: "2.5rem", scrollMarginTop: 90 }}>
-        <ProductReviews key={product.sku} sku={product.sku} />
+        <ProductReviews key={product.sku} sku={product.sku} name={product.name} />
       </section>
 
       {/* Related products */}

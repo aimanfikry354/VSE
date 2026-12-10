@@ -367,6 +367,7 @@ CREATE TABLE product_reviews (
   reply         VARCHAR(1000) NULL,           -- the shop's answer, shown under the review (staff or boss)
   reply_by      INT NULL,
   replied_at    DATETIME NULL,
+  edited_at     DATETIME NULL,                -- last edit by the customer ("edited" on the product page)
   created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_review_order_sku (order_id, sku),
   INDEX idx_reviews_product (product_id, created_at),

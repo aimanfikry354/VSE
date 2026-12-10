@@ -113,6 +113,11 @@ function ReviewCard({ review: r, store, onPhoto }) {
               {r.customer} · {relativeDay(r.createdAt)}, {r.createdAt.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true })}
             </span>
             {!r.reply && <Badge tone={r.rating <= 2 ? "danger" : "info"}>{r.rating <= 2 ? "Unhappy customer" : "New"}</Badge>}
+            {r.editedAt && (
+              <Badge tone={r.reply && r.editedAt > r.repliedAt ? "warning" : "neutral"} icon="pencil">
+                {r.reply && r.editedAt > r.repliedAt ? "Edited after your reply" : "Edited"}
+              </Badge>
+            )}
           </p>
         </div>
         <Button variant="secondary" size="sm" to={reviewLink(r)} iconRight="arrowRight">

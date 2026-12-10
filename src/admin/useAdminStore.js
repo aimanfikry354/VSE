@@ -63,7 +63,7 @@ async function fetchAdminData(token, role) {
     orders: orders.map((o) => ({ ...o, date: toDate(o.date), updatedAt: toDate(o.updatedAt) })),
     bookings: bookings.map(normaliseBooking),
     complaints: complaints.map((c) => ({ ...c, createdAt: toDate(c.createdAt), sharedAt: toDate(c.sharedAt), staffResponseAt: toDate(c.staffResponseAt), resolvedAt: toDate(c.resolvedAt) })),
-    reviews: reviews.map((r) => ({ ...r, createdAt: toDate(r.createdAt), repliedAt: toDate(r.repliedAt) })),
+    reviews: reviews.map((r) => ({ ...r, createdAt: toDate(r.createdAt), repliedAt: toDate(r.repliedAt), editedAt: toDate(r.editedAt) })),
     activity: activity.map((a) => ({ at: toDate(a.at), by: a.userId, name: a.name, role: a.role, type: a.type, text: a.text })),
   };
 }

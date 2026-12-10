@@ -34,6 +34,16 @@ export async function spendPoints(db, userId, points, ref, note = null) {
   await db.query("UPDATE users SET points = points - ? WHERE id = ?", [points, userId]);
 }
 
+// Takes back points a review earned (the review was edited down or deleted). Refused when they're already spent.
+export async function takeBackPoints(db, userId, points, ref, note = null) {
+  if (!(points > 0)) return;
+  const [[u]] = await db.query("SELECT points FROM users WHERE id = ? FOR UPDATE", [userId]);
+  if (!u || u.points < points)
+    throw new HttpError(409, `This would take back ${points} point${points === 1 ? "" : "s"} from this review, but you've already spent them. Keep the review as it is, or keep at least as much in it.`);
+  await db.query("INSERT INTO point_transactions (user_id, points, reason, ref, note) VALUES (?, ?, 'review', ?, ?)", [userId, -points, ref, note]);
+  await db.query("UPDATE users SET points = points - ? WHERE id = ?", [points, userId]);
+}
+
 export async function pointsBalance(db, userId) {
   const [[u]] = await db.query("SELECT points FROM users WHERE id = ?", [userId]);
   return u?.points ?? 0;
