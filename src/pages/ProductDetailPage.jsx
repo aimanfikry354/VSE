@@ -1,6 +1,7 @@
 import { ProductReviews } from "../reviews/ReviewUI";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { stepsBackPastProducts } from "../navTrail";
 import { T, cardStyle, eyebrowStyle, thumbStyle } from "../theme";
 import Icon from "../components/Icon";
 import { Badge, Button, Callout, EmptyState, Lightbox } from "../components/ui";
@@ -73,9 +74,15 @@ function ProductDetail({ product, products }) {
 
   const shopLink = (params) => `/products?${new URLSearchParams(params)}`;
 
-  // Back to the page the customer came from; opened straight from a link (no page before it on this site) → the shop
+  // Back to the page the customer came from before looking at products: a run of product pages (product A → a related
+  // product B…) is skipped, so they land on the shop / search / homepage they started from. Opened straight from a link
+  // (no such page on this site) → the shop.
   const navigate = useNavigate();
-  const goBack = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate("/products"));
+  const goBack = () => {
+    const steps = stepsBackPastProducts();
+    if (steps) navigate(-steps);
+    else navigate("/products");
+  };
 
   return (
     <div style={{ maxWidth: 1100, margin: "0 auto", padding: "1.5rem 1.5rem 3rem" }}>

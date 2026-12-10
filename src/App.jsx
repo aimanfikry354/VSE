@@ -19,10 +19,18 @@ import AuthProvider from "./auth/AuthProvider";
 import { useAuth } from "./auth/AuthContext";
 import OfflineBanner from "./components/OfflineBanner";
 import { T } from "./theme";
+import { useNavTrail } from "./navTrail";
+
+// Remembers the page at each history step (for the product page's Back button)
+function NavTrail() {
+  useNavTrail();
+  return null;
+}
 
 export default function App() {
   return (
     <BrowserRouter>
+      <NavTrail />
       <div
         className="ui-root"
         style={{
