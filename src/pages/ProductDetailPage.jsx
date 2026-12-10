@@ -1,6 +1,6 @@
 import { ProductReviews } from "../reviews/ReviewUI";
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { T, cardStyle, eyebrowStyle, thumbStyle } from "../theme";
 import Icon from "../components/Icon";
 import { Badge, Button, Callout, EmptyState, Lightbox } from "../components/ui";
@@ -73,20 +73,29 @@ function ProductDetail({ product, products }) {
 
   const shopLink = (params) => `/products?${new URLSearchParams(params)}`;
 
+  // Back to the page the customer came from; opened straight from a link (no page before it on this site) → the shop
+  const navigate = useNavigate();
+  const goBack = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate("/products"));
+
   return (
     <div style={{ maxWidth: 1100, margin: "0 auto", padding: "1.5rem 1.5rem 3rem" }}>
-      {/* Breadcrumb */}
-      <nav aria-label="Breadcrumb" style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 13, color: T.muted, marginBottom: "1.25rem" }}>
-        <Link to="/products" className="pd-crumb" style={crumbStyle}>Shop</Link>
-        <Icon name="chevronRight" size={14} />
-        <Link to={shopLink({ sport: product.sport })} className="pd-crumb" style={crumbStyle}>{product.sport}</Link>
-        <Icon name="chevronRight" size={14} />
-        <Link to={shopLink({ sport: product.sport, category: product.category })} className="pd-crumb" style={crumbStyle}>
-          {categoryName(product.category)}
-        </Link>
-        <Icon name="chevronRight" size={14} />
-        <span style={{ color: T.ink, fontWeight: 500 }}>{product.name}</span>
-      </nav>
+      {/* Breadcrumb, with a Back button on the right */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: "1.25rem" }}>
+        <nav aria-label="Breadcrumb" style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 13, color: T.muted, minWidth: 0 }}>
+          <Link to="/products" className="pd-crumb" style={crumbStyle}>Shop</Link>
+          <Icon name="chevronRight" size={14} />
+          <Link to={shopLink({ sport: product.sport })} className="pd-crumb" style={crumbStyle}>{product.sport}</Link>
+          <Icon name="chevronRight" size={14} />
+          <Link to={shopLink({ sport: product.sport, category: product.category })} className="pd-crumb" style={crumbStyle}>
+            {categoryName(product.category)}
+          </Link>
+          <Icon name="chevronRight" size={14} />
+          <span style={{ color: T.ink, fontWeight: 500 }}>{product.name}</span>
+        </nav>
+        <Button variant="secondary" size="sm" icon="arrowLeft" onClick={goBack} style={{ flexShrink: 0 }}>
+          Back
+        </Button>
+      </div>
 
       <div className="pd-grid ui-fade" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: "2.5rem", alignItems: "start" }}>
         {/* Photos: click to enlarge; thumbnails when there is more than one */}
