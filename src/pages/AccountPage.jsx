@@ -203,13 +203,6 @@ export default function AccountPage() {
                 </div>
               )}
 
-              <GoogleSignIn
-                mode={isRegister ? "signup" : "signin"}
-                onCredential={handleGoogle}
-                onError={setError}
-                divider={isRegister ? "or sign up with email" : "or sign in with email"}
-              />
-
               <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                 {isRegister && (
                   <Field
@@ -311,6 +304,15 @@ export default function AccountPage() {
                   {isRegister ? "Sign In" : "Sign Up"}
                 </button>
               </p>
+
+              {/* Continue with Google, under the email form and the Sign in / Sign up switch */}
+              <GoogleSignIn
+                mode={isRegister ? "signup" : "signin"}
+                onCredential={handleGoogle}
+                onError={setError}
+                divider="or"
+                dividerAbove
+              />
 
               {!isRegister && (
                 <p style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12, color: T.muted, margin: "1.5rem 0 0", paddingTop: "1rem", borderTop: `1px solid ${T.line}` }}>

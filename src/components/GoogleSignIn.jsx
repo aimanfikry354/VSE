@@ -30,7 +30,7 @@ function loadGoogleScript() {
 let configPromise = null;
 const loadConfig = () => (configPromise ||= api.get("/auth/google/config").catch(() => ((configPromise = null), { clientId: null })));
 
-export default function GoogleSignIn({ mode = "signin", onCredential, onError, divider }) {
+export default function GoogleSignIn({ mode = "signin", onCredential, onError, divider, dividerAbove = false }) {
   const box = useRef(null);
   const [ready, setReady] = useState(false);
   // The latest handlers, so Google's one-time callback always calls the current ones
@@ -73,16 +73,20 @@ export default function GoogleSignIn({ mode = "signin", onCredential, onError, d
     };
   }, [mode]);
 
+  // The "or …" line goes between the button and the email form: under the button, or above it when the button
+  // sits below the form (dividerAbove)
+  const line = divider && (
+    <div style={{ display: "flex", alignItems: "center", gap: 12, margin: dividerAbove ? "0 0 1.1rem" : "1.1rem 0 0", color: T.faint, fontSize: 12, textTransform: "uppercase", letterSpacing: "0.06em" }}>
+      <span style={{ flex: 1, height: 1, background: T.line }} />
+      {divider}
+      <span style={{ flex: 1, height: 1, background: T.line }} />
+    </div>
+  );
   return (
-    <div style={{ display: ready ? "block" : "none", marginBottom: "1.25rem" }} aria-hidden={!ready}>
+    <div style={{ display: ready ? "block" : "none", [dividerAbove ? "marginTop" : "marginBottom"]: "1.25rem" }} aria-hidden={!ready}>
+      {dividerAbove && line}
       <div ref={box} className="acc-google" style={{ display: "flex", justifyContent: "center", minHeight: 44 }} />
-      {divider && (
-        <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "1.1rem 0 0", color: T.faint, fontSize: 12, textTransform: "uppercase", letterSpacing: "0.06em" }}>
-          <span style={{ flex: 1, height: 1, background: T.line }} />
-          {divider}
-          <span style={{ flex: 1, height: 1, background: T.line }} />
-        </div>
-      )}
+      {!dividerAbove && line}
     </div>
   );
 }
