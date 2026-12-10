@@ -249,7 +249,11 @@ export function ProductReviews({ sku }) {
   const [editing, setEditing] = useState(null); // review id whose reply is being written
   const { user, token } = useAuth();
   const staff = isStaff(user);
-  const focus = Number(new URLSearchParams(window.location.search).get("review")) || null;
+  const params = new URLSearchParams(window.location.search);
+  const focus = Number(params.get("review")) || null;
+  // ?mine=1 (the profile's "See my review"): the customer's own review opens in a popup first
+  const [mineOpen, setMineOpen] = useState(params.get("mine") === "1");
+  const mine = mineOpen && data ? data.reviews.find((r) => r.id === focus) : null;
 
   useEffect(() => {
     if (!data || !focus) return;
@@ -347,12 +351,56 @@ export function ProductReviews({ sku }) {
           ))}
         </div>
       )}
+      {mine && !open && <MyReviewPopup review={mine} onPhoto={setOpen} onClose={() => setMineOpen(false)} />}
       {open && (
         <Modal onClose={() => setOpen(null)} maxWidth={720}>
           <img src={open} alt="Review photo" style={{ width: "100%", borderRadius: 12, display: "block" }} />
         </Modal>
       )}
     </div>
+  );
+}
+
+// "Your review" popup on the product page (from the profile's Orders → "See my review")
+function MyReviewPopup({ review: r, onPhoto, onClose }) {
+  return (
+    <Modal onClose={onClose} maxWidth={560}>
+      <p style={{ ...eyebrowStyle, margin: 0 }}>Your review</p>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "8px 0 0", flexWrap: "wrap" }}>
+        <Stars value={r.rating} size={20} />
+        <span style={{ fontSize: 13, color: T.muted }}>
+          Posted {new Date(r.date).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} · shown as “{r.name}”
+        </span>
+      </div>
+      {r.body ? (
+        <p style={{ margin: "12px 0 0", fontSize: 15, color: T.text, lineHeight: 1.6, whiteSpace: "pre-line" }}>{r.body}</p>
+      ) : (
+        <p style={{ margin: "12px 0 0", fontSize: 14, color: T.muted }}>You left stars{r.photos.length || r.video ? " and media" : ""} without text.</p>
+      )}
+      {(r.photos.length > 0 || r.video) && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+          {r.photos.map((url, i) => (
+            <button key={url} type="button" onClick={() => onPhoto(url)} aria-label={`Open photo ${i + 1}`} style={{ padding: 0, border: "none", background: "none", cursor: "zoom-in" }}>
+              <img src={url} alt={`Your photo ${i + 1}`} style={{ width: 84, height: 84, objectFit: "cover", borderRadius: 10, border: `1px solid ${T.line}`, display: "block" }} />
+            </button>
+          ))}
+          {r.video && <video src={r.video} controls preload="metadata" style={{ height: 84, maxWidth: 200, borderRadius: 10, background: "#000" }} />}
+        </div>
+      )}
+      {r.reply && (
+        <div style={{ marginTop: 14 }}>
+          <ShopReply body={r.reply.body} meta={r.reply.date ? new Date(r.reply.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : null} />
+        </div>
+      )}
+      <div style={{ display: "flex", gap: 8, marginTop: 18, flexWrap: "wrap" }}>
+        <Button icon="star" onClick={onClose}>
+          See all reviews
+        </Button>
+        <Button variant="secondary" to="/profile?tab=orders">
+          Back to my orders
+        </Button>
+      </div>
+    </Modal>
   );
 }
 

@@ -197,7 +197,7 @@ export async function loadOrders(db, { userId = null } = {}) {
     [orders.map((o) => o.id)]
   );
   // The customer's review of each product, if written (one per product per order)
-  const [reviews] = await db.query("SELECT order_id, sku, rating, points FROM product_reviews WHERE order_id IN (?)", [orders.map((o) => o.id)]);
+  const [reviews] = await db.query("SELECT id, order_id, sku, rating, points FROM product_reviews WHERE order_id IN (?)", [orders.map((o) => o.id)]);
   const reviewOf = (orderId, sku) => reviews.find((r) => r.order_id === orderId && r.sku === sku);
   const byOrder = {};
   for (const i of items) {
@@ -209,7 +209,7 @@ export async function loadOrders(db, { userId = null } = {}) {
       qty: i.qty,
       price: i.unit_price,
       cost: i.unit_cost,
-      review: review ? { rating: review.rating, points: review.points } : null,
+      review: review ? { id: review.id, rating: review.rating, points: review.points } : null,
     });
   }
 

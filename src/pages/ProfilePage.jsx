@@ -767,6 +767,7 @@ function OrderCard({ order: o, token, highlighted, onChange }) {
   const [copied, setCopied] = useState(false);
   const [reviewing, setReviewing] = useState(null); // the item being reviewed
   const [earned, setEarned] = useState(null); // { earned, points } after a review
+  const { products } = useCatalog();
   const canReceive = o.status === "Shipped" || o.status === "Ready for pickup";
 
   async function received() {
@@ -860,8 +861,16 @@ function OrderCard({ order: o, token, highlighted, onChange }) {
             </span>
             {o.status === "Completed" &&
               (i.review ? (
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: T.muted }}>
-                  <Stars value={i.review.rating} size={13} /> Reviewed{i.review.points > 0 && ` · +${i.review.points} pts`}
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12, color: T.muted }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    <Stars value={i.review.rating} size={13} /> Reviewed{i.review.points > 0 && ` · +${i.review.points} pts`}
+                  </span>
+                  {/* Opens the product page with the review in a popup (only while the product is still in the shop) */}
+                  {i.review.id && products.some((p) => p.sku === i.sku) && (
+                    <Button size="sm" variant="secondary" icon="eye" to={`/products/${encodeURIComponent(i.sku)}?review=${i.review.id}&mine=1#reviews`}>
+                      See my review
+                    </Button>
+                  )}
                 </span>
               ) : (
                 <Button size="sm" variant="secondary" icon="star" onClick={() => setReviewing(i)}>
