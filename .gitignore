@@ -26,3 +26,7 @@ dist-ssr
 # API secrets and uploaded files
 server/.env
 server/uploads/
+
+# Database dumps (customer data)
+/vse_full.sql
+*.dump.sql
