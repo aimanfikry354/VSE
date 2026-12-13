@@ -39,7 +39,7 @@ const COLUMNS = [
 ];
 
 // Pages where the "Restring before your next game" band is left out
-const NO_CTA = ["/profile"];
+const NO_CTA = ["/profile", "/booking"];
 // Pages with no footer at all (the boss / staff admin is a work tool, not a shop page)
 const NO_FOOTER = ["/admin"];
 
