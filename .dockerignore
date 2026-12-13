@@ -1,0 +1,11 @@
+node_modules
+dist
+.git
+.vscode
+*.log
+# secrets and uploads never go into the image
+server/.env
+server/uploads
+database
+CLAUDE.md
+README.md

@@ -139,6 +139,10 @@ There are 26 tables in five groups:
 - **Services:** `bookings` (stringing and repairs: drop-off slot, rackets, optional pick-up day and time, the repair price and its status), `booking_photos`, `booking_status_history` (every step, who and when), `notifications` (the customer's bell), `complaints` (customer complaints, whether the boss shared them with staff, staff's answer and the boss's reply).
 - **Admin:** `price_history` (every price change and who made it), `activity_log`.
 
+## Deployment
+
+Every push or merged PR to `main` runs `.github/workflows/deploy.yml`: it lints and builds, then SSHes into the server, runs `git reset --hard origin/main` and `docker compose up -d --build --wait` (website + API in one container, MySQL in another; Caddy serves it). It needs the repository secrets `SSH_PRIVATE_KEY`, `SSH_HOST`, `SSH_USER` (optional `SSH_PORT`) and `APP_DIR` (`/srv/apps/aiman`). `server/.env` and the Docker volumes stay on the server. New files in `database/migrations/` are applied by hand.
+
 ## Security notes
 
 - Passwords are hashed with scrypt and never stored in plain text.

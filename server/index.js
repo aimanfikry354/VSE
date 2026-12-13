@@ -1,6 +1,7 @@
 // VSE Sport Centre API — sits between the React website and MySQL.
 // Start with `npm run server` (API only) or `npm run dev:all` (website + API).
 import "./env.js";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { pool } from "./db.js";
@@ -49,6 +50,22 @@ app.use("/api/notifications", notificationRoutes);
 app.use("/api/admin", adminRoutes);
 
 app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
+
+// Production (Docker): the built website (dist/) is served from the same port as the API.
+// In development Vite serves it, and dist/ doesn't exist, so this is skipped.
+const distDir = fileURLToPath(new URL("../dist/", import.meta.url));
+if (existsSync(`${distDir}index.html`)) {
+  app.use(express.static(distDir, {
+    index: false,
+    setHeaders: (res, file) => res.setHeader("Cache-Control", file.includes("/assets/") ? "public, max-age=31536000, immutable" : "no-cache"),
+  }));
+  // Any other page address belongs to the React router; missing /uploads files stay 404
+  app.use((req, res, next) => {
+    if ((req.method !== "GET" && req.method !== "HEAD") || req.path.startsWith("/uploads/")) return next();
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(`${distDir}index.html`);
+  });
+}
 
 // Errors → JSON. Database problems get a friendly message instead of leaking SQL details.
 app.use((err, req, res, next) => {

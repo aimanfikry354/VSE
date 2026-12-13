@@ -1,11 +1,21 @@
-# MySQL 8.0 for VSE Sport Centre, running in Docker.
+# VSE Sport Centre in Docker: MySQL 8 + the app (website and API in one container).
 #
-# Start:   npm run db:up      (first start downloads MySQL and loads schema.sql + seed.sql — about 1–2 min)
-# Stop:    npm run db:down    (data is kept)
-# Reset:   npm run db:reset   (DELETES all data and rebuilds an empty shop: brands, categories, suppliers)
+# Development (MySQL only, the app runs with `npm run dev:all`):
+#   npm run db:up      start MySQL (first start loads schema.sql + seed.sql, about 1–2 min)
+#   npm run db:down    stop it (data is kept)
+#   npm run db:reset   DELETES all data and rebuilds an empty shop
+# Server (everything in Docker):
+#   npm run docker:up      build the app image and start MySQL + the app
+#   npm run docker:down    stop both (data and uploads are kept)
+#   npm run docker:logs    follow the app's log
+#   npm run docker:boss    create the first boss account inside the app container
+#
+# Ports (this server gives the app 8101–8199; Caddy sends vse.center to 127.0.0.1:8101):
+#   8101  the app (website + /api + /uploads)      bound to 127.0.0.1 only
+#   8102  MySQL, for Workbench / backups via SSH   bound to 127.0.0.1 only (set DB_PORT=8102 in server/.env)
 #
 # Passwords come from server/.env (create it with `npm run setup:env`), passed in by the npm scripts
-# via `--env-file server/.env`. Port 3307 avoids clashing with XAMPP / a local MySQL on 3306.
+# via `--env-file server/.env`. On a PC the MySQL port defaults to 3307, to avoid clashing with XAMPP / MySQL on 3306.
 
 services:
   mysql:
@@ -37,5 +47,28 @@ services:
       retries: 30
       start_period: 20s
 
+  app:
+    build: .
+    container_name: vse-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    # Same secrets as development (TOKEN_SECRET, Stripe, SMTP, Google…); the lines below replace what differs in Docker
+    env_file: server/.env
+    environment:
+      NODE_ENV: production
+      PORT: 8101
+      # The database is the other container, on the compose network (not the host's DB_PORT)
+      DB_HOST: mysql
+      DB_PORT: 3306
+    ports:
+      # Only Caddy (on this machine) can reach it; the public address is https://vse.center
+      - "127.0.0.1:8101:8101"
+    volumes:
+      # Product, profile, booking and review photos
+      - vse-uploads:/app/server/uploads
+
 volumes:
   vse-mysql-data:
+  vse-uploads:
