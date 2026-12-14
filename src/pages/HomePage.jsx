@@ -378,7 +378,7 @@ const buttonBase = {
 };
 const lightButton = { ...buttonBase, background: "#fff", color: DARK, border: "1.5px solid #fff" };
 const outlineButton = { ...buttonBase, background: "transparent", color: "#fff", border: "1.5px solid rgba(255,255,255,0.7)" };
-const darkButton = { ...buttonBase, background: T.brand, color: "#fff", border: `1.5px solid ${T.brand}` };
+const darkButton = { ...buttonBase, background: T.btn, color: "#fff", border: `1.5px solid ${T.btnLine}` };
 
 const moreLink = { display: "inline-flex", alignItems: "center", gap: 6, marginTop: 12, fontSize: 12, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: T.brand, textDecoration: "none" };
 
@@ -402,7 +402,7 @@ const HOME_CSS = `
 
   .hm-btn-light:hover { background: transparent !important; color: #fff !important; }
   .hm-btn-outline:hover { background: #fff !important; color: ${DARK} !important; border-color: #fff !important; }
-  .hm-btn-dark:hover { background: ${T.brandHover} !important; border-color: ${T.brandHover} !important; }
+  .hm-btn-dark:hover { background: ${T.btnHover} !important; }
   .hm-hero-arrow:hover { background: rgba(255,255,255,0.12) !important; border-color: #fff !important; }
 
   .hm-tile-img, .hm-slide-img { transition: transform .5s ease; }

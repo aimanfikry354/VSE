@@ -13,8 +13,8 @@ const GLOBAL_CSS = `${THEME_CSS}
   .ui-pw-toggle:hover { background: ${T.subtle} !important; color: ${T.ink} !important; }
 
   .ui-btn:not(:disabled):active { transform: translateY(1px); }
-  .ui-btn-primary:not(:disabled):hover { background: ${T.brandHover} !important; }
-  .ui-btn-secondary:not(:disabled):hover { background: ${T.subtle} !important; border-color: ${T.lineStrong} !important; color: ${T.ink} !important; }
+  .ui-btn-primary:not(:disabled):hover { background: ${T.btnHover} !important; }
+  .ui-btn-secondary:not(:disabled):hover { background: ${T.subtle} !important; border-color: ${T.ink} !important; color: ${T.ink} !important; }
   .ui-btn-ghost:not(:disabled):hover { background: ${T.brandSoft} !important; }
   .ui-btn-danger:not(:disabled):hover { background: ${T.dangerHover} !important; }
   .ui-btn-light:not(:disabled):hover { background: ${T.brandSoft} !important; }

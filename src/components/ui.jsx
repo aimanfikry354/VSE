@@ -19,16 +19,16 @@ const BUTTON_SIZES = {
 function variantStyle(variant, disabled) {
   if (variant === "primary") {
     return {
-      background: disabled ? T.line : T.brand,
+      background: disabled ? T.line : T.btn,
       color: disabled ? T.muted : "#fff",
-      border: "1px solid transparent",
-      boxShadow: disabled ? "none" : "0 1px 2px rgba(15, 23, 42, 0.08), 0 4px 12px rgba(47, 74, 86, 0.2)",
+      border: disabled ? "1px solid transparent" : `1px solid ${T.btnLine}`,
+      boxShadow: disabled ? "none" : "0 1px 2px rgba(15, 23, 42, 0.08), 0 4px 12px rgba(0, 0, 0, 0.2)",
     };
   }
   if (variant === "danger") return { background: T.dangerSoft, color: T.danger, border: `1px solid ${T.dangerLine}` };
   if (variant === "ghost") return { background: "transparent", color: T.brand, border: "1px solid transparent" };
-  if (variant === "light") return { background: "#fff", color: T.brand, border: "1px solid transparent" };
-  return { background: T.surface, color: T.text, border: `1px solid ${T.line}` };
+  if (variant === "light") return { background: "#fff", color: "#000", border: "1px solid transparent" };
+  return { background: T.surface, color: T.ink, border: `1px solid ${T.ink}` };
 }
 
 // Renders a react-router <Link> when `to` is given, otherwise a <button>

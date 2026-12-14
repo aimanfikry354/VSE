@@ -56,7 +56,7 @@ export default function GoogleSignIn({ mode = "signin", onCredential, onError, d
           box.current.innerHTML = "";
           window.google.accounts.id.renderButton(box.current, {
             type: "standard",
-            theme: "outline",
+            theme: "filled_black",
             size: "large",
             shape: "pill",
             text: mode === "signup" ? "signup_with" : "continue_with",

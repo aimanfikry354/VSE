@@ -1989,7 +1989,7 @@ const BOOKING_CSS = `
     transform: translateY(-2px);
     box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08) !important;
   }
-  .bk-btn-primary:not(:disabled):hover { background: ${T.brandHover} !important; }
+  .bk-btn-primary:not(:disabled):hover { background: ${T.btnHover} !important; }
   .bk-btn-primary:not(:disabled):active { transform: translateY(1px); }
   .bk-btn-secondary:hover { background: ${T.subtle} !important; color: ${T.ink} !important; }
   .bk-drop:hover { border-color: ${T.brand} !important; }
