@@ -50,26 +50,26 @@ export const LIGHT = {
 };
 
 export const DARK = {
-  ink: "#F1F5F9",
-  text: "#CBD5E1",
-  muted: "#94A3B8",
-  faint: "#64748B",
-  line: "#26343D",
-  lineStrong: "#36464F",
-  subtle: "#0D1519",
-  surface: "#141F25",
-  track: "#0F181D",
-  brand: "#4F7D8F",
-  brandHover: "#5E8DA0",
-  brandSoft: "#1A2B33",
-  brandLine: "#2C4450",
-  brandRing: "rgba(110, 160, 180, 0.3)",
+  ink: "#F4F4F5",
+  text: "#D4D4D8",
+  muted: "#A1A1AA",
+  faint: "#71717A",
+  line: "#38383E",
+  lineStrong: "#4C4C54",
+  subtle: "#0F0F10",
+  surface: "#1F1F22",
+  track: "#151517",
+  brand: "#76767E",
+  brandHover: "#85858D",
+  brandSoft: "#2B2B30",
+  brandLine: "#48484F",
+  brandRing: "rgba(161, 161, 170, 0.3)",
   btn: "#000000",
   btnHover: "#1F1F1F",
-  btnLine: "#6B7C86",
+  btnLine: "#6E6E76",
   night: "#000000",
   nightHover: "#1A1A1A",
-  panel: "#DDE4E8", // stays light: product photos are blended onto it
+  panel: "#E2E2E4", // stays light: product photos are blended onto it
   success: "#4ADE80",
   successSoft: "#14321F",
   successBg: "#0F2618",
@@ -88,7 +88,7 @@ export const DARK = {
   infoLine: "#1E3A5F",
   chart: "#5AA9D6",
   chartHover: "#7BBBE0",
-  chartTrack: "#1E2E38",
+  chartTrack: "#2A2A2E",
 };
 
 export const palette = (mode) => (mode === "dark" ? DARK : LIGHT);

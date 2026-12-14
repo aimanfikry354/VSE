@@ -1,9 +1,9 @@
 // Shop building blocks shared by Products, Product detail and Home.
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { T, cardStyle, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
-import { Badge, Button } from "../components/ui";
+import { Badge } from "../components/ui";
 import { brandName, categoryName, discountPercent, finalPrice, hasOptions, optionLabel, totalStock } from "../data/catalog";
 import { cartKey, money, useShop } from "./ShopContext";
 
@@ -148,27 +148,15 @@ export function QtyStepper({ value, min = 1, max, onChange }) {
 }
 
 // Product tile used on the shop grid, homepage rows and "You may also like".
-// Products with options open quick view (when provided) or the detail page instead of adding directly.
-export function ProductCard({ product, onQuickView }) {
-  const { addToCart, qtyInCart } = useShop();
-  const navigate = useNavigate();
+// It has no buttons: a click anywhere on the card opens the product (the name's link is stretched over it).
+export function ProductCard({ product }) {
   const link = `/products/${product.sku}`;
   const stock = totalStock(product);
   const options = hasOptions(product);
-  const maxed = !options && qtyInCart(cartKey(product.sku, "Standard")) >= stock;
   const discount = discountPercent(product);
 
-  function handleAdd() {
-    if (options) {
-      if (onQuickView) onQuickView();
-      else navigate(link);
-    } else {
-      addToCart(product, "Standard", 1);
-    }
-  }
-
   return (
-    <article className="shop-card ui-lift" style={{ ...cardStyle, boxShadow: "none", overflow: "hidden", display: "flex", flexDirection: "column" }}>
+    <article className="shop-card ui-lift" style={{ ...cardStyle, position: "relative", boxShadow: "none", overflow: "hidden", display: "flex", flexDirection: "column" }}>
       <Link to={link} style={{ position: "relative", display: "block", aspectRatio: "1 / 1", borderBottom: `1px solid ${T.line}`, overflow: "hidden" }}>
         <ProductImage product={product} />
         <span style={{ position: "absolute", top: 10, left: 10, display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -198,22 +186,6 @@ export function ProductCard({ product, onQuickView }) {
             </p>
           )}
         </div>
-
-        <div className="shop-actions" style={{ display: "flex", gap: 8, marginTop: 10 }}>
-          {onQuickView && (
-            <Button variant="secondary" onClick={onQuickView} aria-label={`Quick view ${product.name}`} title="Quick view" style={{ padding: "11px 13px" }}>
-              <Icon name="search" size={17} />
-            </Button>
-          )}
-          <Button
-            onClick={handleAdd}
-            disabled={stock <= 0 || maxed}
-            icon={options ? undefined : maxed ? "check" : "cart"}
-            style={{ flex: 1 }}
-          >
-            {stock <= 0 ? "Out of stock" : options ? "Choose options" : maxed ? "All in cart" : "Add to cart"}
-          </Button>
-        </div>
       </div>
     </article>
   );
@@ -224,6 +196,7 @@ export function ShopStyles() {
   return (
     <style>{`
       .shop-card:hover .shop-img { transform: scale(1.04); }
+      .shop-name::after { content: ""; position: absolute; inset: 0; z-index: 1; }
       .shop-name:hover { color: ${T.brand} !important; }
     `}</style>
   );

@@ -97,7 +97,7 @@ const GLOBAL_CSS = `${THEME_CSS}
 
     .shop-card { border-radius: 6px !important; }
     .shop-body { padding: 8px 9px 10px !important; gap: 2px !important; }
-    .shop-eyebrow, .shop-actions { display: none !important; }
+    .shop-eyebrow { display: none !important; }
     .shop-name { font-size: 13px !important; line-height: 1.3 !important; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.6em; }
     .pr-page { padding: 0.6rem 0.6rem 2rem !important; }
     /* the top bar has the search box, so the shop page starts with the filters and the products */

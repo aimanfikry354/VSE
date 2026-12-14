@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { T, cardStyle, eyebrowStyle } from "../theme";
+import { useSearchParams } from "react-router-dom";
+import { T, cardStyle } from "../theme";
 import Icon from "../components/Icon";
-import { Badge, Button, Callout, EmptyState, Field, Modal, PageHeader } from "../components/ui";
+import { Button, EmptyState, Field, PageHeader } from "../components/ui";
 import {
   CATEGORIES,
   SPORTS,
@@ -10,12 +10,10 @@ import {
   categoryName,
   discountPercent,
   finalPrice,
-  hasOptions,
   totalStock,
 } from "../data/catalog";
 import { useCatalog } from "../data/CatalogContext";
-import { cartKey, useShop } from "../shop/ShopContext";
-import { PriceTag, ProductCard, ProductImage, QtyStepper, StockBadge, VariantPicker } from "../shop/ShopUI";
+import { ProductCard } from "../shop/ShopUI";
 
 const SORTS = [
   { id: "featured", label: "Featured" },
@@ -75,7 +73,6 @@ export default function ProductsPage() {
   const [filters, setFilters] = useState(() => initialFilters(searchParams));
   const [sort, setSort] = useState("featured");
   const [openMenu, setOpenMenu] = useState(null); // which filter dropdown is open ("Sport", "Brand"…), or null
-  const [quickView, setQuickView] = useState(null);
   const { status: catalogStatus } = useCatalog();
   const { products: PRODUCTS, brands: BRAND_LIST } = useCatalog();
   const BRANDS_BY_NAME = [...BRAND_LIST].sort((a, b) => a.name.localeCompare(b.name));
@@ -289,17 +286,11 @@ export default function ProductsPage() {
           ) : (
             <div className="pr-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "1.25rem" }}>
               {results.map((p) => (
-                <ProductCard key={p.sku} product={p} onQuickView={() => setQuickView(p)} />
+                <ProductCard key={p.sku} product={p} />
               ))}
             </div>
           )}
       </div>
-
-      {quickView && (
-        <Modal onClose={() => setQuickView(null)} maxWidth={780}>
-          <QuickView key={quickView.sku} product={quickView} onDone={() => setQuickView(null)} />
-        </Modal>
-      )}
 
       <style>{PRODUCTS_CSS}</style>
     </div>
@@ -419,85 +410,6 @@ function CheckRow({ label, count, checked, onChange }) {
   );
 }
 
-function QuickView({ product, onDone }) {
-  const { addToCart, buyNow, qtyInCart } = useShop();
-  const firstInStock = product.variants.find((v) => v.stock > 0) || product.variants[0];
-  const [variant, setVariant] = useState(firstInStock.label);
-  const [qty, setQty] = useState(1);
-
-  const selected = product.variants.find((v) => v.label === variant);
-  const available = selected.stock - qtyInCart(cartKey(product.sku, variant));
-
-  function pickVariant(label) {
-    setVariant(label);
-    setQty(1);
-  }
-
-  return (
-    <div className="pr-qv-grid" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.1fr)", gap: "1.75rem" }}>
-      <div style={{ aspectRatio: "1 / 1", borderRadius: 14, overflow: "hidden", border: `1px solid ${T.line}` }}>
-        <ProductImage product={product} size="lg" />
-      </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingRight: 28 }}>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          <Badge tone="neutral">{product.sport}</Badge>
-          <Badge tone="neutral">{categoryName(product.category, true)}</Badge>
-          {discountPercent(product) > 0 && <Badge tone="danger">-{discountPercent(product)}%</Badge>}
-        </div>
-        <div>
-          <p style={{ ...eyebrowStyle, color: T.brand }}>{brandName(product.brand)}</p>
-          <h2 style={{ fontSize: 22, fontWeight: 700, color: T.ink, margin: "4px 0 0", letterSpacing: "-0.01em" }}>{product.name}</h2>
-        </div>
-        <PriceTag product={product} size="lg" />
-        <p style={{ fontSize: 14, color: T.text, lineHeight: 1.6, margin: 0 }}>{product.description}</p>
-
-        {hasOptions(product) && <VariantPicker product={product} value={variant} onChange={pickVariant} />}
-
-        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          {available > 0 ? (
-            <>
-              <QtyStepper value={qty} max={available} onChange={(d) => setQty((q) => Math.min(available, Math.max(1, q + d)))} />
-              <StockBadge stock={selected.stock} />
-            </>
-          ) : (
-            <Callout tone="warning" icon="alert">
-              {selected.stock <= 0 ? "This option is out of stock." : "All available stock of this option is in your cart."}
-            </Callout>
-          )}
-        </div>
-
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
-          <Button
-            variant="secondary"
-            icon="cart"
-            disabled={available <= 0}
-            style={{ flex: 1 }}
-            onClick={() => {
-              addToCart(product, variant, qty);
-              onDone();
-            }}
-          >
-            Add to cart
-          </Button>
-          <Button
-            disabled={available <= 0}
-            style={{ flex: 1 }}
-            onClick={() => {
-              buyNow(product, variant, qty);
-              onDone();
-            }}
-          >
-            Buy now
-          </Button>
-        </div>
-        <Link to={`/products/${product.sku}`} onClick={onDone} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 14, fontWeight: 600, color: T.brand, textDecoration: "none" }}>
-          View full details & specs <Icon name="arrowRight" size={15} />
-        </Link>
-      </div>
-    </div>
-  );
-}
-
 // ===================================================================
 // Page styles
 // ===================================================================
@@ -555,7 +467,5 @@ const PRODUCTS_CSS = `
   }
 
   @media (max-width: 640px) {
-    .pr-qv-grid { grid-template-columns: 1fr !important; }
-    .pr-qv-grid > div:last-child { padding-right: 0 !important; }
   }
 `;
