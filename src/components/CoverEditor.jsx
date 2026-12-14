@@ -11,7 +11,7 @@ const OUTPUT_WIDTH = 1800;
 const MAX_ZOOM = 3;
 const ZOOM_STEP = 0.25;
 const MOVE_STEP = 0.02; // arrow keys move the picture by 2 % of its size
-const HEADER_SHADE = "linear-gradient(90deg, rgba(9,16,20,0.82) 0%, rgba(9,16,20,0.45) 60%, rgba(9,16,20,0.25) 100%)";
+const HEADER_SHADE = "linear-gradient(90deg, rgba(0,0,0,0.82) 0%, rgba(0,0,0,0.45) 60%, rgba(0,0,0,0.25) 100%)";
 const START = { zoom: 1, cx: 0.5, cy: 0.5, light: 0 };
 
 // Where the picture sits in a W × H frame. cx / cy: the point of the picture (0–1) at the frame's centre,
@@ -164,7 +164,7 @@ export default function CoverEditor({ src, aspect, onSave, onClose }) {
           </span>
         </div>
         {pos && (
-          <span style={{ position: "absolute", top: 10, right: 10, display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 9px", borderRadius: 2, background: "rgba(9,16,20,0.6)", color: "#fff", fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", pointerEvents: "none" }}>
+          <span style={{ position: "absolute", top: 10, right: 10, display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 9px", borderRadius: 2, background: "rgba(0,0,0,0.6)", color: "#fff", fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", pointerEvents: "none" }}>
             <Icon name="hand" size={13} /> Drag to move
           </span>
         )}

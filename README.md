@@ -116,7 +116,7 @@ src/
   data/          live catalogue from the API, plus brands and categories
   components/    navigation bar, footer, icons and the shared UI kit
   recommendation.js   racket quiz and scoring engine
-  theme.js       colours and shared styles
+  theme.js       colours and shared styles (dark panels are black)
 server/
   index.js       Express app
   routes/        catalog, auth, addresses, orders, payments (Stripe), points, reviews, bookings, complaints, notifications, admin

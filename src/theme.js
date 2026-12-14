@@ -20,8 +20,8 @@ export const LIGHT = {
   brandLine: "#D5E0E5",
   brandRing: "rgba(47, 74, 86, 0.16)",
   // Sports-brand look (homepage, top bar, footer, sign-in): dark panels and the light panel behind product photos
-  night: "#14232B",
-  nightHover: "#1C313B",
+  night: "#000000",
+  nightHover: "#222222",
   panel: "#EEF2F4",
   success: "#15803D",
   successSoft: "#DCFCE7",
@@ -60,8 +60,8 @@ export const DARK = {
   brandSoft: "#1A2B33",
   brandLine: "#2C4450",
   brandRing: "rgba(110, 160, 180, 0.3)",
-  night: "#091014",
-  nightHover: "#14212A",
+  night: "#000000",
+  nightHover: "#1A1A1A",
   panel: "#DDE4E8", // stays light: product photos are blended onto it
   success: "#4ADE80",
   successSoft: "#14321F",

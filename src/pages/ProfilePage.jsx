@@ -76,7 +76,7 @@ export default function ProfilePage() {
           position: "relative",
           color: "#fff",
           backgroundColor: T.night,
-          backgroundImage: user.cover ? `linear-gradient(90deg, rgba(9,16,20,0.82) 0%, rgba(9,16,20,0.45) 60%, rgba(9,16,20,0.25) 100%), url("${user.cover}")` : "none",
+          backgroundImage: user.cover ? `linear-gradient(90deg, rgba(0,0,0,0.82) 0%, rgba(0,0,0,0.45) 60%, rgba(0,0,0,0.25) 100%), url("${user.cover}")` : "none",
           backgroundSize: "cover",
           backgroundPosition: "center",
         }}
@@ -1471,7 +1471,7 @@ const coverButton = {
   padding: "0 14px",
   border: "1.5px solid rgba(255,255,255,0.7)",
   borderRadius: 2,
-  background: "rgba(9,16,20,0.35)",
+  background: "rgba(0,0,0,0.35)",
   color: "#fff",
   fontSize: 12,
   fontWeight: 700,
