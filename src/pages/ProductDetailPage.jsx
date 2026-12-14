@@ -85,9 +85,9 @@ function ProductDetail({ product, products }) {
   };
 
   return (
-    <div style={{ maxWidth: 1100, margin: "0 auto", padding: "1.5rem 1.5rem 3rem" }}>
+    <div className="pd-page" style={{ maxWidth: 1100, margin: "0 auto", padding: "1.5rem 1.5rem 3rem" }}>
       {/* Breadcrumb, with a Back button on the right */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: "1.25rem" }}>
+      <div className="pd-top" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: "1.25rem" }}>
         <nav aria-label="Breadcrumb" style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 13, color: T.muted, minWidth: 0 }}>
           <Link to="/products" className="pd-crumb" style={crumbStyle}>Shop</Link>
           <Icon name="chevronRight" size={14} />
@@ -96,8 +96,11 @@ function ProductDetail({ product, products }) {
           <Link to={shopLink({ sport: product.sport, category: product.category })} className="pd-crumb" style={crumbStyle}>
             {categoryName(product.category)}
           </Link>
-          <Icon name="chevronRight" size={14} />
-          <span style={{ color: T.ink, fontWeight: 500 }}>{product.name}</span>
+          {/* the name is repeated in the heading, so phones leave it out of the breadcrumb */}
+          <span className="pd-crumb-last" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <Icon name="chevronRight" size={14} />
+            <span style={{ color: T.ink, fontWeight: 500 }}>{product.name}</span>
+          </span>
         </nav>
         <Button variant="secondary" size="sm" icon="arrowLeft" onClick={goBack} style={{ flexShrink: 0 }}>
           Back
@@ -131,7 +134,7 @@ function ProductDetail({ product, products }) {
             )}
           </div>
           {images.length > 1 && (
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", padding: "2px 0 0 2px" }} role="group" aria-label="Product photos">
+            <div className="pd-thumbs" style={{ display: "flex", gap: 10, flexWrap: "wrap", padding: "2px 0 0 2px" }} role="group" aria-label="Product photos">
               {images.map((img, i) => (
                 <button
                   key={img + i}
@@ -152,12 +155,12 @@ function ProductDetail({ product, products }) {
         </div>
 
         {/* Buy box */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+        <div className="pd-buy" style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
           <div>
             <Link to={shopLink({ brand: product.brand })} className="pd-crumb" style={{ ...eyebrowStyle, color: T.brand, textDecoration: "none" }}>
               {brandName(product.brand)}
             </Link>
-            <h1 style={{ fontSize: "clamp(26px, 3.5vw, 34px)", fontWeight: 800, color: T.ink, letterSpacing: "-0.02em", margin: "6px 0 10px", lineHeight: 1.15 }}>
+            <h1 className="pd-title" style={{ fontSize: "clamp(26px, 3.5vw, 34px)", fontWeight: 800, color: T.ink, letterSpacing: "-0.02em", margin: "6px 0 10px", lineHeight: 1.15 }}>
               {product.name}
             </h1>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -175,9 +178,9 @@ function ProductDetail({ product, products }) {
             </p>
           </div>
 
-          <p style={{ fontSize: 15, color: T.text, lineHeight: 1.7, margin: 0 }}>{product.description}</p>
+          <p className="pd-desc" style={{ fontSize: 15, color: T.text, lineHeight: 1.7, margin: 0 }}>{product.description}</p>
 
-          <div style={{ ...cardStyle, padding: "1.25rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
+          <div className="pd-box" style={{ ...cardStyle, padding: "1.25rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
             {hasOptions(product) && <VariantPicker product={product} value={variant} onChange={pickVariant} />}
 
             <div>
@@ -223,17 +226,17 @@ function ProductDetail({ product, products }) {
 
       {/* Specifications */}
       {product.specs.length > 0 && (
-        <section style={{ ...cardStyle, padding: "1.5rem", marginTop: "2.5rem" }}>
+        <section className="pd-section" style={{ ...cardStyle, padding: "1.5rem", marginTop: "2.5rem" }}>
           <h2 style={sectionTitle}>Specifications</h2>
           <dl className="pd-specs" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", columnGap: "2rem", margin: 0 }}>
             {[["Brand", brandName(product.brand)], ["Sport", product.sport], ["Category", categoryName(product.category, true)], ...product.specs].map(([label, value]) => (
-              <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "10px 0", borderBottom: `1px solid ${T.line}`, fontSize: 14 }}>
+              <div key={label} className="pd-spec" style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "10px 0", borderBottom: `1px solid ${T.line}`, fontSize: 14 }}>
                 <dt style={{ color: T.muted }}>{label}</dt>
                 <dd style={{ margin: 0, color: T.ink, fontWeight: 500, textAlign: "right" }}>{value}</dd>
               </div>
             ))}
             {hasOptions(product) && (
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "10px 0", borderBottom: `1px solid ${T.line}`, fontSize: 14 }}>
+              <div className="pd-spec" style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "10px 0", borderBottom: `1px solid ${T.line}`, fontSize: 14 }}>
                 <dt style={{ color: T.muted }}>Options</dt>
                 <dd style={{ margin: 0, color: T.ink, fontWeight: 500, textAlign: "right" }}>{product.variants.map((v) => v.label).join(", ")}</dd>
               </div>
@@ -244,19 +247,19 @@ function ProductDetail({ product, products }) {
 
       {/* Reviews from customers who bought it (written after "Order received") */}
       {/* id="reviews": staff shortcuts link here with ?review=ID */}
-      <section id="reviews" style={{ ...cardStyle, padding: "1.5rem", marginTop: "2.5rem", scrollMarginTop: 90 }}>
+      <section id="reviews" className="pd-section" style={{ ...cardStyle, padding: "1.5rem", marginTop: "2.5rem", scrollMarginTop: 90 }}>
         <ProductReviews key={product.sku} sku={product.sku} name={product.name} />
       </section>
 
       {/* Related products */}
-      <section style={{ marginTop: "2.5rem" }}>
+      <section className="pd-related-wrap" style={{ marginTop: "2.5rem" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: "1rem" }}>
           <h2 style={{ ...sectionTitle, margin: 0 }}>You may also like</h2>
           <Button to={shopLink({ sport: product.sport, category: product.category })} variant="ghost" size="sm" iconRight="arrowRight">
             More {categoryName(product.category).toLowerCase()}
           </Button>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "1.25rem" }}>
+        <div className="pd-related" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "1.25rem" }}>
           {relatedProducts(product, 4, products).map((p) => (
             <ProductCard key={p.sku} product={p} />
           ))}
@@ -312,11 +315,33 @@ const DETAIL_CSS = `
     .pd-zoom-tap { display: inline; }
   }
   @media (max-width: 860px) {
-    .pd-grid { grid-template-columns: 1fr !important; gap: 1.5rem !important; }
+    .pd-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 1.5rem !important; }
+    .pd-image, .pd-buy { min-width: 0; }
     .pd-image { position: relative !important; top: 0 !important; }
   }
   @media (max-width: 560px) {
     .pd-specs { grid-template-columns: 1fr !important; }
-    .pd-actions { flex-direction: column; }
+    /* Phones: everything a size smaller, so more of the page fits on the screen (like the laptop view) */
+    .pd-page { padding: 0.75rem 0.85rem 2rem !important; }
+    .pd-top { margin-bottom: 0.7rem !important; }
+    .pd-top nav { font-size: 12px !important; gap: 4px !important; }
+    .pd-crumb-last { display: none !important; }
+    .pd-grid { gap: 0.9rem !important; }
+    .pd-image { gap: 8px !important; }
+    .pd-photo { aspect-ratio: 4 / 3 !important; }
+    .pd-zoom-hint { right: 8px !important; bottom: 8px !important; padding: 3px 9px !important; font-size: 11px !important; }
+    .pd-thumbs { flex-wrap: nowrap !important; overflow-x: auto; gap: 8px !important; padding-bottom: 4px !important; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+    .pd-thumbs::-webkit-scrollbar { display: none; }
+    .pd-thumb { width: 48px !important; height: 48px !important; border-radius: 8px !important; }
+    .pd-buy { gap: 0.85rem !important; }
+    .pd-title { font-size: 20px !important; margin: 4px 0 8px !important; }
+    .pd-desc { font-size: 13.5px !important; line-height: 1.55 !important; }
+    .pd-box { padding: 0.9rem !important; gap: 0.8rem !important; }
+    .pd-actions { gap: 8px !important; }
+    .pd-actions button { padding-left: 10px !important; padding-right: 10px !important; font-size: 14px !important; min-height: 44px; }
+    .pd-section { padding: 1rem !important; margin-top: 1.5rem !important; }
+    .pd-spec { padding: 7px 0 !important; font-size: 13px !important; }
+    .pd-related-wrap { margin-top: 1.5rem !important; }
+    .pd-related { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 0.7rem !important; }
   }
 `;
