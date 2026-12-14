@@ -38,8 +38,8 @@ const COLUMNS = [
   },
 ];
 
-// Pages where the "Restring before your next game" band is left out
-const NO_CTA = ["/profile", "/booking"];
+// The "Restring before your next game" band is only on the homepage
+const CTA_PAGES = ["/"];
 // Pages with no footer at all (the boss / staff admin is a work tool, not a shop page)
 const NO_FOOTER = ["/admin"];
 
@@ -48,8 +48,8 @@ export default function Footer() {
   if (NO_FOOTER.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return null;
   return (
     <footer style={{ background: T.night, color: "rgba(255,255,255,0.72)", marginTop: "4rem" }}>
-      {/* Call to action (not on NO_CTA pages) */}
-      {!NO_CTA.includes(pathname) && (
+      {/* Call to action (homepage only) */}
+      {CTA_PAGES.includes(pathname) && (
         <div style={{ borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
           <div className="ui-footer-cta" style={{ ...wrap, padding: "2.25rem 1.5rem", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1.5rem", flexWrap: "wrap" }}>
             <div>
