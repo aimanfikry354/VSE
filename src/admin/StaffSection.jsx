@@ -19,7 +19,7 @@ export function MyAccountSection({ user, token, store }) {
   return (
     <>
       <SectionHeader title="My account" subtitle={`${user.name} · ${user.email}`} actions={<ProfilePhoto size={56} color={user.role === "boss" ? T.brand : T.chart} />} />
-      <div className="ad-split" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 460px))", gap: "1.5rem", alignItems: "start" }}>
+      <div className="mgr-split" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 460px))", gap: "1.5rem", alignItems: "start" }}>
         <TableWrap>
           <div style={{ padding: "1.5rem" }}>
             <ChangePasswordForm

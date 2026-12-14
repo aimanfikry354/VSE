@@ -35,7 +35,7 @@ export function TasksSection({ store, user, go }) {
         <StatTile label="Complaints to review" value={complaints.length} icon="message" tone={complaints.length ? "danger" : "success"} />
       </div>
 
-      <div className="ad-grid" style={twoCol}>
+      <div className="mgr-grid" style={twoCol}>
         <Panel title="Orders waiting" subtitle="Oldest first" action={<Button variant="ghost" size="sm" onClick={() => go("orders")}>All orders</Button>}>
           {waiting.length === 0 ? (
             <p style={mutedText}>No orders waiting. Nice work!</p>
@@ -79,7 +79,7 @@ export function TasksSection({ store, user, go }) {
         </Panel>
       </div>
 
-      <div className="ad-grid" style={twoCol}>
+      <div className="mgr-grid" style={twoCol}>
         <Panel title="Low stock" subtitle={`Options with fewer than ${LOW_STOCK} units`} action={<Button variant="ghost" size="sm" onClick={() => go("products")}>Products & stock</Button>}>
           {store.lowStock.slice(0, 6).map((p, i) => (
             <div key={p.sku} style={{ ...listRow, borderBottom: i < Math.min(6, store.lowStock.length) - 1 ? `1px solid ${T.line}` : "none" }}>

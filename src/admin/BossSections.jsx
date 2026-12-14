@@ -76,7 +76,7 @@ export function OverviewSection({ store, go }) {
       <PeriodBar kind={kind} anchor={anchor} onKind={(k) => (setKind(k), setAnchor(TODAY))} onAnchor={setAnchor} />
 
       {/* Headline: total income */}
-      <section className="ad-headline" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr)", gap: 1, background: T.line, border: `1px solid ${T.line}`, borderRadius: 14, overflow: "hidden", marginBottom: "1.25rem" }}>
+      <section className="mgr-headline" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr)", gap: 1, background: T.line, border: `1px solid ${T.line}`, borderRadius: 14, overflow: "hidden", marginBottom: "1.25rem" }}>
         <div style={{ background: T.night, color: "#fff", padding: "1.35rem 1.5rem" }}>
           <p style={{ margin: 0, fontSize: 12, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: "rgba(255,255,255,0.7)" }}>Total income</p>
           <p style={{ margin: "8px 0 6px", fontSize: 34, fontWeight: 800, letterSpacing: "-0.01em", fontVariantNumeric: "tabular-nums" }}>{rm(r.income)}</p>
@@ -86,7 +86,7 @@ export function OverviewSection({ store, go }) {
         <HeadlinePart label="Services" hint="Stringing & repairs" value={r.serviceIncome} before={prev.serviceIncome} vs={vs} />
       </section>
 
-      <div className="ad-tiles" style={tilesGrid}>
+      <div className="mgr-tiles" style={tilesGrid}>
         <StatTile label="Paid orders" value={r.shop.orders} delta={pctChange(r.shop.orders, prev.shop.orders)} sub={vs} icon="package" />
         <StatTile label="Items sold" value={r.shop.units} delta={pctChange(r.shop.units, prev.shop.units)} sub={vs} icon="bag" />
         <StatTile label="Average order" value={rm(r.shop.avgOrder)} delta={pctChange(r.shop.avgOrder, prev.shop.avgOrder)} sub={vs} icon="tag" />
@@ -98,7 +98,7 @@ export function OverviewSection({ store, go }) {
         {r.income > 0 ? <ColumnChart data={r.buckets} valueLabel="Income" /> : <Empty text={`No income ${kind === "day" ? "on this day" : `in this ${kind}`}.`} />}
       </Panel>
 
-      <div className="ad-grid" style={twoCol}>
+      <div className="mgr-grid" style={twoCol}>
         <Panel title="Best-selling products" subtitle={periodLabel(kind, anchor)}>
           {r.sales.length ? <BarList items={r.sales.slice(0, 6).map((x) => ({ key: x.sku, label: x.name, sub: `${x.units} sold`, value: x.revenue }))} /> : <Empty text="No products sold." />}
         </Panel>
@@ -107,7 +107,7 @@ export function OverviewSection({ store, go }) {
         </Panel>
       </div>
 
-      <div className="ad-grid" style={twoCol}>
+      <div className="mgr-grid" style={twoCol}>
         <Panel
           title="Orders"
           subtitle={`${paidOrders.length} paid · ${r.orders.length} in total`}
@@ -157,17 +157,17 @@ export function PeriodBar({ kind, anchor, onKind, onAnchor, allowAll = false }) 
   const atNow = kind === "all" || isCurrentPeriod(kind, anchor);
   const kinds = allowAll ? [...PERIODS, { id: "all", label: "All time" }] : PERIODS;
   return (
-    <div className="ad-period" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: "1.25rem" }}>
+    <div className="mgr-period" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: "1.25rem" }}>
       <Tabs tabs={kinds} active={kind} onChange={onKind} />
       {kind !== "all" && (
         <div style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: "auto" }}>
-          <button type="button" className="ad-period-btn" aria-label={`Previous ${kind}`} onClick={() => onAnchor(shiftPeriod(kind, anchor, -1))} style={arrowBtn}>
+          <button type="button" className="mgr-period-btn" aria-label={`Previous ${kind}`} onClick={() => onAnchor(shiftPeriod(kind, anchor, -1))} style={arrowBtn}>
             <Icon name="chevronLeft" size={18} />
           </button>
           <span aria-live="polite" style={{ minWidth: kind === "day" ? 230 : 140, textAlign: "center", fontSize: 15, fontWeight: 700, color: T.ink }}>
             {periodLabel(kind, anchor)}
           </span>
-          <button type="button" className="ad-period-btn" aria-label={`Next ${kind}`} disabled={atNow} onClick={() => onAnchor(shiftPeriod(kind, anchor, 1))} style={{ ...arrowBtn, opacity: atNow ? 0.35 : 1, cursor: atNow ? "default" : "pointer" }}>
+          <button type="button" className="mgr-period-btn" aria-label={`Next ${kind}`} disabled={atNow} onClick={() => onAnchor(shiftPeriod(kind, anchor, 1))} style={{ ...arrowBtn, opacity: atNow ? 0.35 : 1, cursor: atNow ? "default" : "pointer" }}>
             <Icon name="chevronRight" size={18} />
           </button>
           {!atNow && (
@@ -218,7 +218,7 @@ function AttentionChip({ icon, text, onClick }) {
     <button
       type="button"
       onClick={onClick}
-      className="ad-attention"
+      className="mgr-attention"
       style={{
         display: "flex",
         alignItems: "center",
@@ -290,7 +290,7 @@ export function SalesSection({ store }) {
 
       <PeriodBar kind={kind} anchor={anchor} onKind={(k) => (setKind(k), setAnchor(TODAY))} onAnchor={setAnchor} allowAll />
 
-      <div className="ad-tiles" style={tilesGrid}>
+      <div className="mgr-tiles" style={tilesGrid}>
         <StatTile label="Revenue" value={rm(s.revenue)} icon="wallet" />
         <StatTile label="Paid orders" value={s.orders} icon="package" />
         <StatTile label="Items sold" value={s.units} icon="bag" />
@@ -302,7 +302,7 @@ export function SalesSection({ store }) {
         <ColumnChart data={chart} />
       </Panel>
 
-      <div className="ad-grid" style={twoCol}>
+      <div className="mgr-grid" style={twoCol}>
         <Panel title="Revenue by brand">
           <BarList items={revenueBy(sales, "brand").slice(0, 8)} />
         </Panel>
@@ -330,7 +330,7 @@ export function SalesSection({ store }) {
               </thead>
               <tbody>
                 {sales.map((p) => (
-                  <tr key={p.sku} className="ad-row">
+                  <tr key={p.sku} className="mgr-row">
                     <Td>
                       <span style={{ fontWeight: 600, color: T.ink }}>{p.name}</span>
                       <div style={{ fontSize: 12, color: T.faint }}>{p.sku}</div>
@@ -409,7 +409,7 @@ export function ActivitySection({ store }) {
               rows.map((a, i) => {
                 const u = { name: a.name || "System", role: a.role };
                 return (
-                  <tr key={i} className="ad-row">
+                  <tr key={i} className="mgr-row">
                     <Td muted num>
                       {fmtDateTime(a.at)}
                     </Td>

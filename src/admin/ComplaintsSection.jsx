@@ -95,7 +95,7 @@ function ComplaintRow({ complaint: c, boss, last, onOpen }) {
     <button
       type="button"
       onClick={onOpen}
-      className="ad-jobrow"
+      className="mgr-jobrow"
       style={{
         display: "flex",
         gap: 12,

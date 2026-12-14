@@ -85,7 +85,7 @@ export function OrdersSection({ store }) {
                 const expanded = open === o.id;
                 return (
                   <Fragment key={o.id}>
-                    <tr className="ad-row" onClick={() => setOpen(expanded ? null : o.id)} style={{ cursor: "pointer" }}>
+                    <tr className="mgr-row" onClick={() => setOpen(expanded ? null : o.id)} style={{ cursor: "pointer" }}>
                       <Td>
                         <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, color: T.ink }}>
                           <Icon name="chevronRight" size={14} style={{ transform: expanded ? "rotate(90deg)" : "none", transition: "transform .15s ease", color: T.faint }} />
@@ -132,7 +132,7 @@ export function OrdersSection({ store }) {
 function OrderDetail({ order, onCancel }) {
   const canCancel = ["Paid", "Packed"].includes(order.status);
   return (
-    <div className="ad-split" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.4fr) minmax(0, 1fr)", gap: "1.5rem" }}>
+    <div className="mgr-split" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.4fr) minmax(0, 1fr)", gap: "1.5rem" }}>
       <div>
         <p style={{ ...eyebrowStyle, marginBottom: 8 }}>Items</p>
         {order.items.map((i) => (

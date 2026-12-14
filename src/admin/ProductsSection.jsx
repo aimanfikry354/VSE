@@ -120,7 +120,7 @@ export function ProductsSection({ store }) {
                 {rows.map((p) => {
                   const last = store.lastRestocked(p.sku);
                   return (
-                    <tr key={p.sku} className="ad-row">
+                    <tr key={p.sku} className="mgr-row">
                       <Td>
                         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                           <span style={{ width: 44, height: 44, borderRadius: 8, overflow: "hidden", border: `1px solid ${T.line}`, flexShrink: 0 }}>
@@ -170,7 +170,7 @@ export function ProductsSection({ store }) {
                           <Button size="sm" variant="secondary" title="Copy this product to start a similar one" onClick={() => setEditing({ mode: "duplicate", product: p })}>
                             Duplicate
                           </Button>
-                          <button type="button" className="ad-icon-btn" aria-label={`Remove ${p.name}`} title="Remove product" onClick={() => setRemoving(p)} style={iconButton}>
+                          <button type="button" className="mgr-icon-btn" aria-label={`Remove ${p.name}`} title="Remove product" onClick={() => setRemoving(p)} style={iconButton}>
                             <Icon name="trash" size={16} />
                           </button>
                         </div>
@@ -417,7 +417,7 @@ function ProductFormModal({ product, template, store, onClose }) {
         {/* ── Basics ── */}
         <FormSection title="Basics">
           <Field label="Product name" placeholder="e.g. Yonex Astrox 77 Pro" value={form.name} onChange={(e) => set({ name: e.target.value })} />
-          <div className="ad-form-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
+          <div className="mgr-form-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
             <div>
               <Field
                 label="Brand"
@@ -464,7 +464,7 @@ function ProductFormModal({ product, template, store, onClose }) {
 
         {/* ── Price ── */}
         <FormSection title="Price">
-          <div className="ad-form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 0.6fr 1fr 1fr", gap: 12, alignItems: "start" }}>
+          <div className="mgr-form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 0.6fr 1fr 1fr", gap: 12, alignItems: "start" }}>
             <Field label="Cost price (RM)" type="number" min="0" step="0.01" value={form.costPrice} onChange={(e) => set({ costPrice: e.target.value })} hint="What you pay the supplier" />
             <Field label="Markup %" type="number" min="0" step="1" value={form.markup} onChange={(e) => set({ markup: e.target.value })} hint="Remembered" />
             <div>
@@ -612,7 +612,7 @@ function ProductFormModal({ product, template, store, onClose }) {
             </label>
             {inQuiz && (
               <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 12 }}>
-                <div className="ad-form-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
+                <div className="mgr-form-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
                   <LabeledSelect
                     label="Balance"
                     value={fit.balance}
@@ -646,7 +646,7 @@ function ProductFormModal({ product, template, store, onClose }) {
                     ))}
                   </div>
                 </div>
-                <div className="ad-form-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
+                <div className="mgr-form-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
                   {["power", "control", "speed"].map((k) => (
                     <LabeledSelect
                       key={k}
@@ -795,7 +795,7 @@ function PhotoTile({ main = false, onMakeMain, onRemove, children }) {
           </span>
         )}
         {onRemove && (
-          <button type="button" onClick={onRemove} aria-label="Remove photo" title="Remove photo" className="ad-icon-btn" style={tileButton}>
+          <button type="button" onClick={onRemove} aria-label="Remove photo" title="Remove photo" className="mgr-icon-btn" style={tileButton}>
             <Icon name="trash" size={13} />
           </button>
         )}
@@ -813,7 +813,7 @@ function PhotoTile({ main = false, onMakeMain, onRemove, children }) {
 function AddPhotosTile({ onFiles, disabled = false }) {
   return (
     <label
-      className="ad-add-photo"
+      className="mgr-add-photo"
       style={{
         width: 96,
         height: 96,

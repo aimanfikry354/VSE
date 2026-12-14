@@ -134,10 +134,10 @@ function AdminDashboard({ user, token, logout }) {
 
   return (
     <div style={{ maxWidth: 1320, margin: "0 auto", padding: "1.5rem 1.5rem 3rem" }}>
-      <div className="ad-shell" style={{ display: "grid", gridTemplateColumns: "240px minmax(0, 1fr)", gap: "1.5rem", alignItems: "start" }}>
+      <div className="mgr-shell" style={{ display: "grid", gridTemplateColumns: "240px minmax(0, 1fr)", gap: "1.5rem", alignItems: "start" }}>
         {/* ── Sidebar ── */}
-        <aside className="ad-sidebar" style={{ ...cardStyle, padding: "1rem", position: "sticky", top: 84 }}>
-          <div className="ad-sidebar-extra" style={{ display: "flex", alignItems: "center", gap: 10, padding: "0.25rem 0.25rem 1rem", borderBottom: `1px solid ${T.line}`, marginBottom: "0.75rem" }}>
+        <aside className="mgr-sidebar" style={{ ...cardStyle, padding: "1rem", position: "sticky", top: 84 }}>
+          <div className="mgr-sidebar-extra" style={{ display: "flex", alignItems: "center", gap: 10, padding: "0.25rem 0.25rem 1rem", borderBottom: `1px solid ${T.line}`, marginBottom: "0.75rem" }}>
             <Avatar user={user} size={38} color={user.role === "boss" ? T.brand : T.chart} />
             <div style={{ minWidth: 0 }}>
               <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: T.ink }}>{user.name}</p>
@@ -148,7 +148,7 @@ function AdminDashboard({ user, token, logout }) {
             </div>
           </div>
 
-          <nav className="ad-nav" aria-label="Admin sections" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <nav className="mgr-nav" aria-label="Admin sections" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
             {nav.map((n) => {
               const selected = n.id === active;
               const count = counts[n.id];
@@ -156,7 +156,7 @@ function AdminDashboard({ user, token, logout }) {
                 <button
                   key={n.id}
                   type="button"
-                  className="ad-nav-item"
+                  className="mgr-nav-item"
                   aria-current={selected ? "page" : undefined}
                   onClick={() => go(n.id)}
                   style={{
@@ -210,7 +210,7 @@ function AdminDashboard({ user, token, logout }) {
             </div>
           )}
 
-          <div className="ad-sidebar-extra" style={{ borderTop: `1px solid ${T.line}`, marginTop: "0.75rem", paddingTop: "0.75rem" }}>
+          <div className="mgr-sidebar-extra" style={{ borderTop: `1px solid ${T.line}`, marginTop: "0.75rem", paddingTop: "0.75rem" }}>
             <Button variant="ghost" size="sm" icon="logout" full onClick={() => setAskSignOut(true)} style={{ justifyContent: "flex-start" }}>
               Sign out
             </Button>
@@ -221,7 +221,7 @@ function AdminDashboard({ user, token, logout }) {
         <div style={{ minWidth: 0 }}>
           <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: "1rem" }}>
             <NotificationBell store={store} role={bossView ? "boss" : "worker"} go={go} />
-            <Button variant="secondary" size="sm" icon="logout" className="ad-mobile-only" onClick={() => setAskSignOut(true)}>
+            <Button variant="secondary" size="sm" icon="logout" className="mgr-mobile-only" onClick={() => setAskSignOut(true)}>
               Sign out
             </Button>
           </div>
@@ -405,7 +405,7 @@ function NotificationItem({ icon, tone, text, meta, unread, action, extra, onCli
       tabIndex={0}
       onClick={onClick}
       onKeyDown={(e) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onClick())}
-      className="ad-notif"
+      className="mgr-notif"
       style={{
         boxSizing: "border-box",
         display: "flex",
@@ -445,55 +445,55 @@ function NotificationItem({ icon, tone, text, meta, unread, action, extra, onCli
 
 // Hover states and responsive rules (inline styles can't express these)
 const ADMIN_CSS = `
-  .ad-jobrow { transition: background .12s ease; }
-  .ad-jobrow:hover { background: ${T.subtle} !important; }
-  .ad-jobrow:focus-visible { outline: 3px solid ${T.brandRing}; outline-offset: -3px; }
-  .ad-stage:hover { color: ${T.ink} !important; }
+  .mgr-jobrow { transition: background .12s ease; }
+  .mgr-jobrow:hover { background: ${T.subtle} !important; }
+  .mgr-jobrow:focus-visible { outline: 3px solid ${T.brandRing}; outline-offset: -3px; }
+  .mgr-stage:hover { color: ${T.ink} !important; }
   @media (max-width: 720px) {
-    .ad-jobrow { grid-template-columns: 26px minmax(0, 1fr) auto !important; grid-template-areas: "check who action" "check job job" !important; row-gap: 4px !important; }
-    .ad-jr-check { grid-area: check; align-self: start; padding-top: 2px; }
-    .ad-jr-who { grid-area: who; }
-    .ad-jr-job { grid-area: job; }
-    .ad-jr-action { grid-area: action; }
-    .ad-jr-time, .ad-jr-extra { display: none !important; }
-    .ad-jr-ptime { display: inline !important; }
-    .ad-jr-job > span:first-child { white-space: normal !important; }
+    .mgr-jobrow { grid-template-columns: 26px minmax(0, 1fr) auto !important; grid-template-areas: "check who action" "check job job" !important; row-gap: 4px !important; }
+    .mgr-jr-check { grid-area: check; align-self: start; padding-top: 2px; }
+    .mgr-jr-who { grid-area: who; }
+    .mgr-jr-job { grid-area: job; }
+    .mgr-jr-action { grid-area: action; }
+    .mgr-jr-time, .mgr-jr-extra { display: none !important; }
+    .mgr-jr-ptime { display: inline !important; }
+    .mgr-jr-job > span:first-child { white-space: normal !important; }
   }
-  .ad-decide-card { transition: box-shadow .15s ease, transform .15s ease; }
-  .ad-decide-card:hover { box-shadow: 0 6px 18px rgba(15, 23, 42, 0.1); transform: translateY(-1px); }
-  .ad-decide-card:focus-visible { outline: 3px solid ${T.brandRing}; outline-offset: 2px; }
-  @media (max-width: 400px) { .ad-decide { grid-template-columns: 1fr !important; } }
-  .ad-row:hover > td { background: ${T.subtle}; }
-  .ad-nav-item:not([aria-current="page"]):hover { background: ${T.subtle} !important; color: ${T.ink} !important; }
-  .ad-demo:hover, .ad-notif:hover { background: ${T.subtle} !important; }
-  .ad-attention:hover { filter: brightness(0.97); }
-  .ad-job { transition: box-shadow .15s ease, transform .15s ease; }
-  .ad-job:hover, .ad-job:focus-visible { box-shadow: 0 6px 18px rgba(15, 23, 42, 0.10) !important; transform: translateY(-1px); }
-  .ad-job:focus-visible { outline: 2px solid ${T.brand} !important; outline-offset: 2px; }
-  .ad-icon-btn:not(:disabled):hover { background: ${T.subtle} !important; border-color: ${T.lineStrong} !important; }
-  .ad-add-photo:not(:has(input:disabled)):hover { border-color: ${T.brand} !important; color: ${T.brand} !important; background: ${T.brandSoft} !important; }
-  .ad-mobile-only { display: none !important; }
+  .mgr-decide-card { transition: box-shadow .15s ease, transform .15s ease; }
+  .mgr-decide-card:hover { box-shadow: 0 6px 18px rgba(15, 23, 42, 0.1); transform: translateY(-1px); }
+  .mgr-decide-card:focus-visible { outline: 3px solid ${T.brandRing}; outline-offset: 2px; }
+  @media (max-width: 400px) { .mgr-decide { grid-template-columns: 1fr !important; } }
+  .mgr-row:hover > td { background: ${T.subtle}; }
+  .mgr-nav-item:not([aria-current="page"]):hover { background: ${T.subtle} !important; color: ${T.ink} !important; }
+  .mgr-demo:hover, .mgr-notif:hover { background: ${T.subtle} !important; }
+  .mgr-attention:hover { filter: brightness(0.97); }
+  .mgr-job { transition: box-shadow .15s ease, transform .15s ease; }
+  .mgr-job:hover, .mgr-job:focus-visible { box-shadow: 0 6px 18px rgba(15, 23, 42, 0.10) !important; transform: translateY(-1px); }
+  .mgr-job:focus-visible { outline: 2px solid ${T.brand} !important; outline-offset: 2px; }
+  .mgr-icon-btn:not(:disabled):hover { background: ${T.subtle} !important; border-color: ${T.lineStrong} !important; }
+  .mgr-add-photo:not(:has(input:disabled)):hover { border-color: ${T.brand} !important; color: ${T.brand} !important; background: ${T.brandSoft} !important; }
+  .mgr-mobile-only { display: none !important; }
 
   @media (max-width: 1000px) {
-    .ad-shell { grid-template-columns: 1fr !important; }
-    .ad-sidebar { position: static !important; padding: 0.5rem !important; min-width: 0; }
-    .ad-sidebar-extra { display: none !important; }
-    .ad-nav { flex-direction: row !important; overflow-x: auto; }
-    .ad-mobile-only { display: inline-flex !important; }
+    .mgr-shell { grid-template-columns: 1fr !important; }
+    .mgr-sidebar { position: static !important; padding: 0.5rem !important; min-width: 0; }
+    .mgr-sidebar-extra { display: none !important; }
+    .mgr-nav { flex-direction: row !important; overflow-x: auto; }
+    .mgr-mobile-only { display: inline-flex !important; }
   }
   @media (max-width: 860px) {
-    .ad-grid { grid-template-columns: 1fr !important; }
-    .ad-split { grid-template-columns: 1fr !important; }
-    .ad-approval { grid-template-columns: 1fr 1fr !important; }
-    .ad-po-line { grid-template-columns: 1fr 1fr !important; }
-    .ad-headline { grid-template-columns: 1fr 1fr !important; }
-    .ad-headline > :first-child { grid-column: 1 / -1; }
+    .mgr-grid { grid-template-columns: 1fr !important; }
+    .mgr-split { grid-template-columns: 1fr !important; }
+    .mgr-approval { grid-template-columns: 1fr 1fr !important; }
+    .mgr-po-line { grid-template-columns: 1fr 1fr !important; }
+    .mgr-headline { grid-template-columns: 1fr 1fr !important; }
+    .mgr-headline > :first-child { grid-column: 1 / -1; }
   }
   @media (max-width: 560px) {
-    .ad-period > div { margin-left: 0 !important; width: 100%; justify-content: space-between; }
-    .ad-period > div > span { min-width: 0 !important; flex: 1; font-size: 14px !important; }
-    .ad-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; }
-    .ad-tile-value { font-size: 20px !important; }
+    .mgr-period > div { margin-left: 0 !important; width: 100%; justify-content: space-between; }
+    .mgr-period > div > span { min-width: 0 !important; flex: 1; font-size: 14px !important; }
+    .mgr-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; }
+    .mgr-tile-value { font-size: 20px !important; }
   }
-  .ad-period-btn:not(:disabled):hover { background: ${T.subtle} !important; }
+  .mgr-period-btn:not(:disabled):hover { background: ${T.subtle} !important; }
 `;

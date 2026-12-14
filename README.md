@@ -147,6 +147,7 @@ On the server:
 - After editing `server/.env` (Stripe keys, `APP_URL`, `TOKEN_SECRET`…) recreate the app so it reads it: `cd /srv/apps/aiman && docker compose --env-file server/.env up -d --force-recreate app` (a plain restart keeps the old values).
 - Uploaded photos live in the `vse-uploads` volume, not in git. To copy photos from another machine: upload `uploads.tar.gz`, then `docker cp` the unpacked `uploads/` folder into the container (`docker cp uploads/. vse-app:/app/server/uploads/`) and run `docker exec -u root vse-app chown -R node:node /app/server/uploads`.
 - Check the site from the server itself: `curl -I http://127.0.0.1:8101/admin` should answer 200 `text/html`, and `curl http://127.0.0.1:8101/api/payments/config` should say `"enabled":true`.
+- A page that is blank in one browser but fine in a private window is usually an extension. Don't name classes `ad-…`, `banner-…` or `promo-…`: ad blockers hide them.
 
 ## Security notes
 

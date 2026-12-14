@@ -104,7 +104,7 @@ export function BookingsSection({ store, go }) {
         subtitle="Price repairs from their photos, then move each job along. Every change sends the customer a notification and an email."
       />
 
-      <div className="ad-tiles" style={tilesGrid}>
+      <div className="mgr-tiles" style={tilesGrid}>
         <StatTile label="Photos to review" value={toReviewCount} icon="camera" tone={toReviewCount ? "warning" : undefined} />
         <StatTile label="Drop-offs today" value={dropOffsToday.length} icon="calendar" />
         <StatTile label="In the workshop" value={working.length} icon="refresh" tone={working.length ? "warning" : undefined} />
@@ -149,7 +149,7 @@ export function BookingsSection({ store, go }) {
       ) : view === "board" ? (
         <JobList jobs={active.filter(matches)} store={store} busy={busy} onOpen={setOpenCode} onMove={quickMove} />
       ) : (
-        <div className="ad-board" style={{ ...boardGrid, gridTemplateColumns: `repeat(${columns.length}, minmax(220px, 1fr))` }}>
+        <div className="mgr-board" style={{ ...boardGrid, gridTemplateColumns: `repeat(${columns.length}, minmax(220px, 1fr))` }}>
           {columns.map((status) => {
             // Same-day pick-ups (priority) first, then by time
             const cards = pool.filter((b) => b.status === status && matches(b)).sort((a, b) => Number(b.priority) - Number(a.priority) || sortTime(a) - sortTime(b));
@@ -185,7 +185,7 @@ function BookingCard({ booking: b, busy, onOpen, onMove }) {
   const alert = alertFor(b);
   return (
     <article
-      className="ad-job"
+      className="mgr-job"
       role="button"
       tabIndex={0}
       onClick={onOpen}
@@ -346,7 +346,7 @@ function JobList({ jobs, store, busy, onOpen, onMove }) {
   return (
     <section style={{ ...cardStyleLite, padding: 0, overflow: "hidden" }}>
       {/* Stage tabs with counts */}
-      <div className="ad-stages" role="tablist" aria-label="Job stage" style={{ display: "flex", overflowX: "auto", borderBottom: `1px solid ${T.line}` }}>
+      <div className="mgr-stages" role="tablist" aria-label="Job stage" style={{ display: "flex", overflowX: "auto", borderBottom: `1px solid ${T.line}` }}>
         {STAGES.map((x) => {
           const n = inDay.filter(x.test).length;
           const on = stage === x.id;
@@ -356,7 +356,7 @@ function JobList({ jobs, store, busy, onOpen, onMove }) {
               type="button"
               role="tab"
               aria-selected={on}
-              className="ad-stage"
+              className="mgr-stage"
               onClick={() => (setStage(x.id), setPicked(new Set()), setNote(""))}
               style={{
                 display: "inline-flex",
@@ -435,7 +435,7 @@ function JobRow({ booking: b, showStatus, picked, busy, onPick, onOpen, onMove }
   const today = b.slot && sameDay(b.slot, TODAY);
   return (
     <li
-      className="ad-jobrow"
+      className="mgr-jobrow"
       role="button"
       tabIndex={0}
       onClick={onOpen}
@@ -443,23 +443,23 @@ function JobRow({ booking: b, showStatus, picked, busy, onPick, onOpen, onMove }
       aria-label={`${b.customer}, ${SHORT_LABEL[b.service]}, ${b.status}. Open details.`}
       style={{ display: "grid", gridTemplateColumns: "26px 96px minmax(0, 1.1fr) minmax(0, 2fr) auto auto", alignItems: "center", gap: 12, padding: "9px 14px", borderBottom: `1px solid ${T.line}`, background: picked ? T.brandSoft : T.surface, cursor: "pointer" }}
     >
-      <span className="ad-jr-check" onClick={(e) => e.stopPropagation()}>
+      <span className="mgr-jr-check" onClick={(e) => e.stopPropagation()}>
         <input type="checkbox" checked={picked} onChange={onPick} aria-label={`Select ${b.code}`} style={checkbox} />
       </span>
-      <span className="ad-jr-time" style={{ fontSize: 13, fontWeight: 700, color: T.ink, fontVariantNumeric: "tabular-nums", lineHeight: 1.25 }}>
+      <span className="mgr-jr-time" style={{ fontSize: 13, fontWeight: 700, color: T.ink, fontVariantNumeric: "tabular-nums", lineHeight: 1.25 }}>
         {b.slot ? (today ? b.time : shortDay(b.slot)) : "—"}
         {b.slot && !today && <span style={{ display: "block", fontSize: 11.5, fontWeight: 500, color: T.muted }}>{b.time}</span>}
       </span>
-      <span className="ad-jr-who" style={{ minWidth: 0 }}>
+      <span className="mgr-jr-who" style={{ minWidth: 0 }}>
         <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 14, fontWeight: 600, color: T.ink }}>
           <span title={SHORT_LABEL[b.service]} style={{ width: 9, height: 9, borderRadius: "50%", flexShrink: 0, background: SERVICE_COLOR[b.service] }} />
           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{b.customer}</span>
         </span>
         <span style={{ display: "block", marginLeft: 16, fontSize: 11.5, color: T.faint, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>{b.code}</span>
       </span>
-      <span className="ad-jr-job" style={{ minWidth: 0 }}>
+      <span className="mgr-jr-job" style={{ minWidth: 0 }}>
         <span style={{ display: "block", fontSize: 13, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {b.slot && <strong className="ad-jr-ptime" style={{ display: "none", color: T.ink }}>{today ? b.time : `${shortDay(b.slot)}, ${b.time}`} · </strong>}
+          {b.slot && <strong className="mgr-jr-ptime" style={{ display: "none", color: T.ink }}>{today ? b.time : `${shortDay(b.slot)}, ${b.time}`} · </strong>}
           {b.rackets > 1 && <strong>{b.rackets} rackets · </strong>}
           {jobLine(b) || b.itemName || SHORT_LABEL[b.service]}
         </span>
@@ -474,14 +474,14 @@ function JobRow({ booking: b, showStatus, picked, busy, onPick, onOpen, onMove }
           {!b.priority && b.pickup && <span style={{ ...meta, fontSize: 11.5, color: T.muted }}><Icon name="bag" size={12} /> Pick-up {shortDay(b.pickup)}</span>}
         </span>
       </span>
-      <span className="ad-jr-extra" style={{ fontSize: 12, color: T.muted, whiteSpace: "nowrap" }}>
+      <span className="mgr-jr-extra" style={{ fontSize: 12, color: T.muted, whiteSpace: "nowrap" }}>
         {b.photos.length > 0 && (
           <span style={meta}>
             <Icon name="camera" size={13} /> {b.photos.length}
           </span>
         )}
       </span>
-      <span className="ad-jr-action" onClick={(e) => e.stopPropagation()}>
+      <span className="mgr-jr-action" onClick={(e) => e.stopPropagation()}>
         {next && (
           <Button size="sm" variant={next === "Collected" ? "secondary" : "primary"} iconRight="arrowRight" disabled={busy} onClick={onMove} title={NEXT_ACTION[next].label} style={{ minWidth: 104 }}>
             {busy ? "Saving…" : NEXT_SHORT[next]}
@@ -515,7 +515,7 @@ function FinishedTable({ bookings, onOpen }) {
         </thead>
         <tbody>
           {[...bookings].sort((a, b) => sortTime(b) - sortTime(a)).map((b) => (
-            <tr key={b.code} className="ad-row" onClick={() => onOpen(b.code)} style={{ cursor: "pointer" }}>
+            <tr key={b.code} className="mgr-row" onClick={() => onOpen(b.code)} style={{ cursor: "pointer" }}>
               <Td>
                 <span style={{ fontWeight: 600, color: T.ink, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 13 }}>{b.code}</span>
                 <div style={{ fontSize: 12, color: SERVICE_COLOR[b.service], fontWeight: 600 }}>{SHORT_LABEL[b.service]}</div>
@@ -663,7 +663,7 @@ function BookingDrawer({ booking: b, store, onClose }) {
           <p style={sectionLabel}>Photos from the customer · tap to open full size</p>
           <div style={{ display: "grid", gridTemplateColumns: b.status === "Awaiting review" ? "repeat(2, 1fr)" : "repeat(auto-fill, 96px)", gap: 8, marginBottom: "1.25rem" }}>
             {b.photos.map((url, i) => (
-              <a key={url} href={url} target="_blank" rel="noreferrer" title="Open full size" className="ad-photo">
+              <a key={url} href={url} target="_blank" rel="noreferrer" title="Open full size" className="mgr-photo">
                 <img
                   src={url}
                   alt={`Photo ${i + 1} of the ${b.itemName}`}
@@ -905,7 +905,7 @@ function QuotePanel({ booking: b, store }) {
                 <p style={{ margin: "4px 0 0", fontSize: 16, fontWeight: 700, color: T.ink }}>Can this be repaired?</p>
                 <p style={{ margin: "2px 0 0", fontSize: 13, color: T.muted }}>Check the photos above, then choose.</p>
               </div>
-              <div className="ad-decide" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <div className="mgr-decide" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                 <DecisionCard tone="success" icon="check" title="Yes, it can be repaired" text="Next: set the price" onClick={() => choose("repair")} />
                 <DecisionCard tone="danger" icon="x" title="No, it can't be repaired" text="Next: tell the customer why" onClick={() => choose("refuse")} />
               </div>
@@ -997,7 +997,7 @@ function DecisionCard({ tone, icon, title, text, onClick }) {
   return (
     <button
       type="button"
-      className="ad-decide-card"
+      className="mgr-decide-card"
       onClick={onClick}
       style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8, padding: "0.95rem", textAlign: "left", borderRadius: 12, border: `1.5px solid ${c.border}`, background: T.surface, cursor: "pointer" }}
     >

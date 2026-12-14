@@ -34,7 +34,7 @@ export function StringsPanel({ store, go }) {
           </Button>
         </div>
       )}
-      <div className="ad-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 16, alignItems: "start" }}>
+      <div className="mgr-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 16, alignItems: "start" }}>
         {GROUPS.map((g) => (
           <StockGroup key={g.title} group={g} products={products.filter((p) => p.category === g.category && (!g.sport || p.sport === g.sport))} />
         ))}

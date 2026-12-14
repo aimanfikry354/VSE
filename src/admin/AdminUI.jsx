@@ -71,7 +71,7 @@ export function StatTile({ label, value, delta, upIsGood = true, sub, icon, tone
         <span style={{ fontSize: 13, color: T.muted, fontWeight: 500 }}>{label}</span>
         {icon && <IconBadge icon={icon} size={30} tone={tone} />}
       </div>
-      <span className="ad-tile-value" style={{ fontSize: 26, fontWeight: 700, color: T.ink, letterSpacing: "-0.01em", whiteSpace: "nowrap" }}>{value}</span>
+      <span className="mgr-tile-value" style={{ fontSize: 26, fontWeight: 700, color: T.ink, letterSpacing: "-0.01em", whiteSpace: "nowrap" }}>{value}</span>
       <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: T.muted, minHeight: 18 }}>
         {hasDelta && (
           <span style={{ display: "inline-flex", alignItems: "center", gap: 2, fontWeight: 600, color: good ? T.success : T.danger }}>
