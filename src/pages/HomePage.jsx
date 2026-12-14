@@ -109,6 +109,15 @@ function HeroSlider({ slides, photo }) {
 
   const go = (n) => setIndex((n + count) % count);
 
+  // Phones: swipe sideways to change slide
+  const [touchX, setTouchX] = useState(null);
+  const swipeEnd = (e) => {
+    if (touchX === null) return;
+    const dx = e.changedTouches[0].clientX - touchX;
+    setTouchX(null);
+    if (Math.abs(dx) > 45) go(dx < 0 ? at + 1 : at - 1);
+  };
+
   return (
     <section
       className="hm-hero"
@@ -118,7 +127,9 @@ function HeroSlider({ slides, photo }) {
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
-      style={{ position: "relative", background: DARK, color: "#fff", overflow: "hidden" }}
+      onTouchStart={(e) => setTouchX(e.touches[0].clientX)}
+      onTouchEnd={swipeEnd}
+      style={{ position: "relative", background: DARK, color: "#fff", overflow: "hidden", touchAction: "pan-y" }}
     >
       {slides.map((s, i) => (
         <Slide key={s.kind + i} slide={s} url={s.product ? photo(s.product) : null} active={i === at} position={`${i + 1} of ${count}`} />
@@ -433,8 +444,12 @@ const HOME_CSS = `
     .hm-slide-text a { min-height: 34px !important; padding: 0 12px !important; font-size: 10px !important; letter-spacing: 0.08em !important; }
     .hm-slide-text span { font-size: 12.5px !important; }
     .hm-hero-controls { bottom: 12px !important; }
-    .hm-hero-controls > div { padding: 0 0.9rem !important; gap: 10px !important; }
-    .hm-hero-arrow { width: 30px !important; height: 30px !important; }
+    /* controls: all on the dark side (the light panel starts at 42 %): small arrows, round dots with a bigger tap area */
+    .hm-hero-controls > div { padding: 0 0.9rem !important; gap: 6px !important; }
+    .hm-hero-controls > div > div { gap: 0 !important; }
+    .hm-hero-arrow { width: 28px !important; height: 28px !important; }
+    .hm-dot { box-sizing: content-box !important; width: 6px !important; height: 6px !important; padding: 11px 3px !important; border-radius: 3px; background-clip: content-box !important; }
+    .hm-dot[aria-current="true"] { width: 18px !important; }
   }
   @media (max-width: 520px) {
     .hm-cats { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
