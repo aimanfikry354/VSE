@@ -56,7 +56,7 @@ export default function NotificationBell({ notifications, onNavigate }) {
       </button>
 
       {open && (
-        <div role="dialog" aria-label="Notifications" className="ui-fade" style={panel}>
+        <div role="dialog" aria-label="Notifications" className="ui-fade ui-notif-panel" style={panel}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 14px", borderBottom: `1px solid ${T.line}` }}>
             <strong style={{ fontSize: 14, color: T.ink }}>Notifications</strong>
             {unread > 0 && (

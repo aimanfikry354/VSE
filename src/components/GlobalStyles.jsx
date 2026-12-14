@@ -85,7 +85,11 @@ const GLOBAL_CSS = `${THEME_CSS}
     .ui-nav-search:focus-within { border-color: ${T.brand}; box-shadow: 0 0 0 3px ${T.brandRing}; }
     .ui-nav-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: ${T.ink}; font: inherit; font-size: 14px; }
     .ui-nav-search input::placeholder { color: ${T.faint}; }
-    .ui-nav-toggle button { width: 38px !important; height: 38px !important; }
+    .ui-nav-toggle button.ui-btn { width: 38px !important; height: 38px !important; }
+    .ui-nav-search-off { display: none !important; } /* the profile page has no search box in the top bar */
+    /* the notification list opens as a sheet under the top bar, full width, instead of hanging off the bell */
+    .ui-notif-panel { position: fixed !important; left: 8px !important; right: 8px !important; top: 58px !important; width: auto !important; max-height: calc(100vh - 58px - 70px - env(safe-area-inset-bottom)); display: flex; flex-direction: column; }
+    .ui-notif-panel > :nth-child(2) { max-height: none !important; flex: 1; min-height: 0; overflow-y: auto; }
     .ui-menu-theme { display: flex; align-items: center; justify-content: space-between; padding: 12px 1.5rem; border-bottom: 1px solid ${T.line}; font-size: 13px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: ${T.ink}; }
     .ui-tabbar { display: grid; }
     .ui-tabbar a { -webkit-tap-highlight-color: transparent; }

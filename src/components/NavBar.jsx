@@ -131,7 +131,7 @@ export default function NavBar() {
           </Link>
 
           {/* Phones only: search box */}
-          <form className="ui-nav-search" onSubmit={submitSearch} role="search">
+          <form className={`ui-nav-search${location.pathname === "/profile" ? " ui-nav-search-off" : ""}`} onSubmit={submitSearch} role="search">
             <Icon name="search" size={17} />
             <input
               type="search"
