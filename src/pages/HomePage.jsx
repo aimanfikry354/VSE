@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { T } from "../theme";
+import { LIGHT, T } from "../theme";
 import Icon from "../components/Icon";
 import { useCatalog } from "../data/CatalogContext";
 import { CATEGORIES } from "../data/catalog";
@@ -14,6 +14,7 @@ import { useCleanPhotos } from "../shop/cleanPhotos";
 
 const SLIDE_MS = 6500;
 const PANEL = T.panel; // light grey-blue panel behind product photos (photos are blended onto it)
+const ON_PANEL = LIGHT.night; // the panel stays light in dark mode, so the words on it are always black
 const DARK = T.night; // hero / band background, a deeper shade of the brand colour
 
 function Shot({ url, className = "hm-tile-img", style }) {
@@ -235,9 +236,9 @@ function BrowseBySport({ products, pics, photo }) {
           <Link key={s.sport} to={`/products?sport=${s.sport}`} className="hm-tile" style={{ position: "relative", display: "block", aspectRatio: "16 / 9", background: PANEL, overflow: "hidden", textDecoration: "none" }}>
             {s.pic && <Shot url={photo(s.pic)} style={{ inset: "6% 4% 6% 40%", width: "56%", height: "88%" }} />}
             <span style={{ position: "absolute", left: 28, bottom: 26 }}>
-              <span style={{ ...eyebrow, display: "block", marginBottom: 6 }}>{s.count} products</span>
-              <span style={{ display: "block", fontSize: "clamp(26px, 3.4vw, 38px)", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.02em", color: T.ink, lineHeight: 1 }}>{s.sport}</span>
-              <span className="hm-more" style={moreLink}>
+              <span style={{ ...eyebrow, color: ON_PANEL, display: "block", marginBottom: 6 }}>{s.count} products</span>
+              <span style={{ display: "block", fontSize: "clamp(26px, 3.4vw, 38px)", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.02em", color: ON_PANEL, lineHeight: 1 }}>{s.sport}</span>
+              <span className="hm-more" style={{ ...moreLink, color: ON_PANEL }}>
                 Shop {s.sport.toLowerCase()} <Icon name="arrowRight" size={15} />
               </span>
             </span>
@@ -321,9 +322,9 @@ function RacketFinder({ product: p, photo }) {
     <section style={{ ...wrap, padding: "4.5rem 1.5rem" }}>
       <div className="hm-finder" style={{ position: "relative", display: "grid", gridTemplateColumns: "minmax(0, 1fr) 260px", alignItems: "center", gap: "2rem", background: PANEL, padding: "2.5rem 2.75rem", overflow: "hidden" }}>
         <div>
-          <p style={{ ...eyebrow, color: T.brand }}>Racket finder</p>
-          <h2 style={{ fontSize: "clamp(24px, 3vw, 34px)", fontWeight: 800, textTransform: "uppercase", lineHeight: 1.1, color: T.ink, margin: "10px 0 12px" }}>Not sure which racket fits you?</h2>
-          <p style={{ fontSize: 15, lineHeight: 1.7, color: T.text, margin: "0 0 1.5rem", maxWidth: 520 }}>
+          <p style={{ ...eyebrow, color: ON_PANEL }}>Racket finder</p>
+          <h2 style={{ fontSize: "clamp(24px, 3vw, 34px)", fontWeight: 800, textTransform: "uppercase", lineHeight: 1.1, color: ON_PANEL, margin: "10px 0 12px" }}>Not sure which racket fits you?</h2>
+          <p style={{ fontSize: 15, lineHeight: 1.7, color: ON_PANEL, margin: "0 0 1.5rem", maxWidth: 520 }}>
             Answer a few quick questions about how you play. We match you with a racket in our shop, with the balance, weight and string tension to look for.
           </p>
           <Link to="/recommendation" className="hm-btn-dark" style={darkButton}>
