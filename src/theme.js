@@ -50,25 +50,26 @@ export const LIGHT = {
 };
 
 export const DARK = {
+  // Three greys: onyx #0F0F0F (page), obsidian #1A1A1A (cards and dark bands), coal #2B2B2B (borders, highlights)
   ink: "#F4F4F5",
   text: "#D4D4D8",
   muted: "#A1A1AA",
   faint: "#71717A",
-  line: "#38383E",
-  lineStrong: "#4C4C54",
-  subtle: "#0F0F10",
-  surface: "#1F1F22",
-  track: "#151517",
+  line: "#2B2B2B",
+  lineStrong: "#3D3D3D",
+  subtle: "#0F0F0F",
+  surface: "#1A1A1A",
+  track: "#0F0F0F",
   brand: "#76767E",
   brandHover: "#85858D",
-  brandSoft: "#2B2B30",
-  brandLine: "#48484F",
+  brandSoft: "#2B2B2B",
+  brandLine: "#3D3D3D",
   brandRing: "rgba(161, 161, 170, 0.3)",
   btn: "#000000",
-  btnHover: "#1F1F1F",
+  btnHover: "#1A1A1A",
   btnLine: "#6E6E76",
-  night: "#000000",
-  nightHover: "#1A1A1A",
+  night: "#1A1A1A",
+  nightHover: "#2B2B2B",
   panel: "#E2E2E4", // stays light: product photos are blended onto it
   success: "#4ADE80",
   successSoft: "#14321F",
@@ -88,7 +89,7 @@ export const DARK = {
   infoLine: "#1E3A5F",
   chart: "#5AA9D6",
   chartHover: "#7BBBE0",
-  chartTrack: "#2A2A2E",
+  chartTrack: "#2B2B2B",
 };
 
 export const palette = (mode) => (mode === "dark" ? DARK : LIGHT);
