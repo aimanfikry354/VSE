@@ -143,6 +143,11 @@ There are 26 tables in five groups:
 
 Every push or merged PR to `main` runs `.github/workflows/deploy.yml`: it lints and builds, then SSHes into the server, runs `git reset --hard origin/main` and `docker compose up -d --build --wait` (website + API in one container, MySQL in another; Caddy serves it). It needs the repository secrets `SSH_PRIVATE_KEY`, `SSH_HOST`, `SSH_USER` (optional `SSH_PORT`) and `APP_DIR` (`/srv/apps/aiman`). `server/.env` and the Docker volumes stay on the server. New files in `database/migrations/` are applied by hand.
 
+On the server:
+- After editing `server/.env` (Stripe keys, `APP_URL`, `TOKEN_SECRET`…) recreate the app so it reads it: `cd /srv/apps/aiman && docker compose --env-file server/.env up -d --force-recreate app` (a plain restart keeps the old values).
+- Uploaded photos live in the `vse-uploads` volume, not in git. To copy photos from another machine: upload `uploads.tar.gz`, then `docker cp` the unpacked `uploads/` folder into the container (`docker cp uploads/. vse-app:/app/server/uploads/`) and run `docker exec -u root vse-app chown -R node:node /app/server/uploads`.
+- Check the site from the server itself: `curl -I http://127.0.0.1:8101/admin` should answer 200 `text/html`, and `curl http://127.0.0.1:8101/api/payments/config` should say `"enabled":true`.
+
 ## Security notes
 
 - Passwords are hashed with scrypt and never stored in plain text.

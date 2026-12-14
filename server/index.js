@@ -57,6 +57,7 @@ const distDir = fileURLToPath(new URL("../dist/", import.meta.url));
 if (existsSync(`${distDir}index.html`)) {
   app.use(express.static(distDir, {
     index: false,
+    redirect: false, // dist/products/ (the shop photos) must not turn the page /products into a redirect to /products/
     setHeaders: (res, file) => res.setHeader("Cache-Control", file.includes("/assets/") ? "public, max-age=31536000, immutable" : "no-cache"),
   }));
   // Any other page address belongs to the React router; missing /uploads files stay 404
