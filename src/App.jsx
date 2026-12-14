@@ -1,6 +1,7 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import NavBar from "./components/NavBar";
 import MobileTabBar from "./components/MobileTabBar";
+import ErrorBoundary from "./components/ErrorBoundary";
 import Footer from "./components/Footer";
 import GlobalStyles from "./components/GlobalStyles";
 import HomePage from "./pages/HomePage";
@@ -28,6 +29,12 @@ function NavTrail() {
   return null;
 }
 
+// A page that crashes shows its error (and a Reload button) instead of a blank screen; moving to another page resets it
+function PageBoundary({ children }) {
+  const { pathname } = useLocation();
+  return <ErrorBoundary resetKey={pathname}>{children}</ErrorBoundary>;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -50,6 +57,7 @@ export default function App() {
               <NavBar />
               <OfflineBanner />
               <main style={{ flex: 1 }}>
+                <PageBoundary>
                 <Routes>
                   <Route path="/" element={<HomePage />} />
                   <Route path="/products" element={<ProductsPage />} />
@@ -63,6 +71,7 @@ export default function App() {
                   <Route path="/profile" element={<ProfilePage />} />
                   <Route path="/admin" element={<AdminPage />} />
                 </Routes>
+                </PageBoundary>
               </main>
               <Footer />
               <MobileTabBar />
