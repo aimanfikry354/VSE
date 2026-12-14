@@ -183,8 +183,8 @@ export function ProductCard({ product, onQuickView }) {
         )}
       </Link>
 
-      <div style={{ padding: "0.9rem 1rem 1rem", display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
-        <p style={{ ...eyebrowStyle, fontSize: 11 }}>
+      <div className="shop-body" style={{ padding: "0.9rem 1rem 1rem", display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
+        <p className="shop-eyebrow" style={{ ...eyebrowStyle, fontSize: 11 }}>
           {brandName(product.brand)} · {categoryName(product.category, true)}
         </p>
         <Link to={link} className="shop-name" style={{ fontSize: 15, fontWeight: 600, color: T.ink, textDecoration: "none", lineHeight: 1.35 }}>
@@ -199,7 +199,7 @@ export function ProductCard({ product, onQuickView }) {
           )}
         </div>
 
-        <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+        <div className="shop-actions" style={{ display: "flex", gap: 8, marginTop: 10 }}>
           {onQuickView && (
             <Button variant="secondary" onClick={onQuickView} aria-label={`Quick view ${product.name}`} title="Quick view" style={{ padding: "11px 13px" }}>
               <Icon name="search" size={17} />

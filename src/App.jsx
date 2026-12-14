@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import NavBar from "./components/NavBar";
+import MobileTabBar from "./components/MobileTabBar";
 import Footer from "./components/Footer";
 import GlobalStyles from "./components/GlobalStyles";
 import HomePage from "./pages/HomePage";
@@ -64,6 +65,7 @@ export default function App() {
                 </Routes>
               </main>
               <Footer />
+              <MobileTabBar />
             </ShopForAccount>
           </CatalogProvider>
         </AuthProvider>

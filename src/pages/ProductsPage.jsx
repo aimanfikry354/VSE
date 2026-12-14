@@ -114,17 +114,19 @@ export default function ProductsPage() {
   ].filter(Boolean);
 
   return (
-    <div style={{ maxWidth: 1200, margin: "0 auto", padding: "2rem 1.5rem 3rem" }}>
+    <div className="pr-page" style={{ maxWidth: 1200, margin: "0 auto", padding: "2rem 1.5rem 3rem" }}>
+      <div className="pr-head">
       <PageHeader
         eyebrow="Shop"
         title="Badminton & tennis equipment"
         subtitle={PRODUCTS.length ? `${PRODUCTS.length} product${PRODUCTS.length === 1 ? "" : "s"} — rackets, strings, shoes, bags and more.` : "Rackets, strings, shoes, bags and more."}
       />
+      </div>
 
       {/* ── Toolbar: search + sort, then the filters as dropdown buttons ── */}
       <div style={{ ...cardStyle, padding: "0.85rem 1rem", marginBottom: "1rem" }}>
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <div style={{ position: "relative", flex: "1 1 240px" }}>
+          <div className="pr-search" style={{ position: "relative", flex: "1 1 240px" }}>
             <Field
               icon="search"
               type="search"
@@ -153,7 +155,7 @@ export default function ProductsPage() {
         </div>
 
         <div className="pr-filterbar" role="group" aria-label="Filters" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 12, paddingTop: 12, borderTop: `1px solid ${T.line}` }}>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 600, color: T.muted, marginRight: 2 }}>
+          <span className="pr-filterlabel" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 600, color: T.muted, marginRight: 2 }}>
             <Icon name="filter" size={15} /> Filters
           </span>
 
@@ -285,7 +287,7 @@ export default function ProductsPage() {
               />
             </div>
           ) : (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "1.25rem" }}>
+            <div className="pr-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "1.25rem" }}>
               {results.map((p) => (
                 <ProductCard key={p.sku} product={p} onQuickView={() => setQuickView(p)} />
               ))}

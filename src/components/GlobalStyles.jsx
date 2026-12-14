@@ -72,6 +72,36 @@ const GLOBAL_CSS = `${THEME_CSS}
     .ui-topstrip-place, .ui-topstrip-link { display: none !important; }
   }
 
+  /* Phones: a shopping-app layout. Bottom tab bar (MobileTabBar), a search box in the top bar, and a compact
+     two-column product grid where tapping a card opens the product. */
+  .ui-nav-search { display: none; }
+  .ui-menu-theme { display: none; }
+  .ui-tabbar { display: none; }
+  @media (max-width: 640px) {
+    .ui-topstrip { display: none !important; }
+    .ui-topbar-row { height: 54px !important; gap: 8px !important; padding: 0 0.7rem !important; }
+    .ui-logo-name, .ui-nav-theme { display: none !important; }
+    .ui-nav-search { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border-radius: 6px; background: ${T.subtle}; border: 1px solid ${T.line}; color: ${T.muted}; }
+    .ui-nav-search:focus-within { border-color: ${T.brand}; box-shadow: 0 0 0 3px ${T.brandRing}; }
+    .ui-nav-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: ${T.ink}; font: inherit; font-size: 14px; }
+    .ui-nav-search input::placeholder { color: ${T.faint}; }
+    .ui-nav-toggle button { width: 38px !important; height: 38px !important; }
+    .ui-menu-theme { display: flex; align-items: center; justify-content: space-between; padding: 12px 1.5rem; border-bottom: 1px solid ${T.line}; font-size: 13px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: ${T.ink}; }
+    .ui-tabbar { display: grid; }
+    .ui-tabbar a { -webkit-tap-highlight-color: transparent; }
+
+    .shop-card { border-radius: 6px !important; }
+    .shop-body { padding: 8px 9px 10px !important; gap: 2px !important; }
+    .shop-eyebrow, .shop-actions { display: none !important; }
+    .shop-name { font-size: 13px !important; line-height: 1.3 !important; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.6em; }
+    .pr-page { padding: 0.6rem 0.6rem 2rem !important; }
+    /* the top bar has the search box, so the shop page starts with the filters and the products */
+    .pr-head, .pr-search, .pr-filterlabel { display: none !important; }
+    .pr-filterbar { gap: 6px !important; margin-top: 8px !important; padding-top: 8px !important; }
+    .pr-dropdown { padding: 4px 9px !important; font-size: 12.5px !important; }
+    .pr-grid, .hm-products { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
+  }
+
   /* Stepper: keep only the active label on phones */
   @media (max-width: 640px) {
     .ui-step-label { display: none; }

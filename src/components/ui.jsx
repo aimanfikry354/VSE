@@ -385,7 +385,7 @@ export function Logo({ light, showName = true }) {
         VSE
       </span>
       {showName && (
-        <span style={{ fontWeight: 700, fontSize: 16, color: light ? "#fff" : T.ink, letterSpacing: "-0.01em" }}>
+        <span className="ui-logo-name" style={{ fontWeight: 700, fontSize: 16, color: light ? "#fff" : T.ink, letterSpacing: "-0.01em" }}>
           VSE Sport Centre
         </span>
       )}

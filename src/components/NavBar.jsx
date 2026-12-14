@@ -50,6 +50,15 @@ export default function NavBar() {
     navigate("/");
   }
 
+  // Phones: a search box in the top bar (like a shopping app) → the shop with that search
+  const [q, setQ] = useState("");
+  function submitSearch(e) {
+    e.preventDefault();
+    const v = q.trim();
+    setMenuOpen(false);
+    navigate(v ? `/products?search=${encodeURIComponent(v)}` : "/products");
+  }
+
   function closeMenu() {
     setMenuOpen(false);
   }
@@ -116,10 +125,23 @@ export default function NavBar() {
       </div>
 
       <nav className="ui-topbar" style={{ position: "sticky", top: 0, zIndex: 100, background: T.surface, borderBottom: `1px solid ${T.line}` }}>
-        <div style={{ ...wrap, height: 68, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}>
+        <div className="ui-topbar-row" style={{ ...wrap, height: 68, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}>
           <Link to="/" onClick={closeMenu} style={{ textDecoration: "none" }} aria-label="VSE Sport Centre home">
             <Logo />
           </Link>
+
+          {/* Phones only: search box */}
+          <form className="ui-nav-search" onSubmit={submitSearch} role="search">
+            <Icon name="search" size={17} />
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search rackets, strings, shoes…"
+              aria-label="Search the shop"
+              enterKeyHint="search"
+            />
+          </form>
 
           {/* Desktop links */}
           <div className="ui-nav-links" style={{ display: "flex", gap: 6, alignItems: "stretch", alignSelf: "stretch" }}>
@@ -161,7 +183,9 @@ export default function NavBar() {
 
           {/* Mobile: bell, cart + menu toggle */}
           <div className="ui-nav-toggle" style={{ gap: 4, alignItems: "center" }}>
-            <ThemeToggle />
+            <span className="ui-nav-theme" style={{ display: "inline-flex" }}>
+              <ThemeToggle />
+            </span>
             {bell}
             {!staff && cartButton}
             <button
@@ -184,6 +208,10 @@ export default function NavBar() {
               {NAV_ITEMS.map((item) => (
                 <NavLink key={item.path} item={item} active={isActive(location.pathname, item.path)} onClick={closeMenu} block />
               ))}
+            </div>
+            <div className="ui-menu-theme">
+              <span>Appearance</span>
+              <ThemeToggle />
             </div>
             <div style={{ ...wrap, display: "flex", gap: 10, padding: "1rem 1.5rem 1.25rem", flexWrap: "wrap" }}>
               {user ? (
