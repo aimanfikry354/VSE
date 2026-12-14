@@ -5,7 +5,7 @@ import { useState } from "react";
 import { T, eyebrowStyle } from "../theme";
 import { downloadTicket, ticketDropOff, ticketNote, ticketPickup, ticketRows } from "../bookingTicket";
 import Icon from "./Icon";
-import { Button, Callout, Modal } from "./ui";
+import { Button, Callout, LogoMark, Modal } from "./ui";
 
 const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
 
@@ -16,9 +16,7 @@ export function BookingTicket({ booking: b }) {
     <div className="bt-ticket" style={{ background: T.surface, border: `1px solid ${T.line}`, borderRadius: 18, overflow: "hidden" }}>
       {/* Header */}
       <div style={{ background: T.brand, color: "#fff", padding: "14px 18px", display: "flex", alignItems: "center", gap: 12 }}>
-        <span style={{ width: 40, height: 40, borderRadius: 11, background: "rgba(255,255,255,0.14)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 13 }}>
-          VSE
-        </span>
+        <LogoMark height={40} color="#fff" />
         <div style={{ flex: 1, minWidth: 0 }}>
           <p style={{ margin: 0, fontWeight: 700, fontSize: 16 }}>VSE Sport Centre</p>
           <p style={{ margin: "1px 0 0", fontSize: 12, opacity: 0.75 }}>Service booking ticket · Parit Raja</p>

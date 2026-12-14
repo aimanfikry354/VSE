@@ -363,27 +363,22 @@ export function Stepper({ steps, current }) {
 // Display
 // ---------------------------------------------------------------------------
 
+// The shop's logo (public/logo.png, black on transparent) painted in any colour, so it works on light and dark
+export function LogoMark({ height = 40, color = T.ink }) {
+  const mask = "url(/logo.png) center / contain no-repeat";
+  return (
+    <span
+      role="img"
+      aria-label="VSE"
+      style={{ display: "block", height, width: Math.round((height * 294) / 256), flexShrink: 0, background: color, mask, WebkitMask: mask }}
+    />
+  );
+}
+
 export function Logo({ light, showName = true }) {
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
-      <span
-        style={{
-          width: 36,
-          height: 36,
-          borderRadius: 10,
-          background: light ? "rgba(255, 255, 255, 0.14)" : T.brand,
-          color: "#fff",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          fontSize: 12,
-          fontWeight: 800,
-          letterSpacing: "0.04em",
-          flexShrink: 0,
-        }}
-      >
-        VSE
-      </span>
+      <LogoMark height={42} color={light ? "#fff" : T.ink} />
       {showName && (
         <span className="ui-logo-name" style={{ fontWeight: 700, fontSize: 16, color: light ? "#fff" : T.ink, letterSpacing: "-0.01em" }}>
           VSE Sport Centre

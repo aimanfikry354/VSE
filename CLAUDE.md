@@ -195,6 +195,7 @@ There is no test framework configured.
   - `cardStyle`, `eyebrowStyle`, `primaryButton()` and `secondaryButton`.
   - `T.night` / `T.nightHover` (dark panels: homepage hero and bands, info strip, footer, sign-in panel) and `T.panel` (the light panel product photos are blended onto). `src/shop/cleanPhotos.js` (`isCleanPhoto()`, `firstCleanPhoto()`, `useCleanPhotos()`) picks photos with a plain white background for those panels.
   - Use these tokens instead of new hex values.
+- **Logo:** `public/logo.png` (black on transparent, 294×256) is painted through a CSS mask by `<LogoMark height color />` in `ui.jsx` (so it turns white on dark bands and in dark mode); `<Logo />` adds the shop name. `bookingTicket.js` draws it white on the ticket header, and `public/favicon.png` (on a white square) is the tab icon.
 - **Icons:** `src/components/Icon.jsx` is an SVG icon component. Add new icons to `ICON_PATHS`; don't use emoji.
 - **Shared UI kit:** `src/components/ui.jsx` provides `Button` (renders a router `Link` when given `to`), `Stepper`, `Field`, `Select` (dropdown, `options: [{ value, label, disabled }]`), `Chip`, `Tabs`, `Logo`, `PageHeader`, `Card`, `IconBadge`, `Badge`, `Callout`, `EmptyState`, `Modal`, `Drawer` and `Lightbox` (full-screen photo viewer). Build pages from these rather than re-styling primitives.
 - All pages use the new theme. The old `COLORS` tokens in `src/constants.js` are unused legacy.

@@ -78,7 +78,7 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-export function drawTicket(b) {
+export function drawTicket(b, logo) {
   const rows = ticketRows(b);
   const headerH = 120;
   const codeH = 150;
@@ -103,14 +103,20 @@ export function drawTicket(b) {
   // Header band
   ctx.fillStyle = T.brand;
   ctx.fillRect(0, 0, W, headerH);
-  roundRect(ctx, PAD, 32, 56, 56, 14);
-  ctx.fillStyle = "rgba(255,255,255,0.14)";
-  ctx.fill();
+  if (logo) {
+    // the logo is black on transparent: repaint it white for the coloured band
+    const white = document.createElement("canvas");
+    white.width = logo.width;
+    white.height = logo.height;
+    const w = white.getContext("2d");
+    w.drawImage(logo, 0, 0);
+    w.globalCompositeOperation = "source-in";
+    w.fillStyle = "#fff";
+    w.fillRect(0, 0, white.width, white.height);
+    ctx.drawImage(white, PAD, 34, (52 * logo.width) / logo.height, 52);
+  }
   ctx.fillStyle = "#fff";
-  ctx.font = `800 19px ${FONT}`;
-  ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("VSE", PAD + 28, 61);
   ctx.textAlign = "left";
   ctx.font = `700 24px ${FONT}`;
   ctx.fillText("VSE Sport Centre", PAD + 76, 50);
@@ -243,9 +249,16 @@ export function drawTicket(b) {
 }
 
 // Saves the ticket as "VSE-ABC123-ticket.png" in the device's downloads
-export function downloadTicket(b) {
+export async function downloadTicket(b) {
+  // without the picture the ticket is still drawn, just without the logo
+  const logo = await new Promise((done) => {
+    const img = new Image();
+    img.onload = () => done(img);
+    img.onerror = () => done(null);
+    img.src = "/logo.png";
+  });
   return new Promise((resolve, reject) => {
-    drawTicket(b).toBlob((blob) => {
+    drawTicket(b, logo).toBlob((blob) => {
       if (!blob) return reject(new Error("Couldn't create the ticket image."));
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
