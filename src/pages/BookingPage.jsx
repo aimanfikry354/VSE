@@ -802,7 +802,7 @@ export default function BookingPage() {
                 </Callout>
               </div>
             )}
-            <button className="bk-btn-primary" onClick={submit} disabled={!canSubmit || submitting} style={{ ...primaryButton(!canSubmit || submitting), marginTop: "1.25rem" }}>
+            <button className="bk-btn-primary bk-card-cta" onClick={submit} disabled={!canSubmit || submitting} style={{ ...primaryButton(!canSubmit || submitting), marginTop: "1.25rem" }}>
               {ctaLabel}
               <Icon name="arrowRight" size={18} />
             </button>
@@ -1993,7 +1993,8 @@ const BOOKING_CSS = `
     .bk-racket-names { grid-template-columns: 1fr !important; }
   }
 
-  .bk-fade { animation: bk-fade 0.3s ease both; }
+  /* "backwards", not "both": a finished animation that keeps a transform would make the fixed mobile bar scroll with the page */
+  .bk-fade { animation: bk-fade 0.3s ease backwards; }
   .bk-pop { animation: bk-pop 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25) both; }
   @keyframes bk-fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   @keyframes bk-pop { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: scale(1); } }
@@ -2010,8 +2011,13 @@ const BOOKING_CSS = `
   @media (max-width: 768px) {
     .bk-mobile-bar { display: flex !important; }
     .bk-root[data-stage="form"] { padding-bottom: 112px !important; }
+    /* the sticky bar below has the button on phones, so the summary card doesn't repeat it */
+    .bk-card-cta { display: none !important; }
   }
   @media (max-width: 640px) {
     .bk-paths { grid-template-columns: 1fr !important; }
+    /* sit above the bottom tab bar (MobileTabBar) */
+    .bk-mobile-bar { bottom: calc(54px + env(safe-area-inset-bottom)) !important; }
+    .bk-root[data-stage="form"] { padding-bottom: 170px !important; }
   }
 `;
