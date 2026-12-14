@@ -250,6 +250,22 @@ export default function BookingPage() {
   const scheduleOk = scheduleReady(schedule);
   const paymentsOff = !isRepair && paymentsEnabled === false;
   const canSubmit = isRepair ? detailsOk : detailsOk && scheduleOk && !paymentsOff;
+  // What is still missing, in words: the phone bar shows it while the button is greyed out
+  const blocker = canSubmit
+    ? ""
+    : isRepair
+      ? !repairIssue
+        ? "Choose what needs repair"
+        : photos.length === 0
+          ? "Add at least 1 photo"
+          : "Choose the string / grip colour"
+      : !allStringsOk
+        ? rackets > 1 ? "Choose a string for each racket" : "Choose a string"
+        : !sets.every((s) => s.tension)
+          ? rackets > 1 ? "Choose a tension for each racket" : "Choose a tension"
+          : !scheduleOk
+            ? "Pick a drop-off day and time"
+            : "Online payment isn't set up yet";
 
   // Rows that describe the job (used in the summary and the ticket)
   function detailRows() {
@@ -840,7 +856,7 @@ export default function BookingPage() {
           }}
         >
           <div style={{ flex: 1, minWidth: 0 }}>
-            <p style={{ margin: 0, fontSize: 12, color: T.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{service.label}</p>
+            <p style={{ margin: 0, fontSize: 12, fontWeight: blocker ? 600 : 400, color: blocker ? T.warningText : T.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{blocker || service.label}</p>
             <p style={{ margin: 0, fontSize: 18, fontWeight: 700, color: T.ink }}>{amountValue}</p>
           </div>
           <button className="bk-btn-primary" onClick={submit} disabled={!canSubmit || submitting} style={{ ...primaryButton(!canSubmit || submitting), width: "auto", padding: "12px 20px" }}>
