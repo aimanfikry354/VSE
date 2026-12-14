@@ -171,7 +171,7 @@ function Slide({ slide, url, active, position }) {
       </div>
       <div className="hm-slide-inner" style={{ ...wrap, position: "relative", minHeight: "clamp(440px, 46vw, 560px)", display: "flex", alignItems: "center", padding: "3.5rem 1.5rem 4.5rem" }}>
         <div className="hm-slide-text" style={{ maxWidth: 480 }}>
-          <p style={{ ...eyebrow, color: "rgba(255,255,255,0.7)" }}>{shop ? "VSE Sport Centre · Parit Raja" : `${p.badge === "bestseller" ? "Best seller" : "New"} ${p.sport}`}</p>
+          <p className="hm-slide-eyebrow" style={{ ...eyebrow, color: "rgba(255,255,255,0.7)" }}>{shop ? "VSE Sport Centre · Parit Raja" : `${p.badge === "bestseller" ? "Best seller" : "New"} ${p.sport}`}</p>
           {shop ? (
             <h1 style={heroTitle}>
               Gear up.
@@ -183,7 +183,7 @@ function Slide({ slide, url, active, position }) {
           ) : (
             <h2 style={heroTitle}>{p.name}</h2>
           )}
-          <p style={{ fontSize: 16, lineHeight: 1.65, color: "rgba(255,255,255,0.78)", margin: "0 0 2rem" }}>
+          <p className="hm-slide-desc" style={{ fontSize: 16, lineHeight: 1.65, color: "rgba(255,255,255,0.78)", margin: "0 0 2rem" }}>
             {shop ? "Badminton and tennis rackets, strings and accessories, plus same-day racket stringing in Parit Raja. Shop online or book your stringing slot." : firstSentence(p.description)}
           </p>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
@@ -419,6 +419,22 @@ const HOME_CSS = `
     .hm-sports { grid-template-columns: 1fr !important; }
     .hm-finder { grid-template-columns: 1fr !important; padding: 2rem 1.5rem !important; }
     .hm-finder-img { height: 160px !important; }
+  }
+  /* Phones: the same side-by-side hero as the laptop (words on the dark left, the racket on the light angled panel
+     at right), just smaller, and the picture takes the larger share */
+  @media (max-width: 640px) {
+    .hm-slide-panel { position: absolute !important; top: 0 !important; bottom: 0 !important; right: 0 !important; width: 58% !important; height: auto !important; clip-path: polygon(16% 0, 100% 0, 100% 100%, 0 100%) !important; }
+    .hm-slide-img { inset: 8% 0 14% 4% !important; width: 98% !important; height: 78% !important; }
+    .hm-slide-inner { min-height: 300px !important; padding: 1.3rem 0.9rem 3.4rem !important; }
+    .hm-slide-text { max-width: 44% !important; }
+    .hm-slide-eyebrow { font-size: 9px !important; letter-spacing: 0.1em !important; }
+    .hm-slide-text h1, .hm-slide-text h2 { font-size: 19px !important; line-height: 1.08 !important; margin: 8px 0 8px !important; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+    .hm-slide-desc { font-size: 11.5px !important; line-height: 1.4 !important; margin: 0 0 12px !important; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    .hm-slide-text a { min-height: 34px !important; padding: 0 12px !important; font-size: 10px !important; letter-spacing: 0.08em !important; }
+    .hm-slide-text span { font-size: 12.5px !important; }
+    .hm-hero-controls { bottom: 12px !important; }
+    .hm-hero-controls > div { padding: 0 0.9rem !important; gap: 10px !important; }
+    .hm-hero-arrow { width: 30px !important; height: 30px !important; }
   }
   @media (max-width: 520px) {
     .hm-cats { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
