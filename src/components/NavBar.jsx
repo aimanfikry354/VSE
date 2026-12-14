@@ -50,7 +50,9 @@ export default function NavBar() {
     navigate("/");
   }
 
-  // Phones: a search box in the top bar (like a shopping app) → the shop with that search
+  // Phones: a search box in the top bar (like a shopping app) → the shop with that search. Only on the shop pages;
+  // everywhere else the bar shows the logo with its name instead.
+  const showSearch = location.pathname === "/products" || location.pathname.startsWith("/products/");
   const [q, setQ] = useState("");
   function submitSearch(e) {
     e.preventDefault();
@@ -124,14 +126,14 @@ export default function NavBar() {
         </div>
       </div>
 
-      <nav className="ui-topbar" style={{ position: "sticky", top: 0, zIndex: 100, background: T.surface, borderBottom: `1px solid ${T.line}` }}>
+      <nav className={`ui-topbar${showSearch ? "" : " ui-topbar-nosearch"}`} style={{ position: "sticky", top: 0, zIndex: 100, background: T.surface, borderBottom: `1px solid ${T.line}` }}>
         <div className="ui-topbar-row" style={{ ...wrap, height: 68, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}>
           <Link to="/" onClick={closeMenu} style={{ textDecoration: "none" }} aria-label="VSE Sport Centre home">
             <Logo />
           </Link>
 
           {/* Phones only: search box */}
-          <form className={`ui-nav-search${location.pathname === "/profile" ? " ui-nav-search-off" : ""}`} onSubmit={submitSearch} role="search">
+          <form className={`ui-nav-search${showSearch ? "" : " ui-nav-search-off"}`} onSubmit={submitSearch} role="search">
             <Icon name="search" size={17} />
             <input
               type="search"

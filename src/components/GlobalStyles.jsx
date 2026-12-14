@@ -86,7 +86,8 @@ const GLOBAL_CSS = `${THEME_CSS}
     .ui-nav-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: ${T.ink}; font: inherit; font-size: 14px; }
     .ui-nav-search input::placeholder { color: ${T.faint}; }
     .ui-nav-toggle button.ui-btn { width: 38px !important; height: 38px !important; }
-    .ui-nav-search-off { display: none !important; } /* the profile page has no search box in the top bar */
+    .ui-nav-search-off { display: none !important; } /* only the shop pages have the search box in the top bar */
+    .ui-topbar-nosearch .ui-logo-name { display: inline !important; font-size: 15px !important; }
     /* the notification list opens as a sheet under the top bar, full width, instead of hanging off the bell */
     .ui-notif-panel { position: fixed !important; left: 8px !important; right: 8px !important; top: 58px !important; width: auto !important; max-height: calc(100vh - 58px - 70px - env(safe-area-inset-bottom)); display: flex; flex-direction: column; }
     .ui-notif-panel > :nth-child(2) { max-height: none !important; flex: 1; min-height: 0; overflow-y: auto; }
