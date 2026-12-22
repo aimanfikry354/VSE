@@ -36,7 +36,13 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -p "${SSH_PORT:-22}" -H "$SSH_HOST" >> ~/.ssh/known_hosts
+          # the server's SSH sometimes does not answer within ssh-keyscan's default 5 s: wait longer, try up to 5 times
+          for try in 1 2 3 4 5; do
+            ssh-keyscan -T 15 -p "${SSH_PORT:-22}" -H "$SSH_HOST" >> ~/.ssh/known_hosts && [ -s ~/.ssh/known_hosts ] && exit 0
+            echo "SSH on the server did not answer (try $try of 5)"
+            sleep 20
+          done
+          exit 1
 
       - name: Deploy on the server
         env:
