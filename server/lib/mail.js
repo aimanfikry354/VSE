@@ -44,7 +44,35 @@ export function sendMail({ to, subject, heading, lines, action, footer }) {
     <p style="margin:16px 0 0;font-size:12px;color:#6b7280">${escapeHtml(footer || "VSE Sport Centre · Parit Raja · Mon – Sat, 11 AM – 7 PM")}</p>
   </div>
 </div>`;
+  deliver({ to, subject, text, html });
+}
+
+function deliver({ to, subject, text, html }) {
   getTransporter()
     .sendMail({ from: process.env.MAIL_FROM || process.env.SMTP_USER, to, subject, text, html })
     .catch((err) => console.warn(`✗ Email to ${to} failed: ${err.message}`));
+}
+
+// "Confirm your identity" email: the 6-digit code in one box per digit (tables, so every mail app draws it the same).
+// `reason` says what the code is for; `minutes` is how long it works.
+export function codeMailHtml({ name, code, reason, minutes }) {
+  const box = (d) =>
+    `<td style="width:40px;height:52px;background:#ffffff;border-radius:6px;text-align:center;vertical-align:middle;font:600 26px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#111827">${escapeHtml(d)}</td>`;
+  const gap = '<td style="width:8px"></td>';
+  return `<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:8px;color:#1f2937">
+  <h1 style="margin:16px 0 18px;font-size:26px;font-weight:500;color:#111827">Confirm your identity</h1>
+  <div style="background:#eef1f6;border-radius:16px;padding:22px 24px">
+    <p style="margin:0 0 14px;font-size:15px;color:#374151">Code Requested</p>
+    <table role="presentation" cellspacing="0" cellpadding="0" style="border-collapse:separate"><tr>${[...code].map(box).join(gap)}</tr></table>
+  </div>
+  <p style="margin:18px 4px 6px;line-height:1.6">Hi ${escapeHtml(name)}, ${escapeHtml(reason)}</p>
+  <p style="margin:0 4px 6px;line-height:1.6;font-size:14px;color:#4b5563">The code works once, for ${minutes} minutes. If this wasn't you, ignore this email and nothing changes.</p>
+  <p style="margin:18px 4px 0;font-size:12px;color:#6b7280">VSE Sport Centre · Parit Raja · Mon – Sat, 11 AM – 7 PM</p>
+</div>`;
+}
+
+export function sendCodeMail({ to, name, code, reason, minutes }) {
+  if (!mailConfigured() || !to) return;
+  const text = ["Confirm your identity", "", `Code requested: ${code}`, "", `Hi ${name}, ${reason}`, `The code works once, for ${minutes} minutes. If this wasn't you, ignore this email.`, "", "VSE Sport Centre · Parit Raja"].join("\n");
+  deliver({ to, subject: `${code} is your verification code · VSE Sport Centre`, text, html: codeMailHtml({ name, code, reason, minutes }) });
 }

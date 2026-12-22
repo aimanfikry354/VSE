@@ -26,7 +26,7 @@ import { Router } from "express";
 import multer from "multer";
 import { logActivity, pool, withTransaction } from "../db.js";
 import { HttpError, email, newPassword, requireAuth, route, text } from "../lib/http.js";
-import { mailConfigured, sendMail } from "../lib/mail.js";
+import { mailConfigured, sendCodeMail, sendMail } from "../lib/mail.js";
 import { hashPassword, openPassword, sealPassword, verifyPassword } from "../lib/password.js";
 import { createToken } from "../lib/token.js";
 import { googleAccount, googleClientId, verifyGoogleToken } from "../lib/google.js";
@@ -359,15 +359,7 @@ router.post(
       codeHash(user.id, code),
       CODE_MINUTES,
     ]);
-    sendMail({
-      to: user.email,
-      subject: `${code} is your verification code · VSE Sport Centre`,
-      heading: `Hi ${user.name.split(" ")[0]}, here is your code`,
-      lines: [
-        `Your code to change the password of your VSE Sport Centre account is: ${code}`,
-        `It works once, for ${CODE_MINUTES} minutes. If you didn't ask to change your password, ignore this email and consider changing it: someone may know your current one.`,
-      ],
-    });
+    sendCodeMail({ to: user.email, name: user.name.split(" ")[0], code, minutes: CODE_MINUTES, reason: "use this code to change the password of your VSE Sport Centre account." });
     if (!mailConfigured() && process.env.NODE_ENV !== "production") {
       console.log(`ℹ  Email isn't set up (SMTP_* in server/.env), so here is the password code for ${user.email}, valid ${CODE_MINUTES} min: ${code}`);
     }
@@ -477,15 +469,7 @@ router.post(
       emailCodeHash(user.id, next, code),
       CODE_MINUTES,
     ]);
-    sendMail({
-      to: user.email,
-      subject: `${code} is your verification code · VSE Sport Centre`,
-      heading: `Hi ${user.name.split(" ")[0]}, here is your code`,
-      lines: [
-        `Someone asked to change the email of your VSE Sport Centre account to ${next}. To allow it, enter this code: ${code}`,
-        `It works once, for ${CODE_MINUTES} minutes. If you didn't ask for this, ignore this email: your email stays the same.`,
-      ],
-    });
+    sendCodeMail({ to: user.email, name: user.name.split(" ")[0], code, minutes: CODE_MINUTES, reason: `someone asked to change the email of your VSE Sport Centre account to ${next}. Use this code to allow it.` });
     if (!mailConfigured() && process.env.NODE_ENV !== "production") {
       console.log(`ℹ  Email isn't set up (SMTP_* in server/.env), so here is the email-change code for ${user.email}, valid ${CODE_MINUTES} min: ${code}`);
     }
