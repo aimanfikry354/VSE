@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route, useLocation } from "react-router-dom";
 import NavBar from "./components/NavBar";
 import MobileTabBar from "./components/MobileTabBar";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -9,7 +9,6 @@ import ProductsPage from "./pages/ProductsPage";
 import BookingPage from "./pages/BookingPage";
 import RecommendationPage from "./pages/RecommendationPage";
 import AccountPage from "./pages/AccountPage";
-import ResetPasswordPage from "./pages/ResetPasswordPage";
 import PaymentCompletePage from "./pages/PaymentCompletePage";
 import CheckoutPage from "./pages/CheckoutPage";
 import ProfilePage from "./pages/ProfilePage";
@@ -65,7 +64,7 @@ export default function App() {
                   <Route path="/booking" element={<BookingPage />} />
                   <Route path="/recommendation" element={<RecommendationPage />} />
                   <Route path="/account" element={<AccountPage />} />
-                  <Route path="/reset-password" element={<ResetPasswordPage />} />
+                  <Route path="/reset-password" element={<Navigate to="/account?mode=forgot" replace />} />
                   <Route path="/checkout" element={<CheckoutPage />} />
                   <Route path="/payment-complete" element={<PaymentCompletePage />} />
                   <Route path="/profile" element={<ProfilePage />} />

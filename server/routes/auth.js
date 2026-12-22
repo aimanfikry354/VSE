@@ -151,17 +151,16 @@ router.post(
 );
 
 // ---------------------------------------------------------------------------
-// Forgot password: the link in the email holds a random token; only its SHA-256 hash is stored, so the
-// database alone can't be used to reset anyone's password. A link works once, for RESET_MINUTES.
+// Forgot password: a 6-digit code is emailed (table email_codes, purpose 'reset', only a hash is stored) and typed on
+// the sign-in page together with the new password: no link to open. One code works once, for CODE_MINUTES, with up to
+// CODE_TRIES tries; asking again cancels the older code; at most RESETS_PER_15_MIN per account.
 // ---------------------------------------------------------------------------
 
-const RESET_MINUTES = 30;
 const RESETS_PER_15_MIN = 3; // per account, so nobody can flood someone's inbox
 const sha256 = (s) => createHash("sha256").update(s).digest("hex");
-const appUrl = () => (process.env.APP_URL || "http://localhost:5173").replace(/\/+$/, "");
 const roleName = (role) => (role === "boss" ? "boss" : role === "worker" ? "staff" : "customer");
+const resetCodeHash = (userId, code) => sha256(`${userId}:reset:${code}`);
 
-// A code that can't be emailed is useless: say so instead of pretending it was sent (in development the code is printed in the API terminal)
 // Sends a code email and waits for it: when the mail server refuses it, the customer is told why (the error text never holds secrets)
 async function emailTheCode(args) {
   try {
@@ -181,83 +180,87 @@ function maskEmail(mail) {
   return `${name.slice(0, 2)}${"*".repeat(Math.min(Math.max(name.length - 2, 3), 6))}@${domain}`;
 }
 
-// The reset row for a token that is unused, not expired, and belongs to an active account
-async function validReset(db, token, lock = false) {
-  if (!/^[a-f0-9]{64}$/.test(String(token || ""))) return null;
-  const [[row]] = await db.query(
-    `SELECT r.id, r.user_id, u.name, u.email, u.role
-       FROM password_resets r JOIN users u ON u.id = r.user_id
-      WHERE r.token_hash = ? AND r.used_at IS NULL AND r.expires_at > NOW() AND u.is_active = 1${lock ? " FOR UPDATE" : ""}`,
-    [sha256(token)]
-  );
-  return row || null;
-}
-
 // body: { email }
 router.post(
   "/forgot",
   route(async (req, res) => {
+    requireMailForCodes();
     const mail = email(req.body.email);
     const [[user]] = await pool.query("SELECT id, name, email, role FROM users WHERE email = ? AND is_active = 1", [mail]);
     if (user) {
-      const [[recent]] = await pool.query("SELECT COUNT(*) AS n FROM password_resets WHERE user_id = ? AND created_at > NOW() - INTERVAL 15 MINUTE", [user.id]);
+      const [[recent]] = await pool.query(
+        "SELECT COUNT(*) AS n FROM email_codes WHERE user_id = ? AND purpose = 'reset' AND created_at > NOW() - INTERVAL 15 MINUTE",
+        [user.id]
+      );
       if (recent.n < RESETS_PER_15_MIN) {
-        const token = randomBytes(32).toString("hex");
-        // Only the newest link works
-        await pool.query("UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL", [user.id]);
-        await pool.query("INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, NOW() + INTERVAL ? MINUTE)", [user.id, sha256(token), RESET_MINUTES]);
-        const link = `${appUrl()}/reset-password?token=${token}`;
-        sendMail({
+        const code = String(randomInt(0, 1000000)).padStart(6, "0");
+        // Only the newest code works
+        await pool.query("UPDATE email_codes SET used_at = NOW() WHERE user_id = ? AND purpose = 'reset' AND used_at IS NULL", [user.id]);
+        await pool.query("INSERT INTO email_codes (user_id, purpose, code_hash, expires_at) VALUES (?, 'reset', ?, NOW() + INTERVAL ? MINUTE)", [
+          user.id,
+          resetCodeHash(user.id, code),
+          CODE_MINUTES,
+        ]);
+        // Failures are only logged: an error here would show which emails have an account
+        sendCodeMail({
           to: user.email,
-          subject: "Reset your password · VSE Sport Centre",
-          heading: `Hi ${user.name.split(" ")[0]}, reset your password`,
-          lines: [
-            `Someone asked to reset the password of your VSE Sport Centre ${roleName(user.role)} account (${user.email}).`,
-            `The link works once, for ${RESET_MINUTES} minutes. If it wasn't you, ignore this email: your password stays the same.`,
-          ],
-          action: { label: "Choose a new password", url: link },
-        });
-        // Development without email set up: the link goes to the API's terminal instead, so the flow can be tried
+          name: user.name.split(" ")[0],
+          code,
+          minutes: CODE_MINUTES,
+          reason: `use this code to reset the password of your VSE Sport Centre ${roleName(user.role)} account (${user.email}).`,
+        }).catch(() => {});
+        // Development without email set up: the code goes to the API's terminal instead, so the flow can be tried
         if (!mailConfigured() && process.env.NODE_ENV !== "production") {
-          console.log(`ℹ  Email isn't set up (SMTP_* in server/.env), so here is the reset link for ${user.email}, valid ${RESET_MINUTES} min:\n   ${link}`);
+          console.log(`ℹ  Email isn't set up (SMTP_* in server/.env), so here is the reset code for ${user.email}, valid ${CODE_MINUTES} min: ${code}`);
         }
-        if (user.role !== "customer") await logActivity(pool, user.id, "Staff", `Password reset email requested for ${user.name}`);
+        if (user.role !== "customer") await logActivity(pool, user.id, "Staff", `Password reset code requested for ${user.name}`);
       }
     }
     // Same answer either way, so this can't be used to find out who has an account
-    res.json({ ok: true, minutes: RESET_MINUTES });
+    res.json({ ok: true, minutes: CODE_MINUTES });
   })
 );
 
-router.get(
-  "/reset",
-  route(async (req, res) => {
-    const row = await validReset(pool, req.query.token);
-    if (!row) throw new HttpError(400, "This reset link has expired or has already been used. Ask for a new one.");
-    res.json({ email: maskEmail(row.email) });
-  })
-);
-
-// body: { token, password }
+// body: { email, code, password }
 router.post(
   "/reset",
   route(async (req, res) => {
+    const mail = email(req.body.email);
+    const code = String(req.body.code || "").replace(/\s/g, "");
+    if (!/^\d{6}$/.test(code)) throw new HttpError(400, "Enter the 6-digit code from the email.");
     const password = newPassword(req.body.password, "New password");
+    const expired = new HttpError(400, "This code has expired or was already used. Ask for a new one.");
     let account;
     await withTransaction(async (db) => {
-      const row = await validReset(db, req.body.token, true);
-      if (!row) throw new HttpError(400, "This reset link has expired or has already been used. Ask for a new one.");
-      await db.query("UPDATE users SET password_hash = ?, password_sealed = ? WHERE id = ?", [hashPassword(password), sealPassword(password), row.user_id]);
-      // This link and any older ones stop working
-      await db.query("UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL", [row.user_id]);
-      if (row.role !== "customer") await logActivity(db, row.user_id, "Staff", `${row.name} reset their password by email`);
-      account = row;
+      const [[user]] = await db.query("SELECT id, name, email, role FROM users WHERE email = ? AND is_active = 1 FOR UPDATE", [mail]);
+      if (!user) throw expired;
+      const [[row]] = await db.query(
+        `SELECT id, code_hash, attempts FROM email_codes
+          WHERE user_id = ? AND purpose = 'reset' AND used_at IS NULL AND expires_at > NOW()
+          ORDER BY id DESC LIMIT 1 FOR UPDATE`,
+        [user.id]
+      );
+      if (!row) throw expired;
+      if (row.attempts >= CODE_TRIES) throw new HttpError(400, "Too many wrong tries. Ask for a new code.");
+      if (row.code_hash !== resetCodeHash(user.id, code)) {
+        await db.query("UPDATE email_codes SET attempts = attempts + 1 WHERE id = ?", [row.id]);
+        // Commit the counted try, then answer
+        account = { wrong: CODE_TRIES - row.attempts - 1 };
+        return;
+      }
+      await db.query("UPDATE email_codes SET used_at = NOW() WHERE user_id = ? AND purpose = 'reset' AND used_at IS NULL", [user.id]);
+      await db.query("UPDATE users SET password_hash = ?, password_sealed = ? WHERE id = ?", [hashPassword(password), sealPassword(password), user.id]);
+      if (user.role !== "customer") await logActivity(db, user.id, "Staff", `${user.name} reset their password by email`);
+      account = user;
     });
+    if (account.wrong !== undefined) {
+      throw new HttpError(400, account.wrong > 0 ? `That code isn't right. ${account.wrong} tr${account.wrong === 1 ? "y" : "ies"} left.` : "Too many wrong tries. Ask for a new code.");
+    }
     sendMail({
       to: account.email,
       subject: "Your password was changed · VSE Sport Centre",
       heading: `Hi ${account.name.split(" ")[0]}, your password was changed`,
-      lines: ["Your VSE Sport Centre password was just reset using the link we emailed you.", "If this wasn't you, contact the shop straight away."],
+      lines: ["Your VSE Sport Centre password was just reset with the code we emailed you.", "If this wasn't you, contact the shop straight away."],
     });
     res.json({ ok: true, email: account.email });
   })

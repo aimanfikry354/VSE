@@ -1,9 +1,9 @@
 // One sign-in page for everyone. Customers register here; boss and worker accounts are created by
 // the boss in the admin. After signing in, the account's role decides where you go.
-// "Forgot password?" (also ?mode=forgot) emails a reset link to any account; the link opens /reset-password.
+// "Forgot password?" (also ?mode=forgot) emails a 6-digit code to any account; the code and the new password are typed on this same page.
 // "Continue with Google" (customers) signs in, or creates the account, with one click — see GoogleSignIn.jsx.
-import { useState } from "react";
-import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { destinationFor, useAuth } from "../auth/AuthContext";
 import { T } from "../theme";
@@ -44,10 +44,10 @@ export default function AccountPage() {
   const { user, login, loginWithGoogle, register } = useAuth();
   const [isRegister, setIsRegister] = useState(searchParams.get("mode") === "register");
   const [forgot, setForgot] = useState(searchParams.get("mode") === "forgot");
-  const resetEmail = useLocation().state?.resetEmail; // back here after choosing a new password
+  const [resetEmail, setResetEmail] = useState(""); // set once a new password was saved with the emailed code
   const [form, setForm] = useState({
     name: "",
-    email: resetEmail || "",
+    email: "",
     password: "",
     password_confirmation: "",
     contact_number: "",
@@ -145,7 +145,15 @@ export default function AccountPage() {
       <div className="acc-form-wrap" style={{ display: "flex", alignItems: "center", padding: "3.5rem 1.5rem 3.5rem 3rem" }}>
         <div style={{ width: "100%", maxWidth: 440 }} className="acc-form">
           {forgot ? (
-            <ForgotPassword initialEmail={form.email} onBack={() => switchMode(false)} />
+            <ForgotPassword
+              initialEmail={form.email}
+              onBack={() => switchMode(false)}
+              onDone={(mail) => {
+                setForm((f) => ({ ...f, email: mail, password: "" }));
+                setResetEmail(mail);
+                switchMode(false);
+              }}
+            />
           ) : (
             <>
               <div role="tablist" aria-label="Sign in or create an account" style={{ display: "flex", borderBottom: `1px solid ${T.line}` }}>
@@ -330,14 +338,27 @@ export default function AccountPage() {
   );
 }
 
-// UC-1 Alternative Flow: Forgot password — emails a one-time link that works for 30 minutes.
-// Works for every account (customers, staff and the boss). The answer is the same whether or not the email
-// has an account, so the form can't be used to find out who is registered.
-function ForgotPassword({ initialEmail, onBack }) {
+// UC-1 Alternative Flow: Forgot password. Step 1: the email. Step 2: the 6-digit code from the email plus the new password,
+// typed right here (no link to open). Works for every account (customers, staff and the boss). The answer to step 1 is the
+// same whether or not the email has an account, so the form can't be used to find out who is registered.
+const RESEND_SECONDS = 60;
+
+function ForgotPassword({ initialEmail, onBack, onDone }) {
   const [mail, setMail] = useState(initialEmail);
-  const [sent, setSent] = useState(null); // { email, minutes }
+  const [sent, setSent] = useState(null); // { email, minutes } once the code was asked for
+  const [code, setCode] = useState("");
+  const [pw, setPw] = useState({ next: "", confirm: "" });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [wait, setWait] = useState(0);
+
+  useEffect(() => {
+    if (wait <= 0) return undefined;
+    const t = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+
+  const offline = (err) => (err.status === 0 ? "Can't reach the shop's server right now. Please try again in a moment." : err.message);
 
   async function send(e) {
     e?.preventDefault();
@@ -346,49 +367,103 @@ function ForgotPassword({ initialEmail, onBack }) {
     try {
       const res = await api.post("/auth/forgot", { email: mail });
       setSent({ email: mail.trim(), minutes: res.minutes });
+      setCode("");
+      setWait(RESEND_SECONDS);
     } catch (err) {
-      setError(err.status === 0 ? "Can't reach the shop's server right now. Please try again in a moment." : err.message);
+      setError(offline(err));
     }
     setLoading(false);
+  }
+
+  async function save(e) {
+    e.preventDefault();
+    setError("");
+    if (code.length !== 6) return setError("Enter the 6-digit code from the email.");
+    if (pw.next.length < 8 || !/[a-z]/i.test(pw.next) || !/\d/.test(pw.next)) return setError("The new password needs at least 8 characters with a letter and a number.");
+    if (pw.next !== pw.confirm) return setError("The two passwords don't match.");
+    setLoading(true);
+    try {
+      const res = await api.post("/auth/reset", { email: sent.email, code, password: pw.next });
+      onDone(res.email);
+    } catch (err) {
+      setError(offline(err));
+      setLoading(false);
+    }
   }
 
   return (
     <div className="ui-fade">
       <p style={{ ...eyebrow, color: T.brand, display: "flex", alignItems: "center", gap: 8 }}>
         <Icon name={sent ? "mail" : "lock"} size={16} />
-        {sent ? "Link sent" : "Password help"}
+        {sent ? "Code sent" : "Password help"}
       </p>
-      <h1 style={formTitle}>
-        {sent ? "Check your email" : "Forgot your password?"}
-      </h1>
+      <h1 style={formTitle}>{sent ? "Enter your code" : "Forgot your password?"}</h1>
+
+      {error && (
+        <div style={{ marginBottom: "1rem" }}>
+          <Callout tone="danger" icon="alert">{error}</Callout>
+        </div>
+      )}
 
       {sent ? (
-        <>
-          <p style={{ fontSize: 14, color: T.muted, margin: "0 0 1.25rem", lineHeight: 1.6 }}>
-            If <strong style={{ color: T.ink }}>{sent.email}</strong> has an account, we've sent it a link to choose a new password. The link works once, for{" "}
-            {sent.minutes} minutes.
+        <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <p style={{ fontSize: 14, color: T.muted, margin: 0, lineHeight: 1.6 }}>
+            If <strong style={{ color: T.ink }}>{sent.email}</strong> has an account, we've emailed it a 6-digit code. It works once, for {sent.minutes} minutes. Check your
+            spam folder if you can't find it.
           </p>
-          <Callout icon="info">Can't find it? Check your spam or junk folder, or send the link again.</Callout>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: "1.5rem" }}>
-            <Button size="lg" full icon="arrowLeft" onClick={onBack} style={squareButton}>
+          <Field
+            label="6-digit code"
+            icon="lock"
+            required
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            autoFocus
+            placeholder="123456"
+            maxLength={6}
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+          />
+          <Field
+            label="New password"
+            icon="lock"
+            required
+            type="password"
+            minLength={8}
+            autoComplete="new-password"
+            placeholder="••••••••"
+            hint="At least 8 characters, with a letter and a number."
+            value={pw.next}
+            onChange={(e) => setPw({ ...pw, next: e.target.value })}
+          />
+          <Field
+            label="Confirm new password"
+            icon="lock"
+            required
+            type="password"
+            minLength={8}
+            autoComplete="new-password"
+            placeholder="••••••••"
+            value={pw.confirm}
+            onChange={(e) => setPw({ ...pw, confirm: e.target.value })}
+          />
+          <Button type="submit" size="lg" full disabled={loading || code.length !== 6} iconRight={loading ? undefined : "check"} style={squareButton}>
+            {loading ? "Saving…" : "Change password"}
+          </Button>
+          <Button variant="secondary" full disabled={loading || wait > 0} onClick={send} style={{ ...squareButton, fontWeight: 700 }}>
+            {wait > 0 ? `Send a new code in ${wait}s` : "Send a new code"}
+          </Button>
+          <p style={{ textAlign: "center", fontSize: 14, color: T.muted, margin: "0.25rem 0 0" }}>
+            <button type="button" onClick={onBack} style={linkButton}>
               Back to sign in
-            </Button>
-            <Button variant="secondary" full disabled={loading} onClick={send} style={{ ...squareButton, fontWeight: 700 }}>
-              {loading ? "Sending…" : "Send the link again"}
-            </Button>
-          </div>
-        </>
+            </button>
+          </p>
+        </form>
       ) : (
         <>
           <p style={{ fontSize: 14, color: T.muted, margin: "0 0 1.5rem", lineHeight: 1.6 }}>
-            Enter the email you sign in with. We'll email you a link to confirm it's you and choose a new password. This works for customer, staff and admin
-            accounts.
+            Enter the email you sign in with. We'll email you a 6-digit code to confirm it's you, then you choose a new password here. This works for customer,
+            staff and admin accounts.
           </p>
-          {error && (
-            <div style={{ marginBottom: "1rem" }}>
-              <Callout tone="danger" icon="alert">{error}</Callout>
-            </div>
-          )}
           <form onSubmit={send} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <Field
               label="Email"
@@ -402,7 +477,7 @@ function ForgotPassword({ initialEmail, onBack }) {
               onChange={(e) => setMail(e.target.value)}
             />
             <Button type="submit" size="lg" full disabled={loading} iconRight={loading ? undefined : "arrowRight"} style={squareButton}>
-              {loading ? "Sending…" : "Send reset link"}
+              {loading ? "Sending…" : "Email me a code"}
             </Button>
           </form>
           <p style={{ textAlign: "center", fontSize: 14, color: T.muted, margin: "1.25rem 0 0" }}>
