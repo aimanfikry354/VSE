@@ -162,6 +162,15 @@ const appUrl = () => (process.env.APP_URL || "http://localhost:5173").replace(/\
 const roleName = (role) => (role === "boss" ? "boss" : role === "worker" ? "staff" : "customer");
 
 // A code that can't be emailed is useless: say so instead of pretending it was sent (in development the code is printed in the API terminal)
+// Sends a code email and waits for it: when the mail server refuses it, the customer is told why (the error text never holds secrets)
+async function emailTheCode(args) {
+  try {
+    await sendCodeMail(args);
+  } catch (err) {
+    throw new HttpError(502, `The email with your code couldn't be sent (${String(err.message).split("\n")[0].slice(0, 160)}). Please tell the shop.`);
+  }
+}
+
 function requireMailForCodes() {
   if (!mailConfigured() && process.env.NODE_ENV === "production") throw new HttpError(503, "Email isn't set up on the server yet, so a code can't be sent. Please contact the shop.");
 }
@@ -365,7 +374,7 @@ router.post(
       codeHash(user.id, code),
       CODE_MINUTES,
     ]);
-    sendCodeMail({ to: user.email, name: user.name.split(" ")[0], code, minutes: CODE_MINUTES, reason: "use this code to change the password of your VSE Sport Centre account." });
+    await emailTheCode({ to: user.email, name: user.name.split(" ")[0], code, minutes: CODE_MINUTES, reason: "use this code to change the password of your VSE Sport Centre account." });
     if (!mailConfigured() && process.env.NODE_ENV !== "production") {
       console.log(`ℹ  Email isn't set up (SMTP_* in server/.env), so here is the password code for ${user.email}, valid ${CODE_MINUTES} min: ${code}`);
     }
@@ -476,7 +485,7 @@ router.post(
       emailCodeHash(user.id, next, code),
       CODE_MINUTES,
     ]);
-    sendCodeMail({ to: user.email, name: user.name.split(" ")[0], code, minutes: CODE_MINUTES, reason: `someone asked to change the email of your VSE Sport Centre account to ${next}. Use this code to allow it.` });
+    await emailTheCode({ to: user.email, name: user.name.split(" ")[0], code, minutes: CODE_MINUTES, reason: `someone asked to change the email of your VSE Sport Centre account to ${next}. Use this code to allow it.` });
     if (!mailConfigured() && process.env.NODE_ENV !== "production") {
       console.log(`ℹ  Email isn't set up (SMTP_* in server/.env), so here is the email-change code for ${user.email}, valid ${CODE_MINUTES} min: ${code}`);
     }

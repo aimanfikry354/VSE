@@ -44,13 +44,17 @@ export function sendMail({ to, subject, heading, lines, action, footer }) {
     <p style="margin:16px 0 0;font-size:12px;color:#6b7280">${escapeHtml(footer || "VSE Sport Centre · Parit Raja · Mon – Sat, 11 AM – 7 PM")}</p>
   </div>
 </div>`;
-  deliver({ to, subject, text, html });
+  deliver({ to, subject, text, html }).catch(() => {}); // already logged; never breaks the request
 }
 
+// Logs a failure and returns the promise (so a caller that must know can await it, see sendCodeMail)
 function deliver({ to, subject, text, html }) {
-  getTransporter()
+  return getTransporter()
     .sendMail({ from: process.env.MAIL_FROM || process.env.SMTP_USER, to, subject, text, html })
-    .catch((err) => console.warn(`✗ Email to ${to} failed: ${err.message}`));
+    .catch((err) => {
+      console.warn(`✗ Email to ${to} failed: ${err.message}`);
+      throw err;
+    });
 }
 
 // "Confirm your identity" email: the 6-digit code in one box per digit (tables, so every mail app draws it the same).
@@ -71,8 +75,9 @@ export function codeMailHtml({ name, code, reason, minutes }) {
 </div>`;
 }
 
+// Returns the send's promise: a code the customer never receives is useless, so the routes await it and report a failure
 export function sendCodeMail({ to, name, code, reason, minutes }) {
-  if (!mailConfigured() || !to) return;
+  if (!mailConfigured() || !to) return Promise.resolve();
   const text = ["Confirm your identity", "", `Code requested: ${code}`, "", `Hi ${name}, ${reason}`, `The code works once, for ${minutes} minutes. If this wasn't you, ignore this email.`, "", "VSE Sport Centre · Parit Raja"].join("\n");
-  deliver({ to, subject: `${code} is your verification code · VSE Sport Centre`, text, html: codeMailHtml({ name, code, reason, minutes }) });
+  return deliver({ to, subject: `${code} is your verification code · VSE Sport Centre`, text, html: codeMailHtml({ name, code, reason, minutes }) });
 }
