@@ -161,6 +161,11 @@ const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 const appUrl = () => (process.env.APP_URL || "http://localhost:5173").replace(/\/+$/, "");
 const roleName = (role) => (role === "boss" ? "boss" : role === "worker" ? "staff" : "customer");
 
+// A code that can't be emailed is useless: say so instead of pretending it was sent (in development the code is printed in the API terminal)
+function requireMailForCodes() {
+  if (!mailConfigured() && process.env.NODE_ENV === "production") throw new HttpError(503, "Email isn't set up on the server yet, so a code can't be sent. Please contact the shop.");
+}
+
 // "aiman@gmail.com" → "ai***@gmail.com"
 function maskEmail(mail) {
   const [name, domain] = mail.split("@");
@@ -343,6 +348,7 @@ router.post(
   "/password/code",
   requireAuth,
   route(async (req, res) => {
+    requireMailForCodes();
     const current = text(req.body.currentPassword, "Current password", { max: 200 });
     const [[user]] = await pool.query("SELECT id, name, email, role, password_hash FROM users WHERE id = ? AND is_active = 1", [req.user.id]);
     if (!user || !verifyPassword(current, user.password_hash)) throw new HttpError(400, "Your current password is incorrect.");
@@ -451,6 +457,7 @@ router.post(
   "/email/code",
   requireAuth,
   route(async (req, res) => {
+    requireMailForCodes();
     const next = email(req.body.newEmail);
     const [[user]] = await pool.query("SELECT id, name, email FROM users WHERE id = ? AND is_active = 1", [req.user.id]);
     if (!user) throw new HttpError(401, "Please sign in again.");
