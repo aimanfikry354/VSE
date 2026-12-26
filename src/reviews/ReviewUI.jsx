@@ -606,7 +606,7 @@ const removeButton = {
   borderRadius: "50%",
   border: "none",
   background: T.ink,
-  color: "#fff",
+  color: T.surface,
   display: "flex",
   alignItems: "center",
   justifyContent: "center",

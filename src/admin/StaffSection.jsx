@@ -1,7 +1,7 @@
 // "My account" for everyone in the admin area: change your own password (verified with a code emailed to you).
 // The boss also controls the shared staff account here: set a new password (e.g. when someone leaves) or lock it.
 import { useState } from "react";
-import { T } from "../theme";
+import { T, cardStyle } from "../theme";
 import { Badge, Button, Callout, Field, Modal } from "../components/ui";
 import ProfilePhoto from "../components/ProfilePhoto";
 import ChangePasswordForm from "../components/ChangePasswordForm";
@@ -98,8 +98,17 @@ function Row({ label, value, children, action = "Change" }) {
   );
 }
 
-function Heading({ children }) {
-  return <h2 style={{ fontSize: 13, fontWeight: 700, color: T.ink, margin: "28px 0 0", textTransform: "uppercase", letterSpacing: "0.06em" }}>{children}</h2>;
+// A boxed group, so the boss's own settings and the staff account's settings never look alike
+function Box({ title, badge, tone, children }) {
+  return (
+    <div style={{ ...cardStyle, padding: "1rem 1.25rem 1.25rem", marginTop: 20 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, paddingBottom: 4, borderBottom: `2px solid ${T.ink}` }}>
+        <h2 style={{ fontSize: 13, fontWeight: 700, color: T.ink, margin: 0, textTransform: "uppercase", letterSpacing: "0.06em" }}>{title}</h2>
+        <Badge tone={tone}>{badge}</Badge>
+      </div>
+      {children}
+    </div>
+  );
 }
 
 export function MyAccountSection({ user, token, store, setUser }) {
@@ -108,7 +117,7 @@ export function MyAccountSection({ user, token, store, setUser }) {
   return (
     <div style={{ maxWidth: 560 }}>
       <SectionHeader title="VSE Admin" subtitle={user.email} actions={<ProfilePhoto size={56} color={boss ? T.brand : T.chart} />} />
-      <Heading>Your account</Heading>
+      <Box title="Your account" badge={boss ? "Boss" : "Staff"} tone="brand">
       {boss && store && (
         <Row label="Email" value={user.email}>
           <EmailChange
@@ -124,12 +133,12 @@ export function MyAccountSection({ user, token, store, setUser }) {
       <Row label="Password" value="••••••••">
         <ChangePasswordForm token={token} showIcons={false} buttonVariant="primary" />
       </Row>
+      </Box>
       {boss && store && (
-        <>
-          <Heading>Staff account</Heading>
+        <Box title="Staff account" badge="Staff" tone="info">
           {workers.length === 0 && <p style={{ fontSize: 14, color: T.muted }}>There's no staff account yet.</p>}
           {workers.map((w) => <StaffAccountCard key={w.id} member={w} store={store} />)}
-        </>
+        </Box>
       )}
     </div>
   );

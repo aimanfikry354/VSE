@@ -194,7 +194,7 @@ export function ColumnChart({ data, height = 230, format = rm, axisFormat = rmCo
               transform: "translateX(-50%)",
               pointerEvents: "none",
               background: T.ink,
-              color: "#fff",
+              color: T.surface,
               borderRadius: 8,
               padding: "6px 10px",
               fontSize: 12,
@@ -203,7 +203,7 @@ export function ColumnChart({ data, height = 230, format = rm, axisFormat = rmCo
             }}
           >
             <div style={{ fontSize: 14, fontWeight: 700 }}>{format(hovered.value)}</div>
-            <div style={{ color: "rgba(255,255,255,0.75)" }}>
+            <div style={{ opacity: 0.75 }}>
               {hovered.label}
               {hovered.sub ? ` · ${hovered.sub}` : ""}
             </div>

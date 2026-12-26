@@ -393,12 +393,12 @@ export default function ShopProvider({ children }) {
             padding: "12px 12px 12px 16px",
             borderRadius: 14,
             background: T.ink,
-            color: "#fff",
+            color: T.surface,
             fontSize: 14,
             boxShadow: "0 12px 32px rgba(15, 23, 42, 0.3)",
           }}
         >
-          <Icon name={toast.tone === "warning" ? "alert" : "check"} size={18} style={{ color: toast.tone === "warning" ? "#FCD34D" : "#86EFAC" }} />
+          <Icon name={toast.tone === "warning" ? "alert" : "check"} size={18} style={{ color: T.surface }} />
           <span style={{ minWidth: 0 }}>{toast.message}</span>
           <button
             type="button"
@@ -407,8 +407,8 @@ export default function ShopProvider({ children }) {
               setShowCart(true);
             }}
             style={{
-              background: "rgba(255,255,255,0.12)",
-              color: "#fff",
+              background: T.surface,
+              color: T.ink,
               border: "none",
               borderRadius: 8,
               padding: "6px 10px",
