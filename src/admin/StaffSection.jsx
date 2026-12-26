@@ -2,7 +2,7 @@
 // The boss also controls the shared staff account here: set a new password (e.g. when someone leaves) or lock it.
 import { useState } from "react";
 import { T } from "../theme";
-import { Badge, Button, Callout, Field } from "../components/ui";
+import { Badge, Button, Callout, Field, Modal } from "../components/ui";
 import ProfilePhoto from "../components/ProfilePhoto";
 import ChangePasswordForm from "../components/ChangePasswordForm";
 import { SectionHeader, TableWrap } from "./AdminUI";
@@ -15,11 +15,91 @@ function suggestPassword() {
   return `${words[bytes[0] % words.length]}-${(bytes[1] % 9000) + 1000}`;
 }
 
-export function MyAccountSection({ user, token, store }) {
+// Change an account's sign-in email. Nothing is sent until the person confirms in the pop-up.
+// `own`: also asks for the current password (the boss changing their own email).
+function EmailChange({ current, own, onSave }) {
+  const [value, setValue] = useState("");
+  const [password, setPassword] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState(null);
+  const next = value.trim().toLowerCase();
+
+  async function confirm() {
+    setSaving(true);
+    try {
+      await onSave(next, password);
+      setMessage({ tone: "success", text: `Email changed to ${next}. Sign in with it from now on.` });
+      setValue("");
+      setPassword("");
+      setAsking(false);
+    } catch (err) {
+      setMessage({ tone: "danger", text: err.message });
+      setAsking(false);
+    }
+    setSaving(false);
+  }
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        setMessage(null);
+        setAsking(true);
+      }}
+      style={{ display: "flex", flexDirection: "column", gap: 8 }}
+    >
+      {message && <Callout tone={message.tone} icon={message.tone === "success" ? "check" : "alert"}>{message.text}</Callout>}
+      <Field label="New email" type="email" autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} />
+      {own && <Field label="Your current password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
+      <div>
+        <Button type="submit" size="sm" icon="mail" disabled={!next || next === String(current).toLowerCase() || (own && !password)}>
+          Change email
+        </Button>
+      </div>
+      {asking && (
+        <Modal onClose={() => !saving && setAsking(false)}>
+          <div style={{ padding: "1.5rem", display: "flex", flexDirection: "column", gap: 12 }}>
+            <h2 style={{ fontSize: 18, fontWeight: 700, color: T.ink, margin: 0 }}>Change this email?</h2>
+            <p style={{ margin: 0, fontSize: 14, color: T.muted, lineHeight: 1.6 }}>
+              <strong style={{ color: T.ink }}>{current}</strong> will become <strong style={{ color: T.ink }}>{next}</strong>. From now on {own ? "you" : "they"} sign in with the new email; the password stays the same. A notice goes to both addresses.
+            </p>
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <Button variant="secondary" disabled={saving} onClick={() => setAsking(false)}>
+                Cancel
+              </Button>
+              <Button disabled={saving} onClick={confirm}>
+                {saving ? "Changing…" : "Yes, change email"}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </form>
+  );
+}
+
+export function MyAccountSection({ user, token, store, setUser }) {
   return (
     <>
       <SectionHeader title="My account" subtitle={`${user.name} · ${user.email}`} actions={<ProfilePhoto size={56} color={user.role === "boss" ? T.brand : T.chart} />} />
       <div className="mgr-split" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 460px))", gap: "1.5rem", alignItems: "start" }}>
+        {user.role === "boss" && store && (
+          <TableWrap>
+            <div style={{ padding: "1.5rem", display: "flex", flexDirection: "column", gap: 10 }}>
+              <h2 style={{ fontSize: 16, fontWeight: 700, color: T.ink, margin: 0 }}>Change email</h2>
+              <p style={{ fontSize: 13, color: T.muted, margin: 0 }}>Your sign-in email is {user.email}.</p>
+              <EmailChange
+                own
+                current={user.email}
+                onSave={async (newEmail, currentPassword) => {
+                  await store.updateStaff(user.id, { email: newEmail, currentPassword });
+                  setUser({ ...user, email: newEmail });
+                }}
+              />
+            </div>
+          </TableWrap>
+        )}
         <TableWrap>
           <div style={{ padding: "1.5rem" }}>
             <ChangePasswordForm
@@ -90,6 +170,11 @@ function StaffAccountCard({ member, store }) {
       </div>
 
       {message && <Callout tone={message.tone} icon={message.tone === "success" ? "check" : "alert"}>{message.text}</Callout>}
+
+      <div style={{ borderTop: `1px solid ${T.line}`, paddingTop: 12 }}>
+        <p style={{ margin: "0 0 8px", fontSize: 13, fontWeight: 600, color: T.ink }}>Change staff email</p>
+        <EmailChange current={member.email} onSave={(newEmail) => store.updateStaff(member.id, { email: newEmail })} />
+      </div>
 
       <form
         onSubmit={(e) => {

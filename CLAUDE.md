@@ -60,7 +60,7 @@ There is no test framework configured.
 - **Role rules are enforced server-side:**
   - Customers place orders; staff can't. Customers get 403 on `/api/admin/*`.
   - Workers (shown as "Staff section"): move orders along or cancel them, manage products and stock, and change prices directly (no approval step). `GET /api/admin/orders` leaves out prices, costs and totals for workers, so they never see sales figures.
-  - Boss (shown as "Boss section"): sales, reads the activity log (every price change is logged there and in `price_history`), and controls the staff account (`PUT /api/admin/staff/:id` with `password` — staff accounts only — or `isActive`). Can't demote or lock themselves.
+  - Boss (shown as "Boss section"): sales, reads the activity log (every price change is logged there and in `price_history`), and controls the staff account (`PUT /api/admin/staff/:id` with `password` — staff accounts only — `isActive` or `email`: unique (409), logged, notice to the old and new address; for the boss's own email `currentPassword` is required too, and the My account page asks "Change this email?" in a pop-up first, `EmailChange` in `StaffSection.jsx`). Can't demote or lock themselves.
   - The boss can also do everything staff do (move orders along, restock, products and prices) from "Do staff work".
   - `DELETE /api/admin/products/:sku` removes a product for good (variants, specs, fit, stock and price history cascade). `order_items` keep their name/price snapshot with `product_id` set to NULL, so sales reports are unaffected.
   - Every `/api/admin/*` request re-checks in MySQL that the account is still active with the same role, so locking the staff account signs it out at once.

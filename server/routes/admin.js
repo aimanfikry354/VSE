@@ -23,7 +23,7 @@ import { isFinished, isRepairService, loadBookings, nextStatus, noShowBooking, n
 import { loadOrders, notifyOrderCustomer, randomTracking } from "../lib/orders.js";
 import { awardPoints } from "../lib/points.js";
 import { MAX_REVIEW_POINTS } from "../../src/constants.js";
-import { hashPassword, sealPassword } from "../lib/password.js";
+import { hashPassword, sealPassword, verifyPassword } from "../lib/password.js";
 import { loadProducts } from "../lib/products.js";
 import { refundPayment } from "../lib/stripe.js";
 import { sendMail } from "../lib/mail.js";
@@ -102,8 +102,27 @@ router.put(
   requireRole("boss"),
   route(async (req, res) => {
     const id = positiveInt(req.params.id, "Staff member");
-    const [[u]] = await pool.query("SELECT id, name, role, title, is_active FROM users WHERE id = ? AND role IN ('worker', 'boss')", [id]);
+    const [[u]] = await pool.query("SELECT id, name, email, password_hash, role, title, is_active FROM users WHERE id = ? AND role IN ('worker', 'boss')", [id]);
     if (!u) throw new HttpError(404, "Staff member not found.");
+    if (req.body.email !== undefined) {
+      // Own email needs the current password (the confirmation pop-up on the page asks for it); the staff
+      // account's email is the boss's call. Tokens carry the id, so signed-in browsers keep working.
+      const mail = email(req.body.email);
+      if (id === req.user.id && !verifyPassword(String(req.body.currentPassword || ""), u.password_hash)) throw new HttpError(403, "Your current password is wrong.");
+      if (mail === u.email) throw new HttpError(400, "That is already the email.");
+      const [[taken]] = await pool.query("SELECT id FROM users WHERE email = ? AND id <> ?", [mail, id]);
+      if (taken) throw new HttpError(409, "Another account already uses this email.");
+      await pool.query("UPDATE users SET email = ? WHERE id = ?", [mail, id]);
+      await logActivity(pool, req.user.id, "Staff", `Changed the email of ${u.name}: ${u.email} → ${mail}`);
+      for (const to of [u.email, mail]) {
+        sendMail({
+          to,
+          subject: "Your VSE sign-in email was changed",
+          heading: "Sign-in email changed",
+          lines: [`The sign-in email of ${u.name}'s VSE Sport Centre account was changed from ${u.email} to ${mail}.`, "If this was not you, tell the shop owner straight away."],
+        });
+      }
+    }
     const role = req.body.role === undefined ? u.role : req.body.role === "boss" ? "boss" : "worker";
     const isActive = req.body.isActive === undefined ? Boolean(u.is_active) : req.body.isActive === true;
     const title = req.body.title === undefined ? u.title : text(req.body.title, "Job title", { max: 60, optional: true });

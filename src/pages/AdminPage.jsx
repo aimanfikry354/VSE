@@ -57,15 +57,15 @@ const NAV = {
 };
 
 export default function AdminPage() {
-  const { user, token, status, logout } = useAuth();
+  const { user, token, status, logout, setUser } = useAuth();
 
   if (status === "checking") return <p style={{ maxWidth: 1100, margin: "3rem auto", padding: "0 1.5rem", color: T.muted }}>Loading…</p>;
   if (!user) return <Navigate to="/account?next=/admin" replace />;
   if (!isStaff(user)) return <Navigate to="/" replace />; // customers have no business here
-  return <AdminDashboard key={user.id} user={user} token={token} logout={logout} />;
+  return <AdminDashboard key={user.id} user={user} token={token} logout={logout} setUser={setUser} />;
 }
 
-function AdminDashboard({ user, token, logout }) {
+function AdminDashboard({ user, token, logout, setUser }) {
   const isBoss = user.role === "boss";
   const [staffMode, setStaffMode] = useState(false); // boss only: working from the staff menu
   const [section, setSection] = useState(NAV[user.role][0].id);
@@ -127,7 +127,7 @@ function AdminDashboard({ user, token, logout }) {
     reviews: <ReviewsSection {...props} />,
     products: <ProductsSection {...props} />,
     activity: <ActivitySection {...props} />,
-    account: <MyAccountSection user={user} token={token} store={store} />,
+    account: <MyAccountSection user={user} token={token} store={store} setUser={setUser} />,
     tasks: <TasksSection {...props} />,
     bookings: <BookingsSection {...props} />,
   }[active];
