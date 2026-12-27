@@ -7,7 +7,7 @@ import { HttpError, positiveInt, text } from "./http.js";
 import { sendMail } from "./mail.js";
 import { spendPoints } from "./points.js";
 
-export const SST_RATE = 0.06;
+export const SST_RATE = 0; // no SST charged at checkout (was 6%); older orders keep the SST they were charged
 const round2 = (n) => Math.round(n * 100) / 100;
 
 export function code(prefix) {

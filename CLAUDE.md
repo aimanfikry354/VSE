@@ -184,7 +184,7 @@ There is no test framework configured.
   - `/products?search=…&sport=…&category=…&brand=…` pre-fills the shop filters.
   - `/account?mode=register&next=/path` opens registration and returns afterwards (only same-site paths, never `/admin` for customers).
 - **Use-case references:** comments such as `UC-1 Normal Flow` / `Exception E.1` tie code to the project's use-case specification. Keep them when editing those flows.
-- **Domain values:** prices are in RM, and checkout adds 6% SST. The server computes it in `routes/orders.js`; the display uses `SST_RATE` in `ShopProvider`.
+- **Domain values:** prices are in RM and checkout adds **no SST** (`SST_RATE` = 0 in `server/lib/orders.js` and `src/shop/ShopContext.js`, default of `pointsForOrder()`; the total is the price, and the SST rows and "incl. 6% SST" text are gone). Older orders keep the SST they were charged (`orders.sst`, shown in the order card only when above 0). Setting both rates back to 0.06 brings it back.
 
 ## Styling conventions
 

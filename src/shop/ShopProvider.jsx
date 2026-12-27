@@ -308,7 +308,6 @@ export default function ShopProvider({ children }) {
             cart.length > 0 && (
               <>
                 <TotalRow label="Subtotal" value={money(cartTotals.subtotal)} />
-                <TotalRow label="SST (6%)" value={money(cartTotals.sst)} />
                 <TotalRow label="Total" value={money(cartTotals.total)} strong />
                 <Button size="lg" full iconRight="arrowRight" style={{ marginTop: 12 }} onClick={() => startCheckout(cart, "cart")}>
                   Checkout · {money(cartTotals.total)}

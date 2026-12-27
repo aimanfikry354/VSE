@@ -16,8 +16,8 @@ export function cartKey(sku, variantLabel) {
   return `${sku}|${variantLabel}`;
 }
 
-// 6% SST for display; the server computes the real total (lib/orders.js)
-export const SST_RATE = 0.06;
+// No SST at checkout (0 = none); the server computes the real total (lib/orders.js) with the same rate
+export const SST_RATE = 0;
 
 export function totalsFor(items) {
   const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);

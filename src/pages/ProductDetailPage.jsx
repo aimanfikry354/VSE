@@ -5,12 +5,11 @@ import { stepsBackPastProducts } from "../navTrail";
 import { T, cardStyle, eyebrowStyle, thumbStyle } from "../theme";
 import Icon from "../components/Icon";
 import { Badge, Button, Callout, EmptyState, Lightbox } from "../components/ui";
-import { brandName, categoryName, discountPercent, finalPrice, getProduct, hasOptions, relatedProducts } from "../data/catalog";
+import { brandName, categoryName, discountPercent, getProduct, hasOptions, relatedProducts } from "../data/catalog";
 import { useCatalog } from "../data/CatalogContext";
 import { cartKey, money, useShop } from "../shop/ShopContext";
 import { PriceTag, ProductCard, ProductImage, QtyStepper, StockBadge, VariantPicker } from "../shop/ShopUI";
 
-const SST_RATE = 0.06;
 
 // /products/:sku — keyed by SKU so option/quantity state resets when moving between products
 export default function ProductDetailPage() {
@@ -172,10 +171,9 @@ function ProductDetail({ product, products }) {
 
           <div>
             <PriceTag product={product} size="lg" />
-            <p style={{ fontSize: 13, color: T.muted, margin: "4px 0 0" }}>
-              {money(finalPrice(product) * (1 + SST_RATE))} incl. 6% SST
-              {discount > 0 && <span style={{ color: T.success, fontWeight: 600 }}> · You save {money(product.price - product.salePrice)}</span>}
-            </p>
+            {discount > 0 && (
+              <p style={{ fontSize: 13, color: T.success, fontWeight: 600, margin: "4px 0 0" }}>You save {money(product.price - product.salePrice)}</p>
+            )}
           </div>
 
           <p className="pd-desc" style={{ fontSize: 15, color: T.text, lineHeight: 1.7, margin: 0 }}>{product.description}</p>

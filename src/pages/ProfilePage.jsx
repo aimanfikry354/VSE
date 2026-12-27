@@ -919,7 +919,7 @@ function OrderCard({ order: o, token, highlighted, onChange }) {
         <span>{o.delivery === "Pickup" ? "Collect from VSE Sport Centre, Parit Raja" : `Deliver to ${o.address}`}</span>
         <span style={{ textAlign: "right" }}>
           {o.payment === "Refunded" ? `Refunded to ${paidWith(o)} · ` : `Paid with ${paidWith(o)} · `}
-          <strong style={{ color: T.ink, fontSize: 15 }}>{money(o.total)}</strong> <span>(incl. {money(o.sst)} SST)</span>
+          <strong style={{ color: T.ink, fontSize: 15 }}>{money(o.total)}</strong> {o.sst > 0 && <span>(incl. {money(o.sst)} SST)</span>}
           {o.pointsUsed > 0 && (
             <span style={{ display: "block", marginTop: 2 }}>
               {o.pointsUsed} points used · −{money(o.pointsDiscount)}

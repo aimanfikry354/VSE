@@ -248,7 +248,6 @@ function CheckoutFlow({ checkout }) {
           <div style={{ borderTop: `1px dashed ${T.lineStrong}`, marginTop: 16, paddingTop: 10 }}>
             <TotalRow label="Subtotal" value={money(totals.subtotal)} />
             {withPoints && <TotalRow label={`Points (${withPoints.pointsUsed})`} value={`−${money(withPoints.discount)}`} />}
-            <TotalRow label="SST (6%)" value={money(withPoints ? withPoints.sst : totals.sst)} />
             <TotalRow label="Total" value={money(intent ? Number(intent.amount) : finalTotal)} strong />
           </div>
 

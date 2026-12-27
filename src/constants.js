@@ -144,10 +144,10 @@ export function reviewPoints(r) {
   );
 }
 
-// An order's totals when the customer spends points. The points come off the price before the 6% SST,
+// An order's totals when the customer spends points. The points come off the price before SST (none is charged now),
 // like any discount. Either the points pay for everything, or at least MIN_CARD_PAYMENT is left for the card.
 // → { pointsUsed, discount, sst, total }
-export function pointsForOrder(subtotal, balance, sstRate = 0.06) {
+export function pointsForOrder(subtotal, balance, sstRate = 0) {
   const totalFor = (pts) => {
     const taxable = round2(subtotal - pts * POINT_VALUE_RM);
     return round2(taxable + round2(taxable * sstRate));
