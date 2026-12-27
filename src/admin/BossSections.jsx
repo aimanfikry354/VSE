@@ -356,7 +356,7 @@ export function SalesSection({ store }) {
 // Activity log — every change, by whom and when
 // ===================================================================
 
-const ACTIVITY_TYPES = ["All", "Order", "Booking", "Stock", "Price", "Product", "Staff", "Login", "System"];
+const ACTIVITY_TYPES = ["All", "Order", "Booking", "Stock", "Price", "Product", "Staff", "Wallet", "Login", "System"];
 
 export function ActivitySection({ store }) {
   const [who, setWho] = useState("all");

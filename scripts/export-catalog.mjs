@@ -30,7 +30,7 @@ CREATE DATABASE IF NOT EXISTS vse_sport_centre
 USE vse_sport_centre;
 
 SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS complaints, email_codes, review_media, product_reviews, point_transactions, payments, user_addresses, password_resets, string_options, notifications, booking_status_history, booking_photos, bookings,
+DROP TABLE IF EXISTS wallet_withdrawals, wallet_transactions, complaints, email_codes, review_media, product_reviews, point_transactions, payments, user_addresses, password_resets, string_options, notifications, booking_status_history, booking_photos, bookings,
   activity_log, price_history, price_change_requests, stock_movements, order_items, orders,
   racket_fit, product_images, product_specs, product_variants, products, categories, brands, suppliers, users, admin_users;
 SET FOREIGN_KEY_CHECKS = 1;
@@ -54,6 +54,7 @@ CREATE TABLE users (
   title          VARCHAR(60),                 -- staff job title, e.g. "Stringer"
   address        VARCHAR(500),                -- default delivery address (customers), from user_addresses, in one line
   points         INT NOT NULL DEFAULT 0,      -- customer's points balance (history in point_transactions)
+  wallet         DECIMAL(10, 2) NOT NULL DEFAULT 0, -- customer's wallet in RM (history in wallet_transactions)
   avatar_url     VARCHAR(255) NULL,           -- profile photo, /uploads/avatars/<random>.jpg
   cover_url      VARCHAR(255) NULL,           -- background picture behind the profile photo, /uploads/covers/<random>.jpg
   google_id      VARCHAR(64) NULL UNIQUE,     -- "Continue with Google" (customers): the Google account id
@@ -176,6 +177,7 @@ CREATE TABLE orders (
   total             DECIMAL(10, 2) NOT NULL,          -- what the customer paid (after points)
   points_used       INT NOT NULL DEFAULT 0,
   points_discount   DECIMAL(10, 2) NOT NULL DEFAULT 0, -- RM taken off by points, before SST
+  wallet_used       DECIMAL(10, 2) NOT NULL DEFAULT 0, -- RM of the total paid from the wallet (the rest was the card)
   payment_status    ENUM('Paid', 'Refunded') NOT NULL DEFAULT 'Paid',
   payment_ref       VARCHAR(64) NOT NULL,             -- Stripe PaymentIntent (pi_…); older test orders PAY-…
   card_last4        CHAR(4),
@@ -374,6 +376,38 @@ CREATE TABLE point_transactions (
   created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_points_ref (user_id, ref),
   CONSTRAINT fk_points_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- Wallet: every change to a customer's wallet (users.wallet). ref is unique per customer (refund:VSE-…, order:ORD-…, withdraw:WD-…).
+CREATE TABLE wallet_transactions (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  user_id     INT NOT NULL,
+  amount      DECIMAL(10, 2) NOT NULL,        -- + money in, − money out
+  reason      VARCHAR(20) NOT NULL,           -- refund, order, withdraw, withdraw_back
+  ref         VARCHAR(40) NOT NULL,
+  note        VARCHAR(255) NULL,
+  created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_wallet_ref (user_id, ref),
+  CONSTRAINT fk_wallet_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- Withdraw requests: the amount leaves the wallet when asked; the boss pays it out (bank transfer / cash) and marks it Paid, or Rejects it (the money goes back to the wallet)
+CREATE TABLE wallet_withdrawals (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  code          VARCHAR(12) NOT NULL UNIQUE,   -- WD-XXXXXX
+  user_id       INT NOT NULL,
+  amount        DECIMAL(10, 2) NOT NULL,
+  bank_name     VARCHAR(60) NOT NULL,
+  account_name  VARCHAR(100) NOT NULL,
+  account_no    VARCHAR(30) NOT NULL,
+  status        ENUM('Pending', 'Paid', 'Rejected') NOT NULL DEFAULT 'Pending',
+  note          VARCHAR(255) NULL,             -- the boss's note to the customer
+  processed_by  INT NULL,
+  processed_at  DATETIME NULL,
+  created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_withdrawals_user (user_id),
+  INDEX idx_withdrawals_status (status),
+  CONSTRAINT fk_withdrawals_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 -- One review per product per completed order (stars, text, photos, a video), shown on the product page

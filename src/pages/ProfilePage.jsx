@@ -6,7 +6,8 @@ import { useEffect, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { T, cardStyle, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
-import { Avatar, Badge, Button, Callout, Chip, EmptyState, Field, Modal } from "../components/ui";
+import { Avatar, Badge, Button, Callout, Chip, EmptyState, Field, Modal, Tabs } from "../components/ui";
+import WalletCard from "../wallet/WalletCard";
 import { ThemeSwitch } from "../components/ThemeToggle";
 import { useThemeMode } from "../themeMode";
 import { api } from "../api";
@@ -100,7 +101,7 @@ export default function ProfilePage() {
       <div style={{ background: T.surface, borderBottom: `1px solid ${T.line}` }}>
         <div role="tablist" aria-label="My account" className="pf-tabs" style={{ ...pfWrap, display: "flex", gap: 4, overflowX: "auto", padding: "0 1.5rem" }}>
           {PROFILE_TABS.map((t) => {
-            const on = t.id === tab;
+            const on = t.id === tab || (t.id === "orders" && tab === "history"); // one tab for both; ?tab=history links still work
             return (
               <button
                 key={t.id}
@@ -136,8 +137,7 @@ export default function ProfilePage() {
 
       <div key={tab} className="ui-fade" style={{ ...pfWrap, padding: "2rem 1.5rem 3rem" }}>
         {tab === "details" && <DetailsTab />}
-        {tab === "orders" && <OrdersTab token={token} highlight={searchParams.get("order")} />}
-        {tab === "history" && <HistoryTab token={token} highlight={searchParams.get("booking")} />}
+        {(tab === "orders" || tab === "history") && <ActivityTab token={token} tab={tab} searchParams={searchParams} />}
         {tab === "recommendations" && <RecommendationsTab />}
         {tab === "complaints" && <ComplaintsTab token={token} highlight={searchParams.get("complaint")} />}
       </div>
@@ -151,8 +151,7 @@ export default function ProfilePage() {
 
 const PROFILE_TABS = [
   { id: "details", label: "Account details", icon: "user" },
-  { id: "orders", label: "Orders", icon: "package" },
-  { id: "history", label: "History", icon: "calendar" },
+  { id: "orders", label: "Orders & bookings", icon: "package" },
   { id: "recommendations", label: "Recommendations", icon: "sparkles" },
   { id: "complaints", label: "Complaints", icon: "message" },
 ];
@@ -162,6 +161,40 @@ const pfEyebrow = { margin: 0, fontSize: 12, fontWeight: 700, letterSpacing: "0.
 // ===================================================================
 // History — service bookings and repair requests with a live status tracker
 // ===================================================================
+
+// Orders & bookings: what the customer bought (shop orders) and the services they booked (stringing, repairs),
+// all together or one kind at a time. ?tab=orders&order=… and ?tab=history&booking=… links open the right one.
+function ActivityTab({ token, tab, searchParams }) {
+  const [kind, setKind] = useState(tab === "history" ? "bookings" : searchParams.get("order") ? "orders" : "all");
+  const heading = (text) => <p style={{ ...eyebrowStyle, margin: "0 0 10px" }}>{text}</p>;
+  return (
+    <div style={{ display: "grid", gap: "1.5rem" }}>
+      <div>
+        <Tabs
+          tabs={[
+            { id: "all", label: "All" },
+            { id: "orders", label: "Shop orders", icon: "package" },
+            { id: "bookings", label: "Service bookings", icon: "calendar" },
+          ]}
+          active={kind}
+          onChange={setKind}
+        />
+      </div>
+      {kind !== "bookings" && (
+        <section>
+          {kind === "all" && heading("Shop orders")}
+          <OrdersTab token={token} highlight={searchParams.get("order")} />
+        </section>
+      )}
+      {kind !== "orders" && (
+        <section>
+          {kind === "all" && heading("Service bookings")}
+          <HistoryTab token={token} highlight={searchParams.get("booking")} />
+        </section>
+      )}
+    </div>
+  );
+}
 
 function HistoryTab({ token, highlight }) {
   const [bookings, setBookings] = useState(null);
@@ -1272,6 +1305,11 @@ function DetailsTab() {
             </div>
           ))}
         </div>
+      </section>
+
+      <section>
+        <SectionTitle eyebrow="My money" title="Wallet" />
+        <WalletCard token={token} />
       </section>
 
       <section>

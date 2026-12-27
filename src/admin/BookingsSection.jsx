@@ -9,7 +9,7 @@
 import { useState } from "react";
 import { T, TONES, eyebrowStyle } from "../theme";
 import Icon from "../components/Icon";
-import { Badge, Button, Callout, Drawer, EmptyState, Field, Tabs } from "../components/ui";
+import { Badge, Button, Callout, Drawer, EmptyState, Field, Select, Tabs } from "../components/ui";
 import { BOOKING_ENDED, BOOKING_SLOTS, QUOTE_VALID_DAYS, SERVICES, fixedRepairTime, noShowKept, noShowRefund } from "../constants";
 import { BOOKING_FLOW, TODAY } from "./adminData";
 import { BookingStatus, SearchBox, SectionHeader, StatTile, Table, TableWrap, Td, Th } from "./AdminUI";
@@ -555,6 +555,7 @@ function BookingDrawer({ booking: b, store, onClose }) {
   const [note, setNote] = useState("");
   const [extra, setExtra] = useState(b.extraCharge ? String(b.extraCharge) : "");
   const [cancelling, setCancelling] = useState(false);
+  const [refundTo, setRefundTo] = useState("card"); // where a paid booking's money goes when it is cancelled: the card, or the customer's wallet
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const takesCharge = next === "Ready" || next === "Collected";
@@ -573,6 +574,7 @@ function BookingDrawer({ booking: b, store, onClose }) {
         status,
         note: note.trim() || undefined,
         extraCharge: status !== "Cancelled" && takesCharge && extra !== "" ? extra : undefined,
+        refundTo: status === "Cancelled" && refundOnCancel ? refundTo : undefined,
       });
       setNote("");
       setCancelling(false);
@@ -735,9 +737,22 @@ function BookingDrawer({ booking: b, store, onClose }) {
             />
           )}
           {cancelling && refundOnCancel && (
-            <Callout tone="info" icon="wallet">
-              Cancelling refunds the {rm(b.paidOnline)} paid online to the customer&apos;s {paidWith(b)} through Stripe.
-            </Callout>
+            <>
+              <Select
+                label={`Return the ${rm(b.paidOnline)} paid online to`}
+                value={refundTo}
+                onChange={setRefundTo}
+                options={[
+                  { value: "card", label: `The customer's ${paidWith(b)} (through Stripe)` },
+                  { value: "wallet", label: "The customer's wallet on the website" },
+                ]}
+              />
+              <Callout tone="info" icon="wallet">
+                {refundTo === "wallet"
+                  ? `${rm(b.paidOnline)} goes into ${b.customer.split(" ")[0]}'s wallet. They can spend it on a shop order or ask to withdraw it; you pay withdrawals under Withdrawals (boss).`
+                  : `The ${rm(b.paidOnline)} is refunded to the customer's ${paidWith(b)} through Stripe.`}
+              </Callout>
+            </>
           )}
           {cancelling ? (
             <div style={{ display: "flex", gap: 8 }}>

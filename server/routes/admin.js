@@ -23,6 +23,7 @@ import { isFinished, isRepairService, loadBookings, nextStatus, noShowBooking, n
 import { loadOrders, notifyOrderCustomer, randomTracking } from "../lib/orders.js";
 import { awardPoints } from "../lib/points.js";
 import { MAX_REVIEW_POINTS } from "../../src/constants.js";
+import { creditWallet } from "../lib/wallet.js";
 import { hashPassword, sealPassword, verifyPassword } from "../lib/password.js";
 import { loadProducts } from "../lib/products.js";
 import { refundPayment } from "../lib/stripe.js";
@@ -142,6 +143,53 @@ router.put(
 );
 
 // ---------------------------------------------------------------------------
+// Wallet withdrawals (boss only): customers ask to take money out of their wallet; the boss pays it by bank
+// transfer or cash and marks it Paid, or rejects it (the money goes back into the wallet).
+// ---------------------------------------------------------------------------
+
+router.get(
+  "/withdrawals",
+  requireRole("boss"),
+  route(async (req, res) => {
+    const [withdrawals] = await pool.query(
+      `SELECT w.code, w.amount, w.bank_name AS bankName, w.account_name AS accountName, w.account_no AS accountNo, w.status, w.note,
+              w.created_at AS createdAt, w.processed_at AS processedAt, u.name AS customerName, u.email AS customerEmail
+         FROM wallet_withdrawals w JOIN users u ON u.id = w.user_id ORDER BY w.status = 'Pending' DESC, w.id DESC LIMIT 200`
+    );
+    res.json({ withdrawals: withdrawals.map((w) => ({ ...w, amount: Number(w.amount) })) });
+  })
+);
+
+// body: { note? } — paid: the money was sent; reject: { note } says why, and the amount returns to the wallet
+for (const outcome of ["paid", "reject"]) {
+  router.post(
+    `/withdrawals/:code/${outcome}`,
+    requireRole("boss"),
+    route(async (req, res) => {
+      const note = text(req.body.note, "Note", { max: 255, optional: outcome === "paid" });
+      let sendEmail = () => {};
+      await withTransaction(async (db) => {
+        const [[w]] = await db.query("SELECT * FROM wallet_withdrawals WHERE code = ? FOR UPDATE", [req.params.code]);
+        if (!w) throw new HttpError(404, "Withdrawal not found.");
+        if (w.status !== "Pending") throw new HttpError(409, `This withdrawal is already ${w.status.toLowerCase()}.`);
+        const amount = Number(w.amount);
+        const status = outcome === "paid" ? "Paid" : "Rejected";
+        await db.query("UPDATE wallet_withdrawals SET status = ?, note = ?, processed_by = ?, processed_at = NOW() WHERE id = ?", [status, note, req.user.id, w.id]);
+        if (outcome === "reject") await creditWallet(db, w.user_id, amount, "withdraw_back", `withdraw-back:${w.code}`, `Withdrawal ${w.code} rejected`);
+        await logActivity(db, req.user.id, "Wallet", `${w.code}: ${rm(amount)} ${status.toLowerCase()}${note ? ` — ${note}` : ""}`);
+        const title = outcome === "paid" ? "Withdrawal paid" : "Withdrawal not paid";
+        const message = outcome === "paid" ? `${rm(amount)} was sent to your ${w.bank_name} account (${w.code}).${note ? ` ${note}` : ""}` : `Your withdrawal ${w.code} of ${rm(amount)} was not paid: ${note} The money is back in your wallet.`;
+        await db.query("INSERT INTO notifications (user_id, title, message, link) VALUES (?, ?, ?, ?)", [w.user_id, title, message.slice(0, 255), "/profile?tab=details"]);
+        const [[u]] = await db.query("SELECT name, email FROM users WHERE id = ?", [w.user_id]);
+        sendEmail = () => sendMail({ to: u?.email, subject: `${title} · ${w.code}`, heading: `Hi ${u?.name?.split(" ")[0] || "there"},`, lines: [message] });
+      });
+      sendEmail();
+      res.json({ ok: true });
+    })
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Service bookings: Booked → Received → In progress → Ready → Collected (or Cancelled).
 // Repairs come first as photos ("Awaiting review"): staff send a price ("Quoted") or say it can't be repaired.
 // Each change is kept in booking_status_history and the customer is notified (bell + email).
@@ -250,16 +298,17 @@ router.post(
 
       if (extraCharge !== null) b.extra_charge = extraCharge;
       // Cancelling a booking paid online refunds it through Stripe (rolled back with the rest if Stripe refuses)
-      const refunded = target === "Cancelled" && (await refundBooking(db, b));
+      const toWallet = req.body.refundTo === "wallet";
+      const refunded = target === "Cancelled" && (await refundBooking(db, b, toWallet ? "wallet" : "card"));
       if (target === "Cancelled") await returnBookingStock(db, b, req.user.id);
       await db.query(
         `UPDATE bookings SET status = ?, extra_charge = ?${target === "Collected" ? ", payment_status = 'Paid', paid_at = COALESCE(paid_at, NOW())" : ""} WHERE id = ?`,
         [target, b.extra_charge, b.id]
       );
-      const historyNote = refunded ? `${note} · RM ${Number(b.paid_online).toFixed(2)} refunded` : note;
+      const historyNote = refunded ? `${note} · RM ${Number(b.paid_online).toFixed(2)} refunded${toWallet ? " to the customer's wallet" : ""}` : note;
       await db.query("INSERT INTO booking_status_history (booking_id, status, note, changed_by) VALUES (?, ?, ?, ?)", [b.id, target, historyNote, req.user.id]);
       await logActivity(db, req.user.id, "Booking", `${b.booking_code}: ${b.status} → ${target}${historyNote ? ` — ${historyNote}` : ""}`);
-      sendEmail = await notifyCustomer(db, b, target, note);
+      sendEmail = await notifyCustomer(db, b, target, refunded && toWallet ? `${note} · RM ${Number(b.paid_online).toFixed(2)} was added to your wallet (My account → Account details).` : note);
     });
     sendEmail();
     res.json({ ok: true });
@@ -320,7 +369,7 @@ router.post(
     let sendEmail = () => {};
     let shipped = null;
     await withTransaction(async (db) => {
-      const [[o]] = await db.query("SELECT id, order_no, user_id, status, delivery_method, payment_ref, points_used FROM orders WHERE order_no = ? FOR UPDATE", [req.params.orderNo]);
+      const [[o]] = await db.query("SELECT id, order_no, user_id, status, delivery_method, payment_ref, points_used, total, wallet_used FROM orders WHERE order_no = ? FOR UPDATE", [req.params.orderNo]);
       if (!o) throw new HttpError(404, "Order not found.");
       const flow = ORDER_FLOWS[o.delivery_method];
 
@@ -336,7 +385,13 @@ router.post(
             [i.variant_id, i.qty, i.unit_cost, `Cancelled — ${o.order_no}`, o.id, req.user.id]
           );
         }
-        await refundPayment(o.payment_ref, `refund-order-${o.id}`);
+        // The card part goes back through Stripe, the part the wallet paid goes back to the wallet
+        const walletPart = Number(o.wallet_used || 0);
+        if (walletPart > 0) {
+          const cardPart = Math.round((Number(o.total) - walletPart) * 100) / 100;
+          if (cardPart > 0) await refundPayment(o.payment_ref, `refund-order-${o.id}`, cardPart);
+          await creditWallet(db, o.user_id, walletPart, "refund", `refund:${o.order_no}`, `Refund for cancelled order ${o.order_no}`);
+        } else await refundPayment(o.payment_ref, `refund-order-${o.id}`);
         await awardPoints(db, o.user_id, o.points_used, "refund", `refund:${o.order_no}`, `Points back from cancelled ${o.order_no}`);
         await db.query("UPDATE orders SET status = 'Cancelled', payment_status = 'Refunded', refunded_at = NOW() WHERE id = ?", [o.id]);
         await logActivity(db, req.user.id, "Order", `Cancelled ${o.order_no} — payment refunded${o.points_used ? `, ${o.points_used} points returned` : ""}, stock returned`);
@@ -344,7 +399,7 @@ router.post(
           db,
           o,
           "Order cancelled",
-          `Your order ${o.order_no} was cancelled and refunded${o.points_used ? `, and your ${o.points_used} points are back` : ""}.`
+          `Your order ${o.order_no} was cancelled and refunded${Number(o.wallet_used) > 0 ? ` (RM ${Number(o.wallet_used).toFixed(2)} back in your wallet)` : ""}${o.points_used ? `, and your ${o.points_used} points are back` : ""}.`
         );
         return;
       }

@@ -24,6 +24,7 @@ import { BookingsSection } from "../admin/BookingsSection";
 import { ProductsSection } from "../admin/ProductsSection";
 import { OrdersSection } from "../admin/SharedSections";
 import { MyAccountSection } from "../admin/StaffSection";
+import { WithdrawalsSection } from "../admin/WithdrawalsSection";
 import { fmtDateTime } from "../admin/format";
 import { usePaymentsEnabled } from "../payments/usePayments";
 import SignOutDialog from "../components/SignOutDialog";
@@ -33,6 +34,7 @@ const NAV = {
     { id: "overview", label: "Overview", icon: "grid" },
     { id: "sales", label: "Sales report", icon: "wallet" },
     { id: "complaints", label: "Complaints", icon: "message" },
+    { id: "withdrawals", label: "Withdrawals", icon: "wallet" },
     { id: "activity", label: "Activity log", icon: "clock" },
     { id: "account", label: "My account", icon: "lock" },
   ],
@@ -110,6 +112,7 @@ function AdminDashboard({ user, token, logout, setUser }) {
   // Sidebar counters
   const bossView = isBoss && !staffMode;
   const counts = {
+    withdrawals: store.withdrawals.filter((w) => w.status === "Pending").length,
     reviews: bossView ? 0 : store.reviews.filter((r) => !r.reply).length,
     complaints: bossView
       ? store.complaints.filter((c) => c.status === "Open" && (!c.shared || c.staffResponse)).length
@@ -127,6 +130,7 @@ function AdminDashboard({ user, token, logout, setUser }) {
     reviews: <ReviewsSection {...props} />,
     products: <ProductsSection {...props} />,
     activity: <ActivitySection {...props} />,
+    withdrawals: <WithdrawalsSection {...props} />,
     account: <MyAccountSection user={user} token={token} store={store} setUser={setUser} />,
     tasks: <TasksSection {...props} />,
     bookings: <BookingsSection {...props} />,

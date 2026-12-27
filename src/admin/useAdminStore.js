@@ -55,6 +55,7 @@ async function fetchAdminData(token, role) {
   ]);
   for (const s of staff) rememberUser(s.id, s.name, s.role);
   const activity = role === "boss" ? (await api.get("/admin/activity", auth)).activity : [];
+  const withdrawals = role === "boss" ? (await api.get("/admin/withdrawals", auth)).withdrawals : [];
 
   return {
     staff: staff.map((s) => ({ ...s, createdAt: toDate(s.createdAt), lastLoginAt: toDate(s.lastLoginAt) })),
@@ -64,6 +65,7 @@ async function fetchAdminData(token, role) {
     bookings: bookings.map(normaliseBooking),
     complaints: complaints.map((c) => ({ ...c, createdAt: toDate(c.createdAt), sharedAt: toDate(c.sharedAt), staffResponseAt: toDate(c.staffResponseAt), resolvedAt: toDate(c.resolvedAt) })),
     reviews: reviews.map((r) => ({ ...r, createdAt: toDate(r.createdAt), repliedAt: toDate(r.repliedAt), editedAt: toDate(r.editedAt) })),
+    withdrawals: withdrawals.map((w) => ({ ...w, createdAt: toDate(w.createdAt), processedAt: toDate(w.processedAt) })),
     activity: activity.map((a) => ({ at: toDate(a.at), by: a.userId, name: a.name, role: a.role, type: a.type, text: a.text })),
   };
 }
@@ -155,8 +157,8 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
   }
 
   // --- Service bookings ---
-  async function updateBooking(code, { status, note, extraCharge }) {
-    await api.post(`/admin/bookings/${encodeURIComponent(code)}/status`, { status, note, extraCharge }, opts);
+  async function updateBooking(code, { status, note, extraCharge, refundTo }) {
+    await api.post(`/admin/bookings/${encodeURIComponent(code)}/status`, { status, note, extraCharge, refundTo }, opts);
     await afterChange();
   }
 
@@ -250,6 +252,16 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     await afterChange();
   }
 
+  // --- Wallet withdrawals (boss) ---
+  async function payWithdrawal(code, note) {
+    await api.post(`/admin/withdrawals/${encodeURIComponent(code)}/paid`, { note }, opts);
+    await afterChange();
+  }
+  async function rejectWithdrawal(code, note) {
+    await api.post(`/admin/withdrawals/${encodeURIComponent(code)}/reject`, { note }, opts);
+    await afterChange();
+  }
+
   // --- Staff account (boss) ---
   async function updateStaff(id, patch) {
     await api.put(`/admin/staff/${id}`, patch, opts);
@@ -271,7 +283,10 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
   const toAnswer = complaints.filter((c) => c.shared && c.status === "Open" && !c.staffResponse);
   const unanswered = reviews.filter((r) => !r.reply);
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const toPay = (data?.withdrawals ?? []).filter((w) => w.status === "Pending");
   if (user.role === "boss") {
+    if (toPay.length)
+      notifications.push({ id: `withdrawals-${toPay.map((w) => w.code).join()}`, to: "boss", text: `${plural(toPay.length, "wallet withdrawal")} to pay`, section: "withdrawals", action: "Open", at: toPay[0].createdAt });
     if (newComplaints.length)
       notifications.push({ id: `complaints-${newComplaints.map((c) => c.code).join()}`, to: "boss", text: `${plural(newComplaints.length, "new complaint")} from customers`, section: "complaints", action: "Read now", at: newComplaints[0].createdAt });
     if (answered.length)
@@ -324,6 +339,7 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     bookings: data?.bookings ?? [],
     complaints,
     reviews,
+    withdrawals: data?.withdrawals ?? [],
     lowStock,
     totalStockOf,
     lastRestocked,
@@ -344,6 +360,8 @@ export function useAdminStore(user, { token, onCatalogChange } = {}) {
     makeMainImage,
     removeImage,
     updateStaff,
+    payWithdrawal,
+    rejectWithdrawal,
     replyReview,
     shareComplaint,
     replyComplaint,

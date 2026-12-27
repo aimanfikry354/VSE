@@ -17,6 +17,7 @@ import notificationRoutes from "./routes/notifications.js";
 import orderRoutes from "./routes/orders.js";
 import paymentRoutes, { stripeWebhook } from "./routes/payments.js";
 import pointRoutes from "./routes/points.js";
+import walletRoutes from "./routes/wallet.js";
 import reviewRoutes from "./routes/reviews.js";
 
 const PORT = Number(process.env.PORT || 4000);
@@ -43,6 +44,7 @@ app.use("/api/addresses", addressRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/payments", paymentRoutes);
 app.use("/api/points", pointRoutes);
+app.use("/api/wallet", walletRoutes);
 app.use("/api/reviews", reviewRoutes);
 app.use("/api/bookings", bookingRoutes);
 app.use("/api/complaints", complaintRoutes);
