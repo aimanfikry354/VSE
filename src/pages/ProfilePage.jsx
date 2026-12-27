@@ -1309,7 +1309,7 @@ function DetailsTab() {
 
       <section>
         <SectionTitle eyebrow="My money" title="Wallet" />
-        <WalletCard token={token} />
+        <WalletCard />
       </section>
 
       <section>

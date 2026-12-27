@@ -5,7 +5,6 @@ import { randomBytes } from "node:crypto";
 import { COURIERS, pointsForOrder } from "../../src/constants.js";
 import { HttpError, positiveInt, text } from "./http.js";
 import { sendMail } from "./mail.js";
-import { debitWallet } from "./wallet.js";
 import { spendPoints } from "./points.js";
 
 export const SST_RATE = 0.06;
@@ -104,8 +103,8 @@ export async function createOrder(db, userId, priced, payment) {
     orderNo = code("ORD-");
     try {
       const [r] = await db.query(
-        `INSERT INTO orders (order_no, user_id, delivery_method, delivery_address, subtotal, sst, total, points_used, points_discount, wallet_used, payment_ref, card_last4, payment_method)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO orders (order_no, user_id, delivery_method, delivery_address, subtotal, sst, total, points_used, points_discount, payment_ref, card_last4, payment_method)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           orderNo,
           userId,
@@ -116,7 +115,6 @@ export async function createOrder(db, userId, priced, payment) {
           priced.total,
           priced.pointsUsed || 0,
           priced.pointsDiscount || 0,
-          priced.walletUsed || 0,
           payment.ref,
           payment.last4,
           payment.method,
@@ -128,8 +126,6 @@ export async function createOrder(db, userId, priced, payment) {
     }
   }
   if (priced.pointsUsed > 0) await spendPoints(db, userId, priced.pointsUsed, `order:${orderNo}`, `RM ${Number(priced.pointsDiscount).toFixed(2)} off ${orderNo}`);
-
-  if (priced.walletUsed > 0) await debitWallet(db, userId, priced.walletUsed, "order", `order:${orderNo}`, `Paid ${orderNo}`);
 
   for (const [i, l] of rows.entries()) {
     const unitPrice = priced.lines[i].unitPrice;
@@ -173,13 +169,12 @@ export function orderPlacedNotice(db, orderNo, userId, priced, paidWith) {
   const units = priced.lines.reduce((s, l) => s + l.qty, 0);
   const what = priced.lines.length === 1 ? `${priced.lines[0].name}${units > 1 ? ` × ${units}` : ""}` : `${units} items`;
   const points = priced.pointsUsed ? ` (${priced.pointsUsed} points used, −RM ${Number(priced.pointsDiscount).toFixed(2)})` : "";
-  const wallet = priced.walletUsed ? ` (RM ${Number(priced.walletUsed).toFixed(2)} from your wallet)` : "";
   const how = priced.delivery === "Pickup" ? "We'll tell you when it's ready to collect." : "We'll send you the tracking number when it ships.";
   return notifyOrderCustomer(
     db,
     { order_no: orderNo, user_id: userId },
     `Order placed: ${orderNo}`,
-    `Thank you! ${what}, RM ${Number(priced.total).toFixed(2)} paid with ${paidWith}${wallet}${points}. ${how}`
+    `Thank you! ${what}, RM ${Number(priced.total).toFixed(2)} paid with ${paidWith}${points}. ${how}`
   );
 }
 
@@ -188,7 +183,7 @@ export async function loadOrders(db, { userId = null } = {}) {
   const [orders] = await db.query(
     `SELECT o.id, o.order_no, o.status, o.delivery_method, o.delivery_address, o.subtotal, o.sst, o.total,
             o.payment_status, o.payment_ref, o.card_last4, o.payment_method, o.refunded_at, o.created_at, o.updated_at,
-            o.courier, o.tracking_no, o.shipped_at, o.received_at, o.points_used, o.points_discount, o.wallet_used,
+            o.courier, o.tracking_no, o.shipped_at, o.received_at, o.points_used, o.points_discount,
             u.id AS user_id, u.name AS customer, u.email, u.phone
        FROM orders o JOIN users u ON u.id = o.user_id
       ${userId ? "WHERE o.user_id = ?" : ""}
@@ -237,7 +232,6 @@ export async function loadOrders(db, { userId = null } = {}) {
     refundedAt: o.refunded_at,
     pointsUsed: o.points_used,
     pointsDiscount: Number(o.points_discount),
-    walletUsed: Number(o.wallet_used || 0),
     courier: o.courier,
     trackingNo: o.tracking_no,
     shippedAt: o.shipped_at,

@@ -1,7 +1,7 @@
 // Online payments with Stripe: shop orders, stringing bookings, and repairs whose price the customer accepts.
 //   GET  /api/payments/config     { enabled, publishableKey } for the browser (public)
 //   POST /api/payments/intent     check what is being paid for, fix its price and start a Stripe PaymentIntent
-//                                 body: { purpose: "order", items, delivery, address, usePoints?, useWallet? }  (points / wallet paying
+//                                 body: { purpose: "order", items, delivery, address, usePoints? }  (points paying
 //                                       everything: the order is placed at once → { completed, amount: 0 })
 //                                     | { purpose: "stringing", sport, stringVariant, tension, rackets, stringVariant2?, tension2?, gripVariant?, gripVariant2?, notes2?, item?, item2?, notes?, date, time, pickupDate?, pickupTime? }
 //                                     | { purpose: "repair", code, date, time, pickupDate?, pickupTime? }
@@ -15,14 +15,13 @@
 // lock: if the last unit sold or the slot filled in between, the payment is refunded at once and the customer
 // is told why. Completing is idempotent (the browser and the webhook may both do it).
 import { Router } from "express";
-import { MIN_CARD_PAYMENT, walletForOrder } from "../../src/constants.js";
+import { MIN_CARD_PAYMENT } from "../../src/constants.js";
 import { pool, withTransaction } from "../db.js";
 import { HttpError, requireAuth, requireRole, route, text } from "../lib/http.js";
 import { fixedRepairTime, pickupFee } from "../../src/constants.js";
 import { acceptQuote, checkSchedule, checkSlot, insertBooking, loadBookings, paidColumns, quotedRepair, stringingRequest } from "../lib/bookings.js";
 import { code, createOrder, loadOrders, orderPlacedNotice, parseOrderRequest, priceOrder } from "../lib/orders.js";
 import { pointsBalance } from "../lib/points.js";
-import { walletBalance } from "../lib/wallet.js";
 import { checkBookingStock } from "../lib/serviceStock.js";
 import { CURRENCY, paymentDetails, publishableKey, refundPayment, requireStripe, stripeEnabled, toSen } from "../lib/stripe.js";
 
@@ -44,10 +43,8 @@ async function checkRequest(userId, body) {
       // usePoints: take as many of the customer's points off as allowed (see pointsForOrder)
       const balance = body.usePoints === true ? await pointsBalance(pool, userId) : null;
       const priced = await priceOrder(pool, parseOrderRequest(body), balance);
-      // useWallet: the wallet pays what it can after the points (all of it, or leaves at least MIN_CARD_PAYMENT for the card)
-      priced.walletUsed = body.useWallet === true ? walletForOrder(priced.total, await walletBalance(pool, userId)) : 0;
       const units = priced.lines.reduce((s, l) => s + l.qty, 0);
-      return { payload: priced, amount: Math.round((priced.total - priced.walletUsed) * 100) / 100, description: `VSE Sport Centre order (${units} item${units === 1 ? "" : "s"})` };
+      return { payload: priced, amount: priced.total, description: `VSE Sport Centre order (${units} item${units === 1 ? "" : "s"})` };
     }
     case "stringing": {
       const fields = await stringingRequest(pool, body, userId);
@@ -76,14 +73,13 @@ router.post(
   route(async (req, res) => {
     const { payload, amount, description } = await checkRequest(req.user.id, req.body);
 
-    // Points and / or the wallet pay for the whole order: place it now, no card payment → { completed: { order } }
+    // Points pay for the whole order: place it now, no card payment → { completed: { order } }
     if (req.body.purpose === "order" && amount === 0) {
       let orderNo;
       let sendReceipt = () => {};
       await withTransaction(async (db) => {
-        const wallet = payload.walletUsed > 0;
-        orderNo = await createOrder(db, req.user.id, payload, { ref: code(wallet ? "WLT-" : "PTS-"), method: wallet ? "wallet" : "points", last4: null });
-        sendReceipt = await orderPlacedNotice(db, orderNo, req.user.id, payload, wallet ? "your wallet" : "points");
+        orderNo = await createOrder(db, req.user.id, payload, { ref: code("PTS-"), method: "points", last4: null });
+        sendReceipt = await orderPlacedNotice(db, orderNo, req.user.id, payload, "points");
       });
       sendReceipt();
       const order = (await loadOrders(pool, { userId: req.user.id })).find((o) => o.id === orderNo);

@@ -167,17 +167,3 @@ export function pointsForOrder(subtotal, balance, sstRate = 0.06) {
 
 // Couriers for shipped orders; the tracking number is made up when staff mark an order Shipped (demo)
 export const COURIERS = ["J&T Express", "Pos Laju", "Ninja Van", "DHL eCommerce", "City-Link Express", "GDex"];
-
-// Wallet: the smallest amount a customer can ask to withdraw (RM)
-export const MIN_WITHDRAWAL = 10;
-
-// How much of an order total (RM, after points) the wallet pays: all of it, or as much as leaves at least
-// MIN_CARD_PAYMENT for the card (Stripe's smallest charge). Shared by checkout and the server.
-export function walletForOrder(total, balance) {
-  const t = Math.round(total * 100) / 100;
-  const b = Math.round(balance * 100) / 100;
-  if (!(t > 0) || !(b > 0)) return 0;
-  if (b >= t) return t;
-  const use = Math.round((Math.min(b, t - MIN_CARD_PAYMENT)) * 100) / 100;
-  return use > 0 ? use : 0;
-}

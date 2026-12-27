@@ -25,7 +25,6 @@ import { randomBytes } from "node:crypto";
 import { HttpError, isoDate, text } from "./http.js";
 import { sendMail } from "./mail.js";
 import { refundPayment } from "./stripe.js";
-import { creditWallet } from "./wallet.js";
 import { pickVariant, returnBookingStock, takeBookingStock } from "./serviceStock.js";
 
 export { BOOKING_FLOW, BOOKING_SLOTS, MAX_REPAIR_PHOTOS, QUOTE_VALID_DAYS, REPAIR_FLOW, SERVICES, SLOT_CAPACITY, STRING_SPORTS, isRepairService };
@@ -254,13 +253,11 @@ export async function acceptQuote(db, b, schedule, payment, userId) {
   return { sendEmail };
 }
 
-// Cancelling a booking that was paid online refunds it in full, inside the caller's transaction: through Stripe
-// (back to the card; if Stripe refuses, the cancellation rolls back too) or, when staff choose to = "wallet", into
-// the customer's wallet. Returns true when money was refunded.
-export async function refundBooking(db, b, to = "card") {
+// Cancelling a booking that was paid online refunds it in full through Stripe, inside the caller's
+// transaction: if Stripe refuses, the cancellation rolls back too. Returns true when money was refunded.
+export async function refundBooking(db, b) {
   if (!(Number(b.paid_online) > 0) || b.payment_status === "Refunded") return false;
-  if (to === "wallet") await creditWallet(db, b.user_id, Number(b.paid_online), "refund", `refund:${b.booking_code}`, `Refund for cancelled booking ${b.booking_code}`);
-  else await refundPayment(b.payment_ref, `refund-booking-${b.id}`);
+  await refundPayment(b.payment_ref, `refund-booking-${b.id}`);
   await db.query("UPDATE bookings SET payment_status = 'Refunded', refunded_at = NOW(), refund_amount = paid_online WHERE id = ?", [b.id]);
   return true;
 }

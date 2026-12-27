@@ -19,7 +19,7 @@ import { startPayment } from "../payments/stripeClient";
 import { paidWith } from "../payments/paymentText";
 import { usePaymentsEnabled } from "../payments/usePayments";
 import { loadPoints, pointsValue } from "../points/pointsApi";
-import { MIN_CARD_PAYMENT, POINT_VALUE_RM, pointsForOrder, walletForOrder } from "../constants";
+import { MIN_CARD_PAYMENT, POINT_VALUE_RM, pointsForOrder } from "../constants";
 
 const STEPS = ["Delivery", "Payment", "Done"];
 
@@ -74,12 +74,7 @@ function CheckoutFlow({ checkout }) {
   const [usePoints, setUsePoints] = useState(false);
   const withPoints = usePoints && balance > 0 ? pointsForOrder(totals.subtotal, balance) : null;
   const finalTotal = withPoints ? withPoints.total : totals.total;
-  // "Use my wallet": pays what it can of the total after points (all of it, or leaves at least MIN_CARD_PAYMENT for the card)
-  const [walletBalance, setWalletBalance] = useState(0);
-  const [useWallet, setUseWallet] = useState(false);
-  const withWallet = useWallet && walletBalance > 0 ? walletForOrder(finalTotal, walletBalance) : 0;
-  const cardTotal = Math.round((finalTotal - withWallet) * 100) / 100;
-  const freeOrder = cardTotal === 0;
+  const freeOrder = withPoints && withPoints.total === 0;
   const count = items.reduce((s, i) => s + i.qty, 0);
 
   const [form, setForm] = useState({ delivery: "Delivery", address: user.address || "", addressId: "other" }); // addressId: a saved one, or "other"
@@ -119,17 +114,6 @@ function CheckoutFlow({ checkout }) {
     };
   }, [token]);
 
-  useEffect(() => {
-    let live = true;
-    api
-      .get("/wallet", { token })
-      .then((w) => live && setWalletBalance(w.balance))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [token]);
-
   // Step 1 → 2: the server checks stock and the address, fixes the total and starts the Stripe payment
   async function continueToPayment() {
     setError("");
@@ -145,7 +129,6 @@ function CheckoutFlow({ checkout }) {
           delivery: form.delivery,
           address: form.address,
           usePoints: Boolean(withPoints),
-          useWallet: Boolean(withWallet),
         },
         token
       );
@@ -266,9 +249,7 @@ function CheckoutFlow({ checkout }) {
             <TotalRow label="Subtotal" value={money(totals.subtotal)} />
             {withPoints && <TotalRow label={`Points (${withPoints.pointsUsed})`} value={`−${money(withPoints.discount)}`} />}
             <TotalRow label="SST (6%)" value={money(withPoints ? withPoints.sst : totals.sst)} />
-            {withWallet > 0 && <TotalRow label="Total" value={money(finalTotal)} />}
-            {withWallet > 0 && <TotalRow label="Wallet" value={`−${money(withWallet)}`} />}
-            <TotalRow label={withWallet > 0 ? "To pay by card" : "Total"} value={money(intent ? Number(intent.amount) : cardTotal)} strong />
+            <TotalRow label="Total" value={money(intent ? Number(intent.amount) : finalTotal)} strong />
           </div>
 
           {/* Points: 1 point = RM 0.10, off the price before SST */}
@@ -298,7 +279,7 @@ function CheckoutFlow({ checkout }) {
                   <strong style={{ color: T.ink }}>Use my points</strong> · you have {balance} ({pointsValue(balance)})
                   {withPoints && (
                     <span style={{ display: "block", color: T.muted }}>
-                      {withPoints.total === 0
+                      {freeOrder
                         ? `${withPoints.pointsUsed} points pay for the whole order: no card needed.`
                         : withPoints.pointsUsed < balance
                           ? `Using ${withPoints.pointsUsed}: at least ${money(MIN_CARD_PAYMENT)} is left for the card.`
@@ -313,32 +294,6 @@ function CheckoutFlow({ checkout }) {
               </p>
             )}
           </div>
-          {walletBalance > 0 && (
-            <label
-              style={{
-                display: "flex",
-                alignItems: "flex-start",
-                gap: 10,
-                marginTop: 10,
-                padding: "10px 12px",
-                borderRadius: 12,
-                border: `1.5px solid ${useWallet ? T.brand : T.line}`,
-                background: useWallet ? T.brandSoft : T.surface,
-                cursor: step === 1 ? "pointer" : "default",
-                opacity: step === 1 || useWallet ? 1 : 0.6,
-              }}
-            >
-              <input type="checkbox" checked={useWallet} disabled={step !== 1} onChange={(e) => setUseWallet(e.target.checked)} style={{ width: 17, height: 17, marginTop: 1, accentColor: T.brand }} />
-              <span style={{ fontSize: 13, color: T.text, lineHeight: 1.5 }}>
-                <strong style={{ color: T.ink }}>Use my wallet</strong> · you have {money(walletBalance)}
-                {withWallet > 0 && (
-                  <span style={{ display: "block", color: T.muted }}>
-                    {freeOrder ? `${money(withWallet)} pays for the whole order: no card needed.` : `Using ${money(withWallet)}: at least ${money(MIN_CARD_PAYMENT)} is left for the card.`}
-                  </span>
-                )}
-              </span>
-            </label>
-          )}
           <p style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: T.muted, margin: "14px 0 0" }}>
             <Icon name="lock" size={14} /> Secure payment by Stripe · we never see your card number
           </p>
@@ -405,7 +360,7 @@ function DeliveryForm({ form, setForm, addresses, error, busy, disabled, freeOrd
       )}
 
       <Button size="lg" full onClick={onContinue} disabled={busy || disabled} iconRight={busy ? undefined : "arrowRight"}>
-        {busy ? "Checking your order…" : freeOrder ? "Place order (no card needed)" : "Continue to payment"}
+        {busy ? "Checking your order…" : freeOrder ? "Place order with points" : "Continue to payment"}
       </Button>
     </div>
   );
